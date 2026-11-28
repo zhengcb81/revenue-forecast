@@ -14,7 +14,14 @@ from urllib.parse import quote
 
 from owner_atomic_io import create_file_bytes, native_path, open_regular_file, replace_file_bytes, separate_partial_line
 from owner_file_lock import OwnerFileLock
-from rf_local_diagnostics import find_local_error, public_diagnostic, record_local_error, state_dir, traceback_facts
+from rf_local_diagnostics import (
+    find_local_error,
+    is_failure_for_occurrence,
+    public_diagnostic,
+    record_local_error,
+    state_dir,
+    traceback_facts,
+)
 
 
 _SINGLE_FILE_LOCK_WAIT_SECONDS = 2.0
@@ -247,9 +254,9 @@ def flush():
     return {"found": len(keys), "remaining": remaining}
 
 
-def _read_detail(data):
+def _read_detail(data, identifier: str) -> dict | None:
     payload = json.loads(data)
-    return public_diagnostic(payload) if isinstance(payload, dict) else None
+    return public_diagnostic(payload) if is_failure_for_occurrence(payload, identifier) else None
 
 
 def _stored_failure(identifier: str) -> dict | None:
@@ -262,8 +269,8 @@ def _stored_failure(identifier: str) -> dict | None:
     try:
         with closing(sqlite3.connect(uri + "?mode=ro", uri=True)) as db:
             found = db.execute("SELECT body FROM failures WHERE id=?", (identifier,)).fetchone()
-        return _read_detail(found[0]) if found else None
-    except (OSError, ValueError, sqlite3.Error):
+        return _read_detail(found[0], identifier) if found else None
+    except (OSError, ValueError, RecursionError, sqlite3.Error):
         # A damaged optional delivery store does not block the local original.
         return None
 
@@ -277,9 +284,9 @@ def get_failure(identifier):
     dest, single = _destination()
     fallback = native_path((dest.parent if single else dest) / ".rf-evidence" / (identifier + ".json"))
     try:
-        if fallback.is_file() and (detail := _read_detail(fallback.read_bytes())) is not None:
+        if fallback.is_file() and (detail := _read_detail(fallback.read_bytes(), identifier)) is not None:
             return detail
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         # The original local row remains independently addressable.
         pass
     return find_local_error(identifier)

@@ -251,7 +251,7 @@ def _lookup_observation(owner_roots: Sequence[Path], row: dict, assurance_ledger
         event = _cli_failure(row, cli[1])
         if event is None:
             return {"state": "unknown"}
-        effect = event["side_effect_state"]
+        effect = "not_started" if event.get("side_effect_state") == "not_started" else "unknown"
         cost = "not_applicable" if effect == "not_started" else "unknown"
         return {"state": "done", "result": {
             "status": "cost_unknown" if cost == "unknown" else "known",

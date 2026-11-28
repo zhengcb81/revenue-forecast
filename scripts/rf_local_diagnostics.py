@@ -201,6 +201,18 @@ def _segments(active: Path) -> tuple[Path, Path, Path, Path]:
             active.with_name(active.name + ".1"), active)
 
 
+def is_failure_for_occurrence(detail: object, identifier: str) -> bool:
+    """Check the fields needed to bind and replay a retained CLI failure."""
+    return (
+        isinstance(detail, dict)
+        and detail.get("id") == identifier
+        and all(isinstance(detail.get(key), str) and detail[key].strip()
+                for key in ("run_id", "attempt_id", "entrypoint", "native_code"))
+        and type(detail.get("exit_code")) is int
+        and detail["exit_code"] != 0
+    )
+
+
 def find_local_error(identifier: str) -> dict | None:
     """Cold-read a named diagnostic, including an interrupted rotation."""
     active = native_path(state_dir() / "logs" / "runtime-errors.jsonl")
@@ -210,10 +222,10 @@ def find_local_error(identifier: str) -> dict | None:
                 for line in stream:
                     try:
                         entry = json.loads(line)
+                        if is_failure_for_occurrence(entry, identifier):
+                            return public_diagnostic(entry)
                     except (ValueError, RecursionError):
                         continue
-                    if isinstance(entry, dict) and entry.get("id") == identifier:
-                        return public_diagnostic(entry)
         except OSError:
             continue
     return None

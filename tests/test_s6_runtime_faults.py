@@ -514,6 +514,58 @@ def test_archived_owned_failure_is_cold_readable_when_outbox_database_is_corrupt
     assert not Path(env["RESEARCH_FEEDBACK_OUT"]).exists()
 
 
+@pytest.mark.parametrize("damaged", ["sqlite_wrong_id", "sqlite_missing_run", "fallback_wrong_id", "active_wrong_attempt"])
+def test_valid_archived_rf_job_failure_is_not_hidden_by_an_unbound_copy(tmp_path, isolation, damaged):
+    env, state = isolation
+    owner = tmp_path / "owner"
+    owner.mkdir()
+    refusal = invoke(tmp_path, env, "scripts/rf_job_cli.py", "--owner-root", owner, "submit", body=b"{")
+    assert refusal.returncode == 2 and not refusal.stdout
+    assert json.loads(refusal.stderr)["error"]["code"] == "request_invalid"
+    original, = [event for event in events(state) if event.get("entrypoint") == "rf_job_cli"]
+    key = original["id"]
+    assert original["cause_chain"][0]["type"] == "JSONDecodeError"
+    observation = {"owner": "revenue-forecast", "run_id": original["run_id"], "attempt_id": original["attempt_id"],
+                   "step_id": "rf_job_cli/" + key, "evidence_ref": "rf-cli/1/" + key}
+    good = invoke(tmp_path, env, "scripts/rf_job_feedback.py", "reconcile", "--owner-root", owner,
+                  body=_action_payload(observation))
+    assert good.returncode == 0 and json.loads(good.stdout)["state"] == "done"
+
+    log = state / "logs" / "runtime-errors.jsonl"
+    log.rename(log.with_suffix(".jsonl.rotate"))
+    wrong = dict(original)
+    if damaged in {"sqlite_wrong_id", "fallback_wrong_id"}:
+        wrong["id"] = "0" * 32
+    elif damaged == "sqlite_missing_run":
+        del wrong["run_id"]
+    else:
+        wrong["attempt_id"] = ["not an attempt"]
+    with sqlite3.connect(state / "feedback.sqlite3") as db:
+        if damaged.startswith("sqlite_"):
+            db.execute("UPDATE failures SET body=? WHERE id=?", (_canonical(wrong), key))
+        else:
+            db.execute("DELETE FROM failures WHERE id=?", (key,))
+    db.close()
+    if damaged == "fallback_wrong_id":
+        detail = tmp_path / ".rf-evidence" / (key + ".json")
+        detail.parent.mkdir()
+        detail.write_text(_canonical(wrong), encoding="ascii")
+    elif damaged == "active_wrong_attempt":
+        log.write_text(_canonical(wrong) + "\n", encoding="ascii")
+
+    frozen = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
+    cold = invoke(tmp_path, env, "scripts/rf_job_feedback.py", "get-failure", key)
+    assert cold.returncode == 0 and not cold.stderr
+    read = json.loads(cold.stdout)
+    for field in ("id", "run_id", "attempt_id", "exit_code", "cause_chain"):
+        assert read[field] == original[field]
+    checked = invoke(tmp_path, env, "scripts/rf_job_feedback.py", "reconcile", "--owner-root", owner,
+                     body=_action_payload(observation))
+    assert (checked.returncode, checked.stderr, checked.stdout) == (0, b"", good.stdout)
+    assert {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == frozen
+    assert not (owner / "jobs").exists()
+
+
 def test_file_open_failure_keeps_type_without_exposing_a_credential_shaped_name(tmp_path, isolation):
     env, state = isolation
     result = invoke(tmp_path, env, "scripts/revenue_forecast.py", tmp_path / (PRIVATE_VALUES[3] + ".json"),
