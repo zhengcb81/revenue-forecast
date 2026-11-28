@@ -138,6 +138,65 @@ def test_public_job_runs_actual_engine_then_replays_and_refuses_changed_source(t
     assert dispatches.read_bytes() == b"source\nsource\n"
 
 
+@pytest.mark.parametrize(
+    "interrupted_tail",
+    [b'{"owner_job_id":"rfjob-unfinished', b'{"owner_job_id":"rfjob-unfinished\xc3', b"false\n", None],
+    ids=["partial-row", "partial-utf8", "non-object-row", "duplicate-crlf"],
+)
+def test_public_job_listing_retains_old_and_new_jobs_after_index_damage(tmp_path, interrupted_tail):
+    deployment, _ = _deployment(tmp_path)
+    owner = tmp_path / "owner"
+    owner.mkdir()
+    args = ("--owner-root", str(owner), "--deployment-config", str(deployment))
+
+    def submit(key):
+        result = _run(*args, "submit", request=_request(idempotency_key=key))
+        assert result.returncode == 0, result.stderr
+        payload = json.loads(result.stdout)
+        assert payload["job_view"]["status"] == "succeeded"
+        return payload["owner_job_id"], payload["job_view"]["cost_state"]
+
+    first, _ = submit("before-index-interruption")
+    journal = owner / "artifacts/rf_jobs/index/jobs.jsonl"
+    before = journal.read_bytes()
+    tail = before.rstrip(b"\r\n") + b"\r\n" if interrupted_tail is None else interrupted_tail
+    with journal.open("ab") as retained:
+        retained.write(tail)
+
+    second, cost = submit("after-index-interruption")
+    assert second != first
+    frozen_journal = journal.read_bytes()
+    prefix = before + tail + (b"" if tail.endswith(b"\n") else b"\n")
+    assert frozen_journal.startswith(prefix)
+    appended = frozen_journal[len(prefix):].splitlines()
+    assert len(appended) == 1 and json.loads(appended[0])["owner_job_id"] == second
+    dispatch = tmp_path / "dispatches"
+    assert dispatch.read_bytes() == b"source\nsource\n"
+
+    status = _run("--owner-root", str(owner), "get-status", "--job-id", second)
+    assert status.returncode == 0, status.stderr
+    assert json.loads(status.stdout)["job_view"]["cost_state"] == cost
+    assert submit("after-index-interruption") == (second, cost)
+    assert dispatch.read_bytes() == b"source\nsource\n"
+
+    listed = _run("--owner-root", str(owner), "list-jobs")
+    assert listed.returncode == 0, listed.stderr
+    assert [view["owner_job_id"] for view in json.loads(listed.stdout)["jobs"]] == [first, second]
+    assert journal.read_bytes() == frozen_journal
+
+
+def test_public_job_listing_reports_index_io_failure(tmp_path):
+    owner = tmp_path / "owner"
+    index = owner / "artifacts/rf_jobs/index/jobs.jsonl"
+    index.mkdir(parents=True)
+
+    result = _run("--owner-root", str(owner), "list-jobs")
+
+    assert result.returncode == 3 and not result.stdout
+    assert json.loads(result.stderr)["error"]["code"] == "internal"
+    assert list(index.iterdir()) == []
+
+
 def test_malformed_deployment_arguments_return_pathless_named_error():
     result = _run("--owner-root", "get-status", "--owner-root", "--job-id", "rfjob-test")
     assert result.returncode == 2 and result.stdout == ""

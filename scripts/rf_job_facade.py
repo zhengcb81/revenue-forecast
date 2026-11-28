@@ -55,6 +55,7 @@ from owner_file_lock import OwnerFileLock
 from rf_job_artifacts import ATTEMPT_LAYOUT, STAGE_RESULTS, latest_attempt as _last_attempt
 from rf_job_artifacts import selected_artifacts, stage_directory
 from rf_job_feedback import publish_attempt
+from rf_job_index import JobInventoryIndex, is_owner_job_id
 from rf_local_diagnostics import child_traceback_facts, public_reference, record_local_error, traceback_facts
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -432,6 +433,7 @@ class JobStore:
         self.locks_dir = self.store_root / "locks"
         self.idempotency_file = self._owned_path(self.index_dir / "idempotency.json")
         self.jobs_index_file = self._owned_path(self.index_dir / "jobs.jsonl")
+        self.__job_inventory = JobInventoryIndex(self.jobs_index_file)
 
     def _owned_path(self, path: Path) -> Path:
         resolved = path.resolve()
@@ -439,12 +441,8 @@ class JobStore:
             raise JobFacadeError("job_store_path_invalid", "job storage must stay inside the owner workspace")
         return resolved
 
-    @staticmethod
-    def _valid_job_id(owner_job_id: Any) -> bool:
-        return isinstance(owner_job_id, str) and re.fullmatch(r"rfjob-[A-Za-z0-9_-]{1,96}", owner_job_id) is not None
-
     def _require_job_id(self, owner_job_id: str) -> None:
-        if not self._valid_job_id(owner_job_id):
+        if not is_owner_job_id(owner_job_id):
             raise JobFacadeError("owner_job_id_invalid", "owner job id must be a job token")
 
     def job_dir(self, owner_job_id: str) -> Path:
@@ -505,31 +503,10 @@ class JobStore:
         _atomic_write_json(self.idempotency_file, index)
 
     def append_jobs_index(self, owner_job_id: str, created_at: str) -> None:
-        self.index_dir.mkdir(parents=True, exist_ok=True)
-        line = json.dumps({"owner_job_id": owner_job_id, "created_at": created_at},
-                          ensure_ascii=False, sort_keys=True)
-        with open(self.jobs_index_file, "a", encoding="utf-8") as handle:
-            handle.write(line + "\n")
-            handle.flush()
-            os.fsync(handle.fileno())
+        self.__job_inventory.append(owner_job_id, created_at)
 
     def list_job_ids(self) -> list[str]:
-        if not self.jobs_index_file.exists():
-            return []
-        ids: list[str] = []
-        with open(self.jobs_index_file, "r", encoding="utf-8") as handle:
-            for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    record = json.loads(line)
-                except json.JSONDecodeError:
-                    continue  # tolerate a torn trailing line after a crash
-                job_id = record.get("owner_job_id")
-                if self._valid_job_id(job_id):
-                    ids.append(job_id)
-        return ids
+        return self.__job_inventory.read_ids()
 
     # ---- per-job workspace -------------------------------------------------
 
