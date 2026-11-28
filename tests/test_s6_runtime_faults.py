@@ -495,13 +495,17 @@ def wait_marker(path, process=None):
     raise AssertionError(f"RF did not reach {path.name}")
 
 
-def test_archived_owned_failure_is_cold_readable_when_outbox_database_is_corrupt(tmp_path, isolation):
+@pytest.mark.parametrize("legacy_chain", [None, []], ids=["unrecorded-cause", "recorded-no-cause"])
+def test_archived_owned_failure_is_cold_readable_when_outbox_database_is_corrupt(tmp_path, isolation, legacy_chain):
     env, state = isolation
     log = state / "logs" / "runtime-errors.jsonl.rotate"
     log.parent.mkdir(parents=True)
     key, run = "f" * 32, "sk-RFArchivedDiagnosticRun34"
-    original = _canonical({"id": key, "run_id": run, "attempt_id": "same-attempt", "exit_code": 2,
-                           "entrypoint": "filing_fetch_client", "native_code": "upstream_exit"})
+    archived = {"id": key, "run_id": run, "attempt_id": "same-attempt", "exit_code": 2,
+                "entrypoint": "filing_fetch_client", "native_code": "upstream_exit"}
+    if legacy_chain is not None:
+        archived["cause_chain"] = legacy_chain
+    original = _canonical(archived)
     log.write_text(original + "\n", encoding="ascii")
     db = state / "feedback.sqlite3"
     db.write_bytes(b"damaged delivery index")
@@ -509,12 +513,23 @@ def test_archived_owned_failure_is_cold_readable_when_outbox_database_is_corrupt
     assert result.returncode == 0 and not result.stderr and run.encode() not in result.stdout
     detail = json.loads(result.stdout)
     assert detail["id"] == key and detail["native_code"] == "upstream_exit"
+    assert detail.get("cause_chain") == legacy_chain
+    observation = {"owner": "revenue-forecast", "run_id": run, "attempt_id": "same-attempt",
+                   "step_id": "filing_fetch_client/" + key, "evidence_ref": "rf-cli/1/" + key}
+    checked = invoke(tmp_path, env, "scripts/rf_job_feedback.py", "reconcile", "--owner-root", tmp_path,
+                     body=_action_payload(observation))
+    assert checked.returncode == 0 and not checked.stderr
+    recovered = json.loads(checked.stdout)
+    assert recovered["state"] == "done" and recovered["result"]["cost_state"] == "unknown"
     assert log.read_text(encoding="ascii") == original + "\n"
     assert db.read_bytes() == b"damaged delivery index"
     assert not Path(env["RESEARCH_FEEDBACK_OUT"]).exists()
 
 
-@pytest.mark.parametrize("damaged", ["sqlite_wrong_id", "sqlite_missing_run", "fallback_wrong_id", "active_wrong_attempt"])
+@pytest.mark.parametrize("damaged", [
+    "sqlite_wrong_id", "sqlite_missing_run", "fallback_wrong_id", "active_wrong_attempt",
+    "sqlite_other_attempt", "sqlite_missing_chain", "active_wrong_chain", "sqlite_conflicting_chain",
+])
 def test_valid_archived_rf_job_failure_is_not_hidden_by_an_unbound_copy(tmp_path, isolation, damaged):
     env, state = isolation
     owner = tmp_path / "owner"
@@ -538,8 +553,16 @@ def test_valid_archived_rf_job_failure_is_not_hidden_by_an_unbound_copy(tmp_path
         wrong["id"] = "0" * 32
     elif damaged == "sqlite_missing_run":
         del wrong["run_id"]
-    else:
+    elif damaged == "active_wrong_attempt":
         wrong["attempt_id"] = ["not an attempt"]
+    elif damaged == "sqlite_other_attempt":
+        wrong["attempt_id"] = "other-valid-attempt"
+    elif damaged == "sqlite_missing_chain":
+        del wrong["cause_chain"]
+    elif damaged == "active_wrong_chain":
+        wrong["cause_chain"] = {"type": "OSError"}
+    elif damaged == "sqlite_conflicting_chain":
+        wrong["cause_chain"] = [{"type": "OSError"}]
     with sqlite3.connect(state / "feedback.sqlite3") as db:
         if damaged.startswith("sqlite_"):
             db.execute("UPDATE failures SET body=? WHERE id=?", (_canonical(wrong), key))
@@ -550,19 +573,29 @@ def test_valid_archived_rf_job_failure_is_not_hidden_by_an_unbound_copy(tmp_path
         detail = tmp_path / ".rf-evidence" / (key + ".json")
         detail.parent.mkdir()
         detail.write_text(_canonical(wrong), encoding="ascii")
-    elif damaged == "active_wrong_attempt":
+    elif damaged.startswith("active_"):
         log.write_text(_canonical(wrong) + "\n", encoding="ascii")
 
     frozen = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
-    cold = invoke(tmp_path, env, "scripts/rf_job_feedback.py", "get-failure", key)
-    assert cold.returncode == 0 and not cold.stderr
-    read = json.loads(cold.stdout)
-    for field in ("id", "run_id", "attempt_id", "exit_code", "cause_chain"):
-        assert read[field] == original[field]
     checked = invoke(tmp_path, env, "scripts/rf_job_feedback.py", "reconcile", "--owner-root", owner,
                      body=_action_payload(observation))
-    assert (checked.returncode, checked.stderr, checked.stdout) == (0, b"", good.stdout)
+    assert checked.returncode == 0 and not checked.stderr
+    if damaged == "sqlite_conflicting_chain":
+        assert json.loads(checked.stdout) == {"state": "unknown"}
+    else:
+        assert checked.stdout == good.stdout
     assert {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == frozen
+
+    cold = invoke(tmp_path, env, "scripts/rf_job_feedback.py", "get-failure", key)
+    assert not cold.stderr
+    if damaged in {"sqlite_other_attempt", "sqlite_conflicting_chain"}:
+        assert cold.returncode == 1 and json.loads(cold.stdout) == {"error": "ValueError"}
+    else:
+        assert cold.returncode == 0
+        read = json.loads(cold.stdout)
+        for field in ("id", "run_id", "attempt_id", "exit_code", "cause_chain"):
+            assert read[field] == original[field]
+    assert all(path.read_bytes() == content for path, content in frozen.items())
     assert not (owner / "jobs").exists()
 
 

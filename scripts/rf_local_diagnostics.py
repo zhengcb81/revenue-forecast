@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import builtins
 
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from errno import errorcode
 import hashlib
@@ -203,32 +204,44 @@ def _segments(active: Path) -> tuple[Path, Path, Path, Path]:
 
 def is_failure_for_occurrence(detail: object, identifier: str) -> bool:
     """Check the fields needed to bind and replay a retained CLI failure."""
-    return (
+    if not (
         isinstance(detail, dict)
         and detail.get("id") == identifier
         and all(isinstance(detail.get(key), str) and detail[key].strip()
                 for key in ("run_id", "attempt_id", "entrypoint", "native_code"))
         and type(detail.get("exit_code")) is int
         and detail["exit_code"] != 0
+    ):
+        return False
+    # An old incomplete receipt can still attest the exit. A retained empty
+    # list means there was no original exception in that occurrence.
+    chain = detail.get("cause_chain", [])
+    return isinstance(chain, list) and all(
+        isinstance(fact, dict) and isinstance(fact.get("type"), str) and fact["type"].strip()
+        for fact in chain
     )
 
 
-def find_local_error(identifier: str) -> dict | None:
-    """Cold-read a named diagnostic, including an interrupted rotation."""
+def local_failure_copies(identifier: str) -> Iterator[dict]:
+    """Cold-read each copy of this diagnostic, including interrupted rotations."""
     active = native_path(state_dir() / "logs" / "runtime-errors.jsonl")
+    needle = identifier.encode("ascii")
     for path in reversed(_segments(active)):
         try:
             with open_regular_file(path) as stream:
                 for line in stream:
+                    # Writers use JSONL ASCII. Also decode historical JSON
+                    # strings with escapes before deciding they cannot match.
+                    if needle not in line and b"\\u" not in line:
+                        continue
                     try:
                         entry = json.loads(line)
                         if is_failure_for_occurrence(entry, identifier):
-                            return public_diagnostic(entry)
+                            yield public_diagnostic(entry)
                     except (ValueError, RecursionError):
                         continue
         except OSError:
             continue
-    return None
 
 
 def _rotate(active: Path, incoming: int) -> None:

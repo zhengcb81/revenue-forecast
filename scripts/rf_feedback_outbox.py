@@ -1,6 +1,7 @@
 """RF's durable transport for feedback-observation/1; no business operations live here."""
 from __future__ import annotations
 
+from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 import json
@@ -15,10 +16,11 @@ from urllib.parse import quote
 from owner_atomic_io import create_file_bytes, native_path, open_regular_file, replace_file_bytes, separate_partial_line
 from owner_file_lock import OwnerFileLock
 from rf_local_diagnostics import (
-    find_local_error,
     is_failure_for_occurrence,
+    local_failure_copies,
     public_diagnostic,
     record_local_error,
+    same_reference,
     state_dir,
     traceback_facts,
 )
@@ -275,18 +277,53 @@ def _stored_failure(identifier: str) -> dict | None:
         return None
 
 
-def get_failure(identifier):
-    if UUID(hex=identifier).hex != identifier:
-        raise ValueError("invalid RF feedback occurrence")
-    stored = _stored_failure(identifier)
-    if stored is not None:
-        return stored
+_RETAINED_FAILURE_IDENTITY = ("run_id", "attempt_id", "entrypoint", "exit_code", "native_code")
+_RETAINED_FAILURE_OPTIONAL = ("cause_chain", "side_effect_state")
+
+
+def _failure_copies(identifier: str) -> Iterator[dict]:
+    if (stored := _stored_failure(identifier)) is not None:
+        yield stored
     dest, single = _destination()
     fallback = native_path((dest.parent if single else dest) / ".rf-evidence" / (identifier + ".json"))
     try:
         if fallback.is_file() and (detail := _read_detail(fallback.read_bytes(), identifier)) is not None:
-            return detail
+            yield detail
     except (OSError, ValueError, RecursionError):
         # The original local row remains independently addressable.
         pass
-    return find_local_error(identifier)
+    yield from local_failure_copies(identifier)
+
+
+def _matches_failure_scope(detail: dict, scope: tuple[object, object, object]) -> bool:
+    run, attempt, step = scope
+    return (same_reference(run, detail["run_id"], "run")
+            and same_reference(attempt, detail["attempt_id"], "attempt")
+            and step == detail["entrypoint"] + "/" + detail["id"])
+
+
+def _conflicting_copies(original: dict, candidate: dict) -> bool:
+    return (
+        any(original[key] != candidate[key] for key in _RETAINED_FAILURE_IDENTITY)
+        or any(key in original and key in candidate and original[key] != candidate[key]
+               for key in _RETAINED_FAILURE_OPTIONAL)
+    )
+
+
+def get_failure(identifier: str, *, expected_scope: tuple[object, object, object] | None = None) -> dict | None:
+    """Read authoritative evidence by caller scope, or decline conflicting copies."""
+    if UUID(hex=identifier).hex != identifier:
+        raise ValueError("invalid RF feedback occurrence")
+    retained = None
+    for detail in _failure_copies(identifier):
+        if expected_scope is not None and not _matches_failure_scope(detail, expected_scope):
+            continue
+        if retained is None:
+            retained = detail
+            continue
+        if _conflicting_copies(retained, detail):
+            return None
+        for key in _RETAINED_FAILURE_OPTIONAL:
+            if key in detail:
+                retained.setdefault(key, detail[key])
+    return retained

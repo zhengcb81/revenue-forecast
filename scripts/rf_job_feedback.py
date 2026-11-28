@@ -200,14 +200,8 @@ def _stage_attempt(
 def _cli_failure(row: dict, identifier: str) -> dict | None:
     if row.get("owner") != OWNER:
         return None
-    event = get_failure(identifier)
-    if (event and event.get("id") == identifier
-            and same_reference(row.get("run_id"), event["run_id"], "run")
-            and same_reference(row.get("attempt_id"), event["attempt_id"], "attempt")
-            and row.get("step_id") == event["entrypoint"] + "/" + event["id"]
-            and type(event.get("exit_code")) is int and event["exit_code"] != 0):
-        return event
-    return None
+    scope = (row.get("run_id"), row.get("attempt_id"), row.get("step_id"))
+    return get_failure(identifier, expected_scope=scope)
 
 
 def lookup(
