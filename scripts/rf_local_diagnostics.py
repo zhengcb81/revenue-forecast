@@ -212,43 +212,86 @@ def _has_text(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def _valid_frame(frame: object) -> bool:
-    return (isinstance(frame, dict) and _has_text(frame.get("file"))
-            and _has_text(frame.get("function")) and type(frame.get("line")) is int)
+def _source_coordinates(row: dict) -> dict:
+    coordinates = {key: row[key] for key in ("file", "function") if _has_text(row.get(key))}
+    if type(row.get("line")) is int:
+        coordinates["line"] = row["line"]
+    return coordinates
 
 
-def _valid_cause_fact(fact: object) -> bool:
-    if not isinstance(fact, dict) or not _has_text(fact.get("type")):
-        return False
-    if "relation" in fact and fact["relation"] not in ("raised", "cause", "context"):
-        return False
-    if any(key in fact and not _has_text(fact[key]) for key in ("file", "function")):
-        return False
-    if any(key in fact and type(fact[key]) is not int
-           for key in ("line", "input_line", "input_column", "errno")):
-        return False
-    return ("frames" not in fact or isinstance(fact["frames"], list)
-            and all(_valid_frame(frame) for frame in fact["frames"]))
+def _project_frames(value: object) -> list[dict] | None:
+    if not isinstance(value, list):
+        return None
+    frames = []
+    for row in value:
+        if not isinstance(row, dict) or not (coordinates := _source_coordinates(row)):
+            return None
+        frames.append(coordinates)
+    return frames
+
+
+def _project_cause_fact(row: dict) -> dict:
+    fact = {"type": row["type"], **_source_coordinates(row)}
+    if (relation := row.get("relation")) in ("raised", "cause", "context"):
+        fact["relation"] = relation
+    for key in ("input_line", "input_column", "errno"):
+        if type(row.get(key)) is int:
+            fact[key] = row[key]
+    if (frames := _project_frames(row.get("frames"))) is not None:
+        fact["frames"] = frames
+    return fact
+
+
+def _project_cause_chain(value: object) -> list[dict] | None:
+    if not isinstance(value, list):
+        return None
+    chain = []
+    for row in value:
+        if not isinstance(row, dict) or not _has_text(row.get("type")):
+            return None
+        chain.append(_project_cause_fact(row))
+    return chain
+
+
+def merge_traceback_facts(original: list[dict], candidate: list[dict]) -> list[dict] | None:
+    """Combine same-occurrence projected chains, declining contradictory owner facts."""
+    if len(original) != len(candidate):
+        return None
+    facts = []
+    for before, after in zip(original, candidate, strict=True):
+        shared = before.keys() & after.keys()
+        if any(before[key] != after[key] for key in shared - {"frames"}):
+            return None
+        fact = before | after
+        if "frames" in shared:
+            frames = merge_traceback_facts(before["frames"], after["frames"])
+            if frames is None:
+                return None
+            fact["frames"] = frames
+        facts.append(fact)
+    return facts
+
+
+def _is_scope_token(value: object) -> bool:
+    return isinstance(value, str) and bool(value) and value == value.strip()
+
+
+def _matches_failure_identity(detail: dict, identifier: str) -> bool:
+    return (detail.get("id") == identifier
+            and all(_is_scope_token(detail.get(key)) for key in ("run_id", "attempt_id", "entrypoint"))
+            and is_cli_native_code(detail.get("native_code"))
+            and type(detail.get("exit_code")) is int
+            and detail["exit_code"] != 0)
 
 
 def project_failure_copy(detail: object, identifier: str) -> dict | None:
-    """Check durable occurrence facts before exposing a retained CLI failure."""
-    if not (
-        isinstance(detail, dict)
-        and detail.get("id") == identifier
-        and all(_has_text(detail.get(key)) and detail[key] == detail[key].strip()
-                for key in ("run_id", "attempt_id", "entrypoint"))
-        and is_cli_native_code(detail.get("native_code"))
-        and type(detail.get("exit_code")) is int
-        and detail["exit_code"] != 0
-    ):
+    """Read known RF diagnostic facts regardless of transport extensions."""
+    if not isinstance(detail, dict) or not _matches_failure_identity(detail, identifier):
         return None
     candidate = dict(detail)
-    # An incomplete replica can still attest the exit. Optional fields only
-    # participate in conflict resolution when they carry a valid owner fact.
-    chain = detail.get("cause_chain")
-    if not isinstance(chain, list) or not all(_valid_cause_fact(fact) for fact in chain):
-        candidate.pop("cause_chain", None)
+    chain = _project_cause_chain(candidate.pop("cause_chain", None))
+    if chain is not None:
+        candidate["cause_chain"] = chain
     if detail.get("side_effect_state") not in get_args(CliSideEffect):
         candidate.pop("side_effect_state", None)
     return public_diagnostic(candidate)

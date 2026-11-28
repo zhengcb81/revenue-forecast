@@ -540,7 +540,8 @@ def test_archived_owned_failure_is_cold_readable_when_outbox_database_is_corrupt
     "sqlite_other_attempt", "sqlite_missing_chain", "active_wrong_chain", "sqlite_conflicting_chain",
     "sqlite_invalid_effect_array", "sqlite_invalid_effect_null", "sqlite_unrecognized_effect",
     "sqlite_padded_effect", "sqlite_malformed_cause_frames", "sqlite_invalid_native_code",
-    "sqlite_conflicting_effect",
+    "sqlite_unknown_cause_field", "sqlite_unknown_frame_field", "sqlite_legacy_cause_subset",
+    "sqlite_conflicting_known_frame", "sqlite_conflicting_effect",
 ])
 def test_valid_archived_rf_job_failure_is_not_hidden_by_an_unbound_copy(tmp_path, isolation, damaged):
     env, state = isolation
@@ -587,6 +588,17 @@ def test_valid_archived_rf_job_failure_is_not_hidden_by_an_unbound_copy(tmp_path
         wrong["cause_chain"] = [dict(original["cause_chain"][0], frames={"line": 1})]
     elif damaged == "sqlite_invalid_native_code":
         wrong["native_code"] = original["native_code"] + " "
+    elif damaged == "sqlite_unknown_cause_field":
+        wrong["cause_chain"] = [dict(original["cause_chain"][0], diagnostic_note="delivery only"),
+                                *original["cause_chain"][1:]]
+    elif damaged in {"sqlite_unknown_frame_field", "sqlite_conflicting_known_frame"}:
+        cause, *rest = original["cause_chain"]
+        frame, *additional = cause["frames"]
+        replacement = (dict(frame, diagnostic_note="delivery only") if damaged == "sqlite_unknown_frame_field"
+                       else dict(frame, line=frame["line"] + 1))
+        wrong["cause_chain"] = [dict(cause, frames=[replacement, *additional]), *rest]
+    elif damaged == "sqlite_legacy_cause_subset":
+        wrong["cause_chain"] = [{"type": cause["type"]} for cause in original["cause_chain"]]
     elif damaged == "sqlite_conflicting_effect":
         assert original["side_effect_state"] == "not_started"
         wrong["side_effect_state"] = "unknown"
@@ -603,11 +615,12 @@ def test_valid_archived_rf_job_failure_is_not_hidden_by_an_unbound_copy(tmp_path
     elif damaged.startswith("active_"):
         log.write_text(_canonical(wrong) + "\n", encoding="ascii")
 
+    conflicts = {"sqlite_conflicting_chain", "sqlite_conflicting_known_frame", "sqlite_conflicting_effect"}
     frozen = {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()}
     checked = invoke(tmp_path, env, "scripts/rf_job_feedback.py", "reconcile", "--owner-root", owner,
                      body=_action_payload(observation))
     assert checked.returncode == 0 and not checked.stderr
-    if damaged in {"sqlite_conflicting_chain", "sqlite_conflicting_effect"}:
+    if damaged in conflicts:
         assert json.loads(checked.stdout) == {"state": "unknown"}
     else:
         assert checked.stdout == good.stdout
@@ -615,7 +628,7 @@ def test_valid_archived_rf_job_failure_is_not_hidden_by_an_unbound_copy(tmp_path
 
     cold = invoke(tmp_path, env, "scripts/rf_job_feedback.py", "get-failure", key)
     assert not cold.stderr
-    if damaged in {"sqlite_other_attempt", "sqlite_conflicting_chain", "sqlite_conflicting_effect"}:
+    if damaged == "sqlite_other_attempt" or damaged in conflicts:
         assert cold.returncode == 1 and json.loads(cold.stdout) == {"error": "ValueError"}
     else:
         assert cold.returncode == 0

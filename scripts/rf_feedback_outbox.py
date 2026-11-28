@@ -17,6 +17,7 @@ from owner_atomic_io import create_file_bytes, native_path, open_regular_file, r
 from owner_file_lock import OwnerFileLock
 from rf_local_diagnostics import (
     local_failure_copies,
+    merge_traceback_facts,
     project_failure_copy,
     public_diagnostic,
     record_local_error,
@@ -277,7 +278,6 @@ def _stored_failure(identifier: str) -> dict | None:
 
 
 _RETAINED_FAILURE_IDENTITY = ("run_id", "attempt_id", "entrypoint", "exit_code", "native_code")
-_RETAINED_FAILURE_OPTIONAL = ("cause_chain", "side_effect_state")
 
 
 def _failure_copies(identifier: str) -> Iterator[dict]:
@@ -301,12 +301,25 @@ def _matches_failure_scope(detail: dict, scope: tuple[object, object, object]) -
             and step == detail["entrypoint"] + "/" + detail["id"])
 
 
-def _conflicting_copies(original: dict, candidate: dict) -> bool:
-    return (
-        any(original[key] != candidate[key] for key in _RETAINED_FAILURE_IDENTITY)
-        or any(key in original and key in candidate and original[key] != candidate[key]
-               for key in _RETAINED_FAILURE_OPTIONAL)
-    )
+def _matching_failure_copies(original: dict, candidate: dict) -> bool:
+    if any(original[key] != candidate[key] for key in _RETAINED_FAILURE_IDENTITY):
+        return False
+    effect = candidate.get("side_effect_state")
+    return effect is None or original.get("side_effect_state", effect) == effect
+
+
+def _merge_failure_copy(original: dict, candidate: dict) -> bool:
+    if not _matching_failure_copies(original, candidate):
+        return False
+    if (chain := candidate.get("cause_chain")) is not None:
+        if (before := original.get("cause_chain")) is not None:
+            chain = merge_traceback_facts(before, chain)
+            if chain is None:
+                return False
+        original["cause_chain"] = chain
+    if "side_effect_state" in candidate:
+        original.setdefault("side_effect_state", candidate["side_effect_state"])
+    return True
 
 
 def get_failure(identifier: str, *, expected_scope: tuple[object, object, object] | None = None) -> dict | None:
@@ -320,9 +333,6 @@ def get_failure(identifier: str, *, expected_scope: tuple[object, object, object
         if retained is None:
             retained = detail
             continue
-        if _conflicting_copies(retained, detail):
+        if not _merge_failure_copy(retained, detail):
             return None
-        for key in _RETAINED_FAILURE_OPTIONAL:
-            if key in detail:
-                retained.setdefault(key, detail[key])
     return retained

@@ -9,13 +9,14 @@ from pathlib import Path
 import re
 import sqlite3
 import sys
+from typing import Literal
 
 from owner_atomic_io import create_file_bytes, native_path, open_regular_file, replace_file_bytes
 from owner_file_lock import OwnerFileLock
 from rf_assurance_history import get_run
 from rf_feedback_outbox import flush, get_failure, publish, was_published
 from rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observed_entry
-from rf_local_diagnostics import record_local_error, same_reference
+from rf_local_diagnostics import CliSideEffect, record_local_error, same_reference
 
 
 OWNER = "revenue-forecast"
@@ -204,6 +205,24 @@ def _cli_failure(row: dict, identifier: str) -> dict | None:
     return get_failure(identifier, expected_scope=scope)
 
 
+def _cli_replay_settlement(event: dict) -> tuple[CliSideEffect, Literal["not_applicable", "unknown"]]:
+    if event.get("side_effect_state") == "not_started":
+        return "not_started", "not_applicable"
+    return "unknown", "unknown"
+
+
+def _lookup_cli_failure(row: dict, identifier: str, reference: str) -> dict:
+    event = _cli_failure(row, identifier)
+    if event is None:
+        return {"state": "unknown"}
+    effect, cost = _cli_replay_settlement(event)
+    return {"state": "done", "result": {
+        "status": "cost_unknown" if cost == "unknown" else "known",
+        "job_status": "failed", "cost_state": cost, "evidence_ref": reference,
+        "native_code": event["native_code"], "side_effect_state": effect,
+    }}
+
+
 def lookup(
     owner_root: Path, request: dict, *, additional_owner_roots: Sequence[Path] = (),
     assurance_ledgers: dict[str, Path] | None = None,
@@ -242,16 +261,7 @@ def _lookup_observation(owner_roots: Sequence[Path], row: dict, assurance_ledger
         return {"state": "unknown"}
     cli = CLI_REFERENCE.fullmatch(ref) if isinstance(ref, str) else None
     if cli is not None:
-        event = _cli_failure(row, cli[1])
-        if event is None:
-            return {"state": "unknown"}
-        effect = "not_started" if event.get("side_effect_state") == "not_started" else "unknown"
-        cost = "not_applicable" if effect == "not_started" else "unknown"
-        return {"state": "done", "result": {
-            "status": "cost_unknown" if cost == "unknown" else "known",
-            "job_status": "failed", "cost_state": cost, "evidence_ref": ref,
-            "native_code": event["native_code"], "side_effect_state": effect,
-        }}
+        return _lookup_cli_failure(row, cli[1], cli[0])
     match = REFERENCE.fullmatch(ref) if isinstance(ref, str) else None
     if match is None:
         return {"state": "unknown"}
@@ -332,8 +342,7 @@ def _triage_cli_failure(row: dict, identifier: str) -> tuple[dict, list[str]]:
     if (not isinstance(reason, str) or not _CODE.fullmatch(reason)
             or row.get("issue_key") not in (None, f"{event['entrypoint']}/{reason}")):
         return facts, ["matching_cli_diagnostic"]
-    effect = "not_started" if event.get("side_effect_state") == "not_started" else "unknown"
-    cost = "not_applicable" if effect == "not_started" else "unknown"
+    effect, cost = _cli_replay_settlement(event)
     facts.update(proof="owner_diagnostic", outcome="failed", reason_code=reason,
                  exit_code=event["exit_code"], side_effect_state=effect, cost_state=cost)
     operation = event.get("operation")
