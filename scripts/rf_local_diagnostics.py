@@ -202,8 +202,8 @@ def _segments(active: Path) -> tuple[Path, Path, Path, Path]:
             active.with_name(active.name + ".1"), active)
 
 
-def is_failure_for_occurrence(detail: object, identifier: str) -> bool:
-    """Check the fields needed to bind and replay a retained CLI failure."""
+def project_failure_copy(detail: object, identifier: str) -> dict | None:
+    """Check durable occurrence facts before exposing a retained CLI failure."""
     if not (
         isinstance(detail, dict)
         and detail.get("id") == identifier
@@ -212,14 +212,21 @@ def is_failure_for_occurrence(detail: object, identifier: str) -> bool:
         and type(detail.get("exit_code")) is int
         and detail["exit_code"] != 0
     ):
-        return False
+        return None
     # An old incomplete receipt can still attest the exit. A retained empty
     # list means there was no original exception in that occurrence.
     chain = detail.get("cause_chain", [])
-    return isinstance(chain, list) and all(
+    if not isinstance(chain, list) or not all(
         isinstance(fact, dict) and isinstance(fact.get("type"), str) and fact["type"].strip()
         for fact in chain
-    )
+    ):
+        return None
+    candidate = dict(detail)
+    effect = detail.get("side_effect_state")
+    if not isinstance(effect, str) or not effect.strip():
+        # An invalid optional effect attests nothing about this attempt.
+        candidate.pop("side_effect_state", None)
+    return public_diagnostic(candidate)
 
 
 def local_failure_copies(identifier: str) -> Iterator[dict]:
@@ -235,9 +242,8 @@ def local_failure_copies(identifier: str) -> Iterator[dict]:
                     if needle not in line and b"\\u" not in line:
                         continue
                     try:
-                        entry = json.loads(line)
-                        if is_failure_for_occurrence(entry, identifier):
-                            yield public_diagnostic(entry)
+                        if (candidate := project_failure_copy(json.loads(line), identifier)) is not None:
+                            yield candidate
                     except (ValueError, RecursionError):
                         continue
         except OSError:

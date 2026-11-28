@@ -16,8 +16,8 @@ from urllib.parse import quote
 from owner_atomic_io import create_file_bytes, native_path, open_regular_file, replace_file_bytes, separate_partial_line
 from owner_file_lock import OwnerFileLock
 from rf_local_diagnostics import (
-    is_failure_for_occurrence,
     local_failure_copies,
+    project_failure_copy,
     public_diagnostic,
     record_local_error,
     same_reference,
@@ -257,8 +257,7 @@ def flush():
 
 
 def _read_detail(data, identifier: str) -> dict | None:
-    payload = json.loads(data)
-    return public_diagnostic(payload) if is_failure_for_occurrence(payload, identifier) else None
+    return project_failure_copy(json.loads(data), identifier)
 
 
 def _stored_failure(identifier: str) -> dict | None:

@@ -495,8 +495,14 @@ def wait_marker(path, process=None):
     raise AssertionError(f"RF did not reach {path.name}")
 
 
-@pytest.mark.parametrize("legacy_chain", [None, []], ids=["unrecorded-cause", "recorded-no-cause"])
-def test_archived_owned_failure_is_cold_readable_when_outbox_database_is_corrupt(tmp_path, isolation, legacy_chain):
+@pytest.mark.parametrize(
+    ("legacy_chain", "invalid_effect"),
+    [(None, False), ([], False), ([], True)],
+    ids=["unrecorded-cause", "recorded-no-cause", "invalid-optional-effect"],
+)
+def test_archived_owned_failure_is_cold_readable_when_outbox_database_is_corrupt(
+    tmp_path, isolation, legacy_chain, invalid_effect,
+):
     env, state = isolation
     log = state / "logs" / "runtime-errors.jsonl.rotate"
     log.parent.mkdir(parents=True)
@@ -505,6 +511,8 @@ def test_archived_owned_failure_is_cold_readable_when_outbox_database_is_corrupt
                 "entrypoint": "filing_fetch_client", "native_code": "upstream_exit"}
     if legacy_chain is not None:
         archived["cause_chain"] = legacy_chain
+    if invalid_effect:
+        archived["side_effect_state"] = None
     original = _canonical(archived)
     log.write_text(original + "\n", encoding="ascii")
     db = state / "feedback.sqlite3"
@@ -514,6 +522,7 @@ def test_archived_owned_failure_is_cold_readable_when_outbox_database_is_corrupt
     detail = json.loads(result.stdout)
     assert detail["id"] == key and detail["native_code"] == "upstream_exit"
     assert detail.get("cause_chain") == legacy_chain
+    assert "side_effect_state" not in detail
     observation = {"owner": "revenue-forecast", "run_id": run, "attempt_id": "same-attempt",
                    "step_id": "filing_fetch_client/" + key, "evidence_ref": "rf-cli/1/" + key}
     checked = invoke(tmp_path, env, "scripts/rf_job_feedback.py", "reconcile", "--owner-root", tmp_path,
@@ -529,6 +538,7 @@ def test_archived_owned_failure_is_cold_readable_when_outbox_database_is_corrupt
 @pytest.mark.parametrize("damaged", [
     "sqlite_wrong_id", "sqlite_missing_run", "fallback_wrong_id", "active_wrong_attempt",
     "sqlite_other_attempt", "sqlite_missing_chain", "active_wrong_chain", "sqlite_conflicting_chain",
+    "sqlite_invalid_effect_array", "sqlite_invalid_effect_null", "sqlite_conflicting_effect",
 ])
 def test_valid_archived_rf_job_failure_is_not_hidden_by_an_unbound_copy(tmp_path, isolation, damaged):
     env, state = isolation
@@ -563,6 +573,13 @@ def test_valid_archived_rf_job_failure_is_not_hidden_by_an_unbound_copy(tmp_path
         wrong["cause_chain"] = {"type": "OSError"}
     elif damaged == "sqlite_conflicting_chain":
         wrong["cause_chain"] = [{"type": "OSError"}]
+    elif damaged == "sqlite_invalid_effect_array":
+        wrong["side_effect_state"] = []
+    elif damaged == "sqlite_invalid_effect_null":
+        wrong["side_effect_state"] = None
+    elif damaged == "sqlite_conflicting_effect":
+        assert original["side_effect_state"] == "not_started"
+        wrong["side_effect_state"] = "unknown"
     with sqlite3.connect(state / "feedback.sqlite3") as db:
         if damaged.startswith("sqlite_"):
             db.execute("UPDATE failures SET body=? WHERE id=?", (_canonical(wrong), key))
@@ -580,7 +597,7 @@ def test_valid_archived_rf_job_failure_is_not_hidden_by_an_unbound_copy(tmp_path
     checked = invoke(tmp_path, env, "scripts/rf_job_feedback.py", "reconcile", "--owner-root", owner,
                      body=_action_payload(observation))
     assert checked.returncode == 0 and not checked.stderr
-    if damaged == "sqlite_conflicting_chain":
+    if damaged in {"sqlite_conflicting_chain", "sqlite_conflicting_effect"}:
         assert json.loads(checked.stdout) == {"state": "unknown"}
     else:
         assert checked.stdout == good.stdout
@@ -588,12 +605,12 @@ def test_valid_archived_rf_job_failure_is_not_hidden_by_an_unbound_copy(tmp_path
 
     cold = invoke(tmp_path, env, "scripts/rf_job_feedback.py", "get-failure", key)
     assert not cold.stderr
-    if damaged in {"sqlite_other_attempt", "sqlite_conflicting_chain"}:
+    if damaged in {"sqlite_other_attempt", "sqlite_conflicting_chain", "sqlite_conflicting_effect"}:
         assert cold.returncode == 1 and json.loads(cold.stdout) == {"error": "ValueError"}
     else:
         assert cold.returncode == 0
         read = json.loads(cold.stdout)
-        for field in ("id", "run_id", "attempt_id", "exit_code", "cause_chain"):
+        for field in ("id", "run_id", "attempt_id", "exit_code", "cause_chain", "side_effect_state"):
             assert read[field] == original[field]
     assert all(path.read_bytes() == content for path, content in frozen.items())
     assert not (owner / "jobs").exists()
