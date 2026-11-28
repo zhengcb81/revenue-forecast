@@ -17,12 +17,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from rf_job_facade import (  # noqa: E402
-    FakeStageRunner,
     JobFacade,
-    SimulatedProcessDeath,
     JobFacadeError,
 )
 
+from doubles.rf_job_runner import FakeStageRunner, SimulatedProcessDeath  # noqa: E402
 from test_rf_job_facade import _deployment, _facade, _request  # noqa: E402
 
 

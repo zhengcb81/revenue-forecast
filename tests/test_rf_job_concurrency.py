@@ -8,7 +8,8 @@ import time
 import pytest
 
 from test_rf_job_facade import _facade, _request, _recorded_requests
-from rf_job_facade import JobFacadeError, JobLock, SimulatedProcessDeath
+from doubles.rf_job_runner import SimulatedProcessDeath
+from rf_job_facade import JobFacadeError, JobLock
 
 
 def test_kernel_lock_is_released_by_process_death_without_unlink(tmp_path):
@@ -29,6 +30,7 @@ def test_kernel_lock_is_released_by_process_death_without_unlink(tmp_path):
         [sys.executable, "-B", "-c", script,
          str(Path(__file__).resolve().parents[1] / "scripts"), str(path), str(ready)],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     try:
         deadline = time.monotonic() + 10

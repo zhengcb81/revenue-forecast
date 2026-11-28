@@ -19,11 +19,11 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import rf_job_facade as facade  # noqa: E402
 from rf_job_facade import (  # noqa: E402
     Deployment,
-    FakeStageRunner,
     JobFacade,
     JobFacadeError,
 )
 
+from doubles.rf_job_runner import FakeStageRunner, SimulatedProcessDeath  # noqa: E402
 from test_rf_job_facade import (  # noqa: E402
     _deployment,
     _facade,
@@ -143,10 +143,10 @@ def test_cost_not_applicable_before_any_attempt(tmp_path):
 
     class DyingFactory:
         def __call__(self, store, owner_job_id):
-            raise facade.SimulatedProcessDeath
+            raise SimulatedProcessDeath
 
     facade_obj = JobFacade(owner_root, _deployment(tmp_path), runner_factory=DyingFactory())
-    with pytest.raises(facade.SimulatedProcessDeath):
+    with pytest.raises(SimulatedProcessDeath):
         facade_obj.submit(_request(idempotency_key="queued-cost-key"))
     restarted, _ = _facade(tmp_path)
     job_id = restarted.store.list_job_ids()[0]
@@ -257,7 +257,7 @@ def test_latest_reuse_does_not_prove_zero_cost(tmp_path):
     (False, 1, "0.01", "unknown"),
 ])
 def test_reuse_cost_follows_actual_producer_evidence(tmp_path, monkeypatch, provider_started, bytes_read, cost, expected):
-    original = facade.FakeStageRunner._success_stdout
+    original = FakeStageRunner._success_stdout
 
     def stdout(self, stage):
         text = original(self, stage)
@@ -272,7 +272,7 @@ def test_reuse_cost_follows_actual_producer_evidence(tmp_path, monkeypatch, prov
         }}
         return json.dumps(value)
 
-    monkeypatch.setattr(facade.FakeStageRunner, "_success_stdout", stdout)
+    monkeypatch.setattr(FakeStageRunner, "_success_stdout", stdout)
     job, _ = _facade(tmp_path)
     job.deployment.source_request_template["filing_intent"] = "fetch_if_missing"
     view = job.submit(_request())["job_view"]

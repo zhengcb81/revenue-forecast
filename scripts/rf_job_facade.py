@@ -47,7 +47,7 @@ import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Callable, cast
+from typing import Any, Callable, Protocol, cast
 
 from filing_upstream_cause import failure_observation, validated_acquisition_observation
 from owner_atomic_io import native_path, replace_file_bytes
@@ -109,15 +109,6 @@ class JobFacadeError(RuntimeError):
         super().__init__(message)
         self.code = code
         self.message = message
-
-
-class SimulatedProcessDeath(BaseException):
-    """Test-only hard-crash surrogate.
-
-    Derives from BaseException so no ``except Exception`` handler of the
-    facade catches it: like a real process kill, it leaves the attempt record
-    in its last durable state with no exit update.
-    """
 
 
 # ---------------------------------------------------------------- utilities
@@ -578,6 +569,15 @@ class AttemptOutcome:
         self.process_error = process_error
 
 
+class StageRunner(Protocol):
+    """Worker boundary used by RF jobs to execute and report one stage."""
+
+    def log_paths(self, stage: str, attempt_no: int) -> tuple[Path, Path]: ...
+
+    def run(self, *, stage: str, attempt_no: int, command: list[str], timeout_seconds: float,
+            env: dict[str, str] | None = None) -> AttemptOutcome: ...
+
+
 class SubprocessStageRunner:
     """Capture child bytes for typed attribution before writing diagnostics."""
 
@@ -621,64 +621,6 @@ class SubprocessStageRunner:
                                       process_error=type(exc).__name__)
         return AttemptOutcome(exit_code=proc.returncode, killed=False, elapsed_seconds=time.monotonic() - started,
                               stdout=stdout, stderr=stderr)
-
-
-class FakeStageRunner(SubprocessStageRunner):
-    """Test double: records the requested commands instead of spawning them.
-
-    It validates the fixed command shape, so a broken command template still
-    fails tests.  It never touches the network and never spawns the engine;
-    its stage artifacts are produced by the real engine in draft mode (no
-    publication write) so downstream state logic exercises real artifacts.
-    """
-
-    def __init__(self, store: JobStore, owner_job_id: str, *,
-                 behavior: dict[str, Callable[[str, list[str]], AttemptOutcome]] | None = None,
-                 die_on_stage: str | None = None,
-                 failure_stderr: dict[str, Any] | None = None):
-        super().__init__(store, owner_job_id)
-        self.requests: list[dict[str, Any]] = []
-        self._behavior = behavior or {}
-        self._die_on_stage = die_on_stage
-        self._failure_stderr = failure_stderr
-
-    def run(self, *, stage: str, attempt_no: int, command: list[str], timeout_seconds: float,
-            env: dict[str, str] | None = None) -> AttemptOutcome:
-        self.requests.append({"stage": stage, "command": command, "attempt_no": attempt_no,
-                              "timeout_seconds": timeout_seconds, "env": env})
-        if self._die_on_stage == stage:
-            # Leave the attempt record in its durable running state, exactly
-            # like a real process kill, then die without any cleanup.
-            raise SimulatedProcessDeath
-        outcome_factory = self._behavior.get(stage)
-        outcome = outcome_factory(stage, command) if outcome_factory is not None else None
-        if outcome is None:
-            if stage == "compute":
-                self._write_compute_artifact(attempt_no)
-            outcome = AttemptOutcome(exit_code=0, killed=False, elapsed_seconds=0.05,
-                                     stdout=self._success_stdout(stage).encode("utf-8"))
-        elif self._failure_stderr:
-            outcome.stderr = json.dumps(self._failure_stderr, ensure_ascii=False, sort_keys=True).encode("utf-8")
-        return outcome
-
-    def _success_stdout(self, stage: str) -> str:
-        if stage == "source":
-            return json.dumps({"schema_version": "source-preparation-result/1",
-                               "source": {"reuse_receipt": {"download_calls": 0,
-                                                            "outcome": "reused_existing",
-                                                            "llm_calls": None,
-                                                            "parser_calls": None}}},
-                              ensure_ascii=False, sort_keys=True)
-        return "no problems\n" if stage == "publication" else ""
-
-    def _write_compute_artifact(self, attempt_no: int) -> None:
-        job = self._store.load_job(self._owner_job_id)
-        attempt = job["stages"]["compute"]["attempts"][attempt_no - 1]
-        artifact = self._store.result_artifact(self._owner_job_id, "compute", attempt)
-        from revenue_core import run_forecast
-
-        result = run_forecast(job["forecast_input"], mode="draft")
-        _atomic_write_text(artifact, json.dumps(result, ensure_ascii=False, sort_keys=True, allow_nan=False))
 
 
 # ------------------------------------------------------------- job building
@@ -885,7 +827,7 @@ def _mark_stage_failed(job: dict[str, Any], store: JobStore, stage: str) -> None
 
 
 def _run_stage(job: dict[str, Any], *, stage: str, store: JobStore, deployment: Deployment,
-               runner: SubprocessStageRunner) -> None:
+               runner: StageRunner) -> None:
     owner_job_id = job["owner_job_id"]
     limits = job["limits"]
     attempts = job["stages"][stage]["attempts"]
@@ -1040,7 +982,7 @@ def _run_stage(job: dict[str, Any], *, stage: str, store: JobStore, deployment: 
     store.save_job(job)
 
 
-def _project_stage_diagnostics(runner: SubprocessStageRunner, attempt: dict[str, Any], job_id: str) -> None:
+def _project_stage_diagnostics(runner: StageRunner, attempt: dict[str, Any], job_id: str) -> None:
     diagnostics = attempt.get("diagnostics", {})
     try:
         stdout_path, stderr_path = runner.log_paths(attempt["stage"], attempt["attempt_no"])
@@ -1077,7 +1019,7 @@ def _enforce_budget(job: dict[str, Any], store: JobStore) -> None:
 
 
 def _orchestrate(job: dict[str, Any], *, store: JobStore, deployment: Deployment,
-                 runner: SubprocessStageRunner) -> None:
+                 runner: StageRunner) -> None:
     """Run the pipeline from the first non-completed stage."""
     for stage in STAGES:
         if job["stages"][stage]["status"] == "completed":
@@ -1350,7 +1292,7 @@ class JobFacade:
     """The public full_research job facade over one owner workspace."""
 
     def __init__(self, owner_root: Path, deployment: Deployment | None,
-                 runner_factory: Callable[[JobStore, str], SubprocessStageRunner] | None = None):
+                 runner_factory: Callable[[JobStore, str], StageRunner] | None = None):
         self.owner_root = owner_root
         self.store = JobStore(owner_root)
         self.deployment = deployment

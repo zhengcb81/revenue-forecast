@@ -21,12 +21,12 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import rf_job_facade as facade  # noqa: E402
 from rf_job_facade import (  # noqa: E402
     Deployment,
-    FakeStageRunner,
     JobFacade,
     JobFacadeError,
     SubprocessStageRunner,
 )
 
+from doubles.rf_job_runner import FakeStageRunner  # noqa: E402
 from test_data_contract import valid_document  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 

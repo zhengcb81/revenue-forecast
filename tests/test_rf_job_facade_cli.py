@@ -6,20 +6,25 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
+
 from test_company_wiki_source_v2 import BODY, _inputs
 from test_rf_job_facade import _request
+from tools.anti_trick_gate_spec.static_scan import scan
+from tools.sync_installations import SKILL_NAME, sync_installation
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _run(*args, request=None):
+def _run(*args, request=None, runtime_root=ROOT):
     return subprocess.run(
-        [sys.executable, "-B", str(ROOT / "scripts/rf_job_cli.py"), *args],
+        [sys.executable, "-B", str(runtime_root / "scripts/rf_job_cli.py"), *args],
         input=None if request is None else json.dumps(request, ensure_ascii=False),
+        stdin=subprocess.DEVNULL if request is None else None,
         capture_output=True, text=True, encoding="utf-8", timeout=60,
         env=dict(os.environ, PYTHONUTF8="1", PYTHON_DOTENV_DISABLED="1"),
-        check=False,
+        cwd=runtime_root, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False,
     )
 
 
@@ -45,6 +50,7 @@ def _deployment(tmp_path):
         'request=json.load(sys.stdin)\n'
         'assert request["company_query"]=="Test Co" and request["filing_intent"]=="reuse_only"\n'
         'assert "--allow-download" not in sys.argv\n'
+        'with (Path(__file__).parents[2] / "dispatches").open("ab") as out: out.write(b"source\\n")\n'
         'sys.stdout.buffer.write(Path(__file__).with_name("reply.json").read_bytes())\n',
         encoding="utf-8",
     )
@@ -80,13 +86,32 @@ def _deployment(tmp_path):
     return deployment, body
 
 
-def test_public_job_runs_actual_engine_then_replays_and_refuses_changed_source(tmp_path):
+@pytest.fixture(params=("source-tree", "installed"))
+def hosted_runtime(request, tmp_path):
+    if request.param == "source-tree":
+        return ROOT
+    destination = tmp_path / "installed-skills"
+    sync_installation(ROOT, destination)
+    installed = destination / SKILL_NAME
+    assert not (installed / "tests").exists()
+    return installed
+
+
+def test_public_job_runs_actual_engine_then_replays_and_refuses_changed_source(tmp_path, hosted_runtime):
+    if hosted_runtime != ROOT:
+        installed_facade = scan(hosted_runtime, ("scripts/rf_job_facade.py",))
+        assert [issue.signal for issue in installed_facade.findings
+                if issue.rule == "AT-08" and issue.signal.startswith("production-test-double:")] == []
     deployment, body = _deployment(tmp_path)
+
+    def run(*args, request=None):
+        return _run(*args, request=request, runtime_root=hosted_runtime)
+
     owner = tmp_path / "owner"
     owner.mkdir()
     argv = ("--owner-root", str(owner), "--deployment-config", str(deployment))
     request = _request()
-    first = _run(*argv, "submit", request=request)
+    first = run(*argv, "submit", request=request)
     assert first.returncode == 0, first.stderr
     job = json.loads(first.stdout)
     view = job["job_view"]
@@ -95,18 +120,22 @@ def test_public_job_runs_actual_engine_then_replays_and_refuses_changed_source(t
     assert [stage["status"] for stage in view["stages"]] == ["completed"] * 3
     assert str(owner) not in first.stdout
     job_id = job["owner_job_id"]
-    get_status = _run("--owner-root", str(owner), "get-status", "--job-id", job_id)
+    get_status = run("--owner-root", str(owner), "get-status", "--job-id", job_id)
     assert json.loads(get_status.stdout)["job_view"]["status"] == "succeeded"
-    assert job_id in {item["owner_job_id"] for item in json.loads(_run(*argv, "list-jobs").stdout)["jobs"]}
+    assert job_id in {item["owner_job_id"] for item in json.loads(run(*argv, "list-jobs").stdout)["jobs"]}
+    dispatches = tmp_path / "dispatches"
+    assert dispatches.read_bytes() == b"source\n"
 
     body.write_bytes(b"x" * len(BODY))
-    replay = json.loads(_run(*argv, "submit", request=request).stdout)
+    replay = json.loads(run(*argv, "submit", request=request).stdout)
     assert replay["owner_job_id"] == job_id
     assert replay["job_view"]["idempotent_replay"] is True
-    failure = _run(*argv, "submit", request=dict(request, idempotency_key="changed-source"))
+    assert dispatches.read_bytes() == b"source\n"
+    failure = run(*argv, "submit", request=dict(request, idempotency_key="changed-source"))
     assert failure.returncode == 0, failure.stderr
     stages = json.loads(failure.stdout)["job_view"]["stages"]
     assert [stage["status"] for stage in stages] == ["failed", "pending", "pending"]
+    assert dispatches.read_bytes() == b"source\nsource\n"
 
 
 def test_malformed_deployment_arguments_return_pathless_named_error():
