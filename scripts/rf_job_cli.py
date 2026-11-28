@@ -28,14 +28,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from rf_job_facade import (  # noqa: E402
-    JobFacade,
-    JobFacadeError,
-    Deployment,
-    resolve_owner_root,
-)
-from rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observed_entry
+from rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observe_startup, observed_entry
 from rf_local_diagnostics import redact_text
+
+with observe_startup(__file__, native_entry=__name__ == "__main__"):
+    from rf_job_facade import (
+        JobFacade,
+        JobFacadeError,
+        Deployment,
+        resolve_owner_root,
+    )
 
 OWNER_ROOT_OPTION = "--owner-root"
 DEPLOYMENT_CONFIG_OPTION = "--deployment-config"

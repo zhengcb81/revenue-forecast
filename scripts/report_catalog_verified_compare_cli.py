@@ -11,7 +11,7 @@ neighbouring databases are never imported.
 """
 from __future__ import annotations
 
-from rf_cli_feedback import Invocation, exit_cli, observed_entry
+from rf_cli_feedback import Invocation, exit_cli, observe_startup, observed_entry
 
 import argparse
 import json
@@ -19,18 +19,19 @@ import sys
 from pathlib import Path
 from typing import Any, NoReturn
 
-from report_catalog import CatalogError, MAX_ARTIFACT_BYTES, ReportCatalog
-from report_catalog_compare import CompareError
-from report_catalog_compare_cli import MAX_INPUT_BYTES
-from report_catalog_deployment import (DeploymentError, build_catalog, resolve_owner_root,
-                                       split_owner_root)
-from report_catalog_scope_binding import (
-    READ_SCHEMA, ScopeBindingStore, build_scope_binding, list_scope_bindings,
-)
-from report_catalog_subject_resolver import (
-    FrozenSubjectResolver, ScopeContractError,
-)
-from report_catalog_verified_compare import SCHEMA_VERSION, compare_verified_scope
+with observe_startup(__file__, native_entry=__name__ == "__main__"):
+    from report_catalog import CatalogError, MAX_ARTIFACT_BYTES, ReportCatalog
+    from report_catalog_compare import CompareError
+    from report_catalog_compare_cli import MAX_INPUT_BYTES
+    from report_catalog_deployment import (DeploymentError, build_catalog, resolve_owner_root,
+                                           split_owner_root)
+    from report_catalog_scope_binding import (
+        READ_SCHEMA, ScopeBindingStore, build_scope_binding, list_scope_bindings,
+    )
+    from report_catalog_subject_resolver import (
+        FrozenSubjectResolver, ScopeContractError,
+    )
+    from report_catalog_verified_compare import SCHEMA_VERSION, compare_verified_scope
 
 
 class _Parser(argparse.ArgumentParser):

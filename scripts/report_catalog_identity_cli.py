@@ -23,7 +23,7 @@ No research, model, network, or download runs from here.
 
 from __future__ import annotations
 
-from rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observed_entry
+from rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observe_startup, observed_entry
 from rf_local_diagnostics import redact_text
 
 import json
@@ -32,24 +32,25 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from report_catalog import CatalogError, ReportCatalog, import_w09  # noqa: E402
-from report_catalog_deployment import DeploymentError, split_owner_root  # noqa: E402
-from report_catalog_research_attempt import import_research_attempt  # noqa: E402
-from report_catalog_research_publication import import_research_publication  # noqa: E402
-from report_catalog_rf_job_import import (  # noqa: E402
-    import_rf_job,
-    load_job_import_deployment,
-    make_source_export_runner,
-    make_stockwiki_resolvers,
-)
-from report_catalog_research_identity import make_research_source_alias_resolver  # noqa: E402
-from report_catalog_source_alias import make_source_alias_resolver  # noqa: E402
-from report_catalog_identity_resolver import (  # noqa: E402
-    IdentityBridgeError,
-    load_bridge_config,
-    make_identity_resolver,
-    resolve_identity,
-)
+with observe_startup(__file__, native_entry=__name__ == "__main__"):
+    from report_catalog import CatalogError, ReportCatalog, import_w09
+    from report_catalog_deployment import DeploymentError, split_owner_root
+    from report_catalog_research_attempt import import_research_attempt
+    from report_catalog_research_publication import import_research_publication
+    from report_catalog_rf_job_import import (
+        import_rf_job,
+        load_job_import_deployment,
+        make_source_export_runner,
+        make_stockwiki_resolvers,
+    )
+    from report_catalog_research_identity import make_research_source_alias_resolver
+    from report_catalog_source_alias import make_source_alias_resolver
+    from report_catalog_identity_resolver import (
+        IdentityBridgeError,
+        load_bridge_config,
+        make_identity_resolver,
+        resolve_identity,
+    )
 
 
 def _fail(error_code: str, detail: str) -> None:

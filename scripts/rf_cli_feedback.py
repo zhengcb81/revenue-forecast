@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import wraps
 import hashlib
@@ -198,6 +199,26 @@ def observed_entry(callback=None, *, machine_stderr: bool = False, owner: bool =
     return decorate if callback is None else decorate(callback)
 
 
+def _render_cli_error(error: BaseException) -> int:
+    if sys.stderr is not None:
+        sys.stderr.write(f"error: {type(error).__name__}\n")
+    return 1
+
+
+@contextmanager
+def observe_startup(source: str, *, native_entry: bool):
+    """Retain an installed CLI's business-import failure before its main runs."""
+    try:
+        yield
+    except Exception as error:
+        if not native_entry:
+            raise
+        invocation = Invocation(Path(source), _request_ref(sys.argv[1:]), True, True, stage="startup-imports")
+        invocation.note_native(type(error).__name__, effect="not_started", error=error)
+        _record_failure(invocation, 1)
+        sys.exit(_render_cli_error(error))
+
+
 def exit_cli(entry) -> int:
     """Python's unhandled-exception exit, with safe diagnostics owned by the entry."""
     try:
@@ -205,6 +226,4 @@ def exit_cli(entry) -> int:
     except KeyboardInterrupt:
         return 130
     except Exception as error:
-        if sys.stderr is not None:
-            sys.stderr.write(f"error: {type(error).__name__}\n")
-        return 1
+        return _render_cli_error(error)

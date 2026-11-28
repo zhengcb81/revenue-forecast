@@ -26,11 +26,13 @@ import json
 import re
 import sys
 
-from report_catalog import CatalogError, ReportCatalog, import_w09
-from rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observed_entry
+from rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observe_startup, observed_entry
 from rf_local_diagnostics import redact_text
-from report_catalog_deployment import (DeploymentError, assert_read_only_command,
-                                       build_catalog, resolve_owner_root, split_owner_root)
+
+with observe_startup(__file__, native_entry=__name__ == "__main__"):
+    from report_catalog import CatalogError, ReportCatalog, import_w09
+    from report_catalog_deployment import (DeploymentError, assert_read_only_command,
+                                           build_catalog, resolve_owner_root, split_owner_root)
 
 
 TRACE_PAGE_PROTOCOL = "rf-calculation-trace-page/1"
