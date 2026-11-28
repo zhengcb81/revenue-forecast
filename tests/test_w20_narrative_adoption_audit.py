@@ -10,10 +10,10 @@ Faked layer only: none beyond the in-process reader patch documented above
 """
 from __future__ import annotations
 
+from collections import Counter
 import json
 from pathlib import Path
 import sys
-import time
 from unittest.mock import patch
 
 import pytest
@@ -390,19 +390,47 @@ def scaled_forecast(n):
     return forecast
 
 
+class _CountedRecord(dict):
+    """Count field reads on real forecast records without a clock or profiler."""
+
+    def __init__(self, fields, collection, reads):
+        super().__init__(fields)
+        self._collection = collection
+        self._reads = reads
+
+    def get(self, key, default=None):
+        self._reads[self._collection] += 1
+        return super().get(key, default)
+
+    def __getitem__(self, key):
+        self._reads[self._collection] += 1
+        return super().__getitem__(key)
+
+
+def _measure_adoption_report(forecast):
+    reads = Counter()
+    measured = dict(forecast)
+    for collection in ("parameter_trace", "evidence_claims", "sources"):
+        measured[collection] = [
+            _CountedRecord(record, collection, reads) for record in forecast[collection]
+        ]
+    return build(measured), reads
+
+
 def test_scaling_is_linear_and_resource_bound_enforced():
     small, large = scaled_forecast(2400), scaled_forecast(4800)
-    start = time.perf_counter()
-    first = build(small)
-    t1 = time.perf_counter() - start
-    start = time.perf_counter()
-    second = build(large)
-    t2 = time.perf_counter() - start
+    first, base_reads = _measure_adoption_report(small)
+    second, doubled_reads = _measure_adoption_report(large)
+
+    assert first["counts"]["items"] == 4800
     assert second["counts"]["items"] == 2 * first["counts"]["items"]
-    # Always executed: the ratio governs once the workload dominates the
-    # clock noise; a small absolute slack absorbs fast-machine jitter where
-    # a wall-clock floor would flake.
-    assert t2 < 4.0 * t1 + 0.05, (t1, t2)
+    # Each collection must exercise real work. When input doubles, indexed
+    # record reads stay near 2x, while a rescan per result grows by 4x.
+    for collection in ("parameter_trace", "evidence_claims", "sources"):
+        assert 0 < base_reads[collection] < doubled_reads[collection] <= 3 * base_reads[collection], (
+            collection, base_reads[collection], doubled_reads[collection],
+        )
+
     with pytest.raises(audit.AdoptionAuditError) as caught:
         build(small, max_items=10)
     assert caught.value.code == "resource_limit"
