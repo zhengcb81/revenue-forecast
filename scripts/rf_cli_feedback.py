@@ -15,9 +15,11 @@ import sys
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from rf_feedback_outbox import Delivery, flush, publish_outcome
-from rf_local_diagnostics import record_local_error, redact_text, source_version, traceback_facts, warn_local_failure
+from rf_local_diagnostics import (
+    CliSideEffect, is_cli_native_code, record_local_error, redact_text, source_version, traceback_facts,
+    warn_local_failure,
+)
 
-_CODE = re.compile(r"[a-zA-Z][a-zA-Z0-9_.-]{0,128}")
 _PROJECTION_VERSION = "rf-cli-outcome/1"
 
 
@@ -36,7 +38,7 @@ class Invocation:
     publish_feedback: bool
     native_code: str = "cli_failed"
     kind: str = "failure"
-    effect: str = "unknown"
+    effect: CliSideEffect = "unknown"
     stage: str = "argument-parsing"
     operation: str | None = None
     producer_exit_code: int | None = None
@@ -54,10 +56,10 @@ class Invocation:
         if not external_work_possible:
             self.effect = "not_started"
 
-    def note_native(self, code: str, *, kind: str = "failure", effect: str | None = None,
+    def note_native(self, code: str, *, kind: str = "failure", effect: CliSideEffect | None = None,
                     producer_exit_code: int | None = None, error: BaseException | None = None) -> None:
         """Detach the active exception without copying its values or keeping its frames live."""
-        if not isinstance(code, str) or not _CODE.fullmatch(code):
+        if not is_cli_native_code(code):
             return
         self.native_code, self.kind = code, kind
         if effect is not None and self.effect != "not_started":

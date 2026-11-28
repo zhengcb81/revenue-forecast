@@ -14,7 +14,7 @@ from pathlib import Path
 import re
 import sys
 from time import monotonic, sleep
-from typing import Any
+from typing import Any, Literal, get_args
 
 from owner_atomic_io import native_path, open_regular_file, separate_partial_line
 from owner_file_lock import OwnerFileLock
@@ -85,6 +85,12 @@ _SENSITIVE_FIELDS = re.compile(
     r"(?:api[-_]?key|token|password|secret|credential))"
 )
 _SYMBOL = re.compile(r"(?:[\w.<>-]{1,160}|<frozen [\w.]{1,120}>)", re.ASCII)
+_CLI_NATIVE_CODE = re.compile(r"[a-zA-Z][a-zA-Z0-9_.-]{0,128}")
+CliSideEffect = Literal["not_started", "unknown"]
+
+
+def is_cli_native_code(value: object) -> bool:
+    return isinstance(value, str) and _CLI_NATIVE_CODE.fullmatch(value) is not None
 
 
 def redact_text(value: str) -> str:
@@ -202,29 +208,48 @@ def _segments(active: Path) -> tuple[Path, Path, Path, Path]:
             active.with_name(active.name + ".1"), active)
 
 
+def _has_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _valid_frame(frame: object) -> bool:
+    return (isinstance(frame, dict) and _has_text(frame.get("file"))
+            and _has_text(frame.get("function")) and type(frame.get("line")) is int)
+
+
+def _valid_cause_fact(fact: object) -> bool:
+    if not isinstance(fact, dict) or not _has_text(fact.get("type")):
+        return False
+    if "relation" in fact and fact["relation"] not in ("raised", "cause", "context"):
+        return False
+    if any(key in fact and not _has_text(fact[key]) for key in ("file", "function")):
+        return False
+    if any(key in fact and type(fact[key]) is not int
+           for key in ("line", "input_line", "input_column", "errno")):
+        return False
+    return ("frames" not in fact or isinstance(fact["frames"], list)
+            and all(_valid_frame(frame) for frame in fact["frames"]))
+
+
 def project_failure_copy(detail: object, identifier: str) -> dict | None:
     """Check durable occurrence facts before exposing a retained CLI failure."""
     if not (
         isinstance(detail, dict)
         and detail.get("id") == identifier
-        and all(isinstance(detail.get(key), str) and detail[key].strip()
-                for key in ("run_id", "attempt_id", "entrypoint", "native_code"))
+        and all(_has_text(detail.get(key)) and detail[key] == detail[key].strip()
+                for key in ("run_id", "attempt_id", "entrypoint"))
+        and is_cli_native_code(detail.get("native_code"))
         and type(detail.get("exit_code")) is int
         and detail["exit_code"] != 0
     ):
         return None
-    # An old incomplete receipt can still attest the exit. A retained empty
-    # list means there was no original exception in that occurrence.
-    chain = detail.get("cause_chain", [])
-    if not isinstance(chain, list) or not all(
-        isinstance(fact, dict) and isinstance(fact.get("type"), str) and fact["type"].strip()
-        for fact in chain
-    ):
-        return None
     candidate = dict(detail)
-    effect = detail.get("side_effect_state")
-    if not isinstance(effect, str) or not effect.strip():
-        # An invalid optional effect attests nothing about this attempt.
+    # An incomplete replica can still attest the exit. Optional fields only
+    # participate in conflict resolution when they carry a valid owner fact.
+    chain = detail.get("cause_chain")
+    if not isinstance(chain, list) or not all(_valid_cause_fact(fact) for fact in chain):
+        candidate.pop("cause_chain", None)
+    if detail.get("side_effect_state") not in get_args(CliSideEffect):
         candidate.pop("side_effect_state", None)
     return public_diagnostic(candidate)
 

@@ -538,7 +538,9 @@ def test_archived_owned_failure_is_cold_readable_when_outbox_database_is_corrupt
 @pytest.mark.parametrize("damaged", [
     "sqlite_wrong_id", "sqlite_missing_run", "fallback_wrong_id", "active_wrong_attempt",
     "sqlite_other_attempt", "sqlite_missing_chain", "active_wrong_chain", "sqlite_conflicting_chain",
-    "sqlite_invalid_effect_array", "sqlite_invalid_effect_null", "sqlite_conflicting_effect",
+    "sqlite_invalid_effect_array", "sqlite_invalid_effect_null", "sqlite_unrecognized_effect",
+    "sqlite_padded_effect", "sqlite_malformed_cause_frames", "sqlite_invalid_native_code",
+    "sqlite_conflicting_effect",
 ])
 def test_valid_archived_rf_job_failure_is_not_hidden_by_an_unbound_copy(tmp_path, isolation, damaged):
     env, state = isolation
@@ -577,6 +579,14 @@ def test_valid_archived_rf_job_failure_is_not_hidden_by_an_unbound_copy(tmp_path
         wrong["side_effect_state"] = []
     elif damaged == "sqlite_invalid_effect_null":
         wrong["side_effect_state"] = None
+    elif damaged == "sqlite_unrecognized_effect":
+        wrong["side_effect_state"] = "nonsense"
+    elif damaged == "sqlite_padded_effect":
+        wrong["side_effect_state"] = "not_started "
+    elif damaged == "sqlite_malformed_cause_frames":
+        wrong["cause_chain"] = [dict(original["cause_chain"][0], frames={"line": 1})]
+    elif damaged == "sqlite_invalid_native_code":
+        wrong["native_code"] = original["native_code"] + " "
     elif damaged == "sqlite_conflicting_effect":
         assert original["side_effect_state"] == "not_started"
         wrong["side_effect_state"] = "unknown"
