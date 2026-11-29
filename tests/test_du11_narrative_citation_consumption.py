@@ -68,7 +68,7 @@ def binding(context, key, *, claim_id="du11_cl", parameter_id=PARAMETER, **extra
 def consume(context, bindings, *, data=None, request=None):
     data = document(context) if data is None else data
     request = request or {"as_of_date": as_value(context)["as_of_date"]}
-    with patch("source_narrative_context.read_narrative_context", return_value=context):
+    with patch("rf_forecast.sources.source_narrative_context.read_narrative_context", return_value=context):
         return consume_narrative_input(
             data, request=request, bindings=bindings, source_id="filing",
             catalog_config=Path("isolated-not-opened.json"),

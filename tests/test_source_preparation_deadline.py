@@ -36,8 +36,8 @@ def setup_chain(monkeypatch, tmp_path, ticks):
         return context
     monkeypatch.setattr(prep, "_run_filing_fetch", fetch)
     monkeypatch.setattr(prep, "_prepare_source_ref_v2", raw)
-    monkeypatch.setattr("company_wiki_narrative_reader.read_narrative_context", narrative)
-    monkeypatch.setattr("source_narrative_context.narrative_read_receipt", lambda context: {"status": "not_consumed"})
+    monkeypatch.setattr(prep, "read_narrative_context", narrative)
+    monkeypatch.setattr(prep, "narrative_read_receipt", lambda context: {"status": "not_consumed"})
     return config, calls
 
 

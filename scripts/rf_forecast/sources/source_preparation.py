@@ -123,7 +123,7 @@ def _filing_fetch_command(
     allow_download: bool,
     timeout_seconds: float,
 ) -> tuple[str, ...]:
-    stage = stage_arguments(FILING_FETCH_CLIENT, "rf_forecast.sources.filing_fetch_client")
+    stage = stage_arguments(FILING_FETCH_CLIENT, "rf_forecast.entrypoints.filing_fetch_client")
     command = (*python, *stage, "--source-ref-v2", "--result-envelope")
     if filing_fetch_root is not None:
         command = (*command, "--filing-fetch-root", str(filing_fetch_root))

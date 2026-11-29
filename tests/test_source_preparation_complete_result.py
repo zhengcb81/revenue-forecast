@@ -94,7 +94,7 @@ def test_real_span_claim_parameter_formula_dependency_and_metadata_is_not_consum
     binding = {"span_id": context.to_dict()["evidence_spans"][0]["span_id"],
                "claim_id": "narrative_mechanism", "parameter_id": parameter["parameter_id"],
                "support_type": "rationale_support"}
-    with patch("source_narrative_context.read_narrative_context", return_value=context) as read:
+    with patch("rf_forecast.sources.source_narrative_context.read_narrative_context", return_value=context) as read:
         updated, receipt = consume_narrative_input(data, request=request, bindings=[binding],
                                                   source_id=source["source_id"], catalog_config=tmp_path / "catalog.json")
     assert read.call_count == 1
@@ -106,7 +106,7 @@ def test_real_span_claim_parameter_formula_dependency_and_metadata_is_not_consum
     output = run_forecast(updated, mode="draft")
     assert receipt["dependencies"][0]["formula_refs"]
     assert output["consolidated_forecast"]
-    with patch("source_narrative_context.read_narrative_context", return_value=context):
+    with patch("rf_forecast.sources.source_narrative_context.read_narrative_context", return_value=context):
         _, unused = consume_narrative_input(data, request=request, bindings=[],
                                             source_id=source["source_id"], catalog_config=tmp_path / "catalog.json")
     assert unused["status"] == "not_consumed"
@@ -117,11 +117,11 @@ def test_mixed_source_and_unavailable_never_fallback(tmp_path):
     from rf_forecast.sources.company_wiki_narrative_contracts import NarrativeTransportError
     request, context = golden_context()
     data = {"sources": [{"source_id": "x", "capture": {"snapshot_sha256": "0" * 64}}]}
-    with patch("source_narrative_context.read_narrative_context", return_value=context):
+    with patch("rf_forecast.sources.source_narrative_context.read_narrative_context", return_value=context):
         with pytest.raises(ValueError, match="source"):
             consume_narrative_input(data, request=request, bindings=[], source_id="x",
                                     catalog_config=tmp_path / "catalog.json")
-    with patch("source_narrative_context.read_narrative_context", side_effect=NarrativeTransportError("unavailable", "source_unavailable")):
+    with patch("rf_forecast.sources.source_narrative_context.read_narrative_context", side_effect=NarrativeTransportError("unavailable", "source_unavailable")):
         with pytest.raises(NarrativeTransportError):
             consume_narrative_input(data, request=request, bindings=[], source_id="x",
                                     catalog_config=tmp_path / "catalog.json")

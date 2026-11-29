@@ -159,8 +159,8 @@ def test_pinned_nonperiod_null_fy_passes_registered_path_without_ff(kind, tmp_pa
         "fiscal_period": None, "resolution_outcome": "reused_existing", "download_events": 0}
     config = tmp_path / "catalog.json"
     config.write_text("{}", encoding="utf-8")
-    with patch("company_wiki_source_reader_v2.open_source_version_v2", return_value=(BODY, receipt, manifest)) as opened, \
-         patch("source_preparation._run_filing_fetch", side_effect=AssertionError("pinned read must not acquire")):
+    with patch("rf_forecast.sources.source_preparation.open_source_version_v2", return_value=(BODY, receipt, manifest)) as opened, \
+         patch("rf_forecast.sources.source_preparation._run_filing_fetch", side_effect=AssertionError("pinned read must not acquire")):
         result = prepare_registered_source_result(candidate, as_of_date="2026-09-27", company_wiki_catalog_config=config)
     assert opened.call_args.kwargs["expected_fiscal_year"] is None
     assert result["filing_fetch"] is None
@@ -193,7 +193,7 @@ def test_projected_rationale_reaches_derived_ancestor_and_actual_segment_formula
     data = _consumption_data(value["parent_source_refs"][1])
     binding = {"span_id": value["evidence_spans"][0]["span_id"], "claim_id": "support-mechanism",
         "parameter_id": "qualitative", "support_type": "rationale_support"}
-    with patch("source_narrative_context.read_narrative_context", return_value=context):
+    with patch("rf_forecast.sources.source_narrative_context.read_narrative_context", return_value=context):
         _, unread = consume_narrative_input(data, request=request, bindings=[], source_id="source-alias", catalog_config=tmp_path / "catalog.json")
         assert unread["status"] == "not_consumed" and unread["dependencies"] == []
         updated, receipt = consume_narrative_input(data, request=request, bindings=[binding], source_id="source-alias", catalog_config=tmp_path / "catalog.json")
@@ -225,8 +225,8 @@ def test_public_registered_candidate_needs_no_filing_fetch_resolution_fields(tmp
     assert "download_events" not in candidate and "resolution_outcome" not in candidate
     config = tmp_path / "catalog.json"
     config.write_text("{}", encoding="utf-8")
-    with patch("company_wiki_source_reader_v2.open_source_version_v2", return_value=(BODY, receipt, manifest)), \
-         patch("source_preparation._run_filing_fetch", side_effect=AssertionError("pinned source cannot acquire")):
+    with patch("rf_forecast.sources.source_preparation.open_source_version_v2", return_value=(BODY, receipt, manifest)), \
+         patch("rf_forecast.sources.source_preparation._run_filing_fetch", side_effect=AssertionError("pinned source cannot acquire")):
         prepared = prepare_registered_source_result(candidate, as_of_date="2026-09-27", company_wiki_catalog_config=config)
     assert prepared["source"]["reuse_receipt"]["download_calls"] == 0
     assert prepared["source"]["reuse_receipt"]["outcome"] == "reused_existing"

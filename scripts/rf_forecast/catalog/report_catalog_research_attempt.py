@@ -7,11 +7,11 @@ research, calculator, source fetch, or foreign database runs here.
 
 from __future__ import annotations
 
-from rf_forecast.catalog.report_catalog_research_identity import successful_capture_source
+from rf_forecast.catalog.report_catalog_research_identity import code_artifact_hash, successful_capture_source
+from rf_forecast.sources.source_stage_artifacts import source_stage_artifacts
 from rf_forecast.catalog.report_catalog_research_identity import validate_pinned_deployment
 
 import json
-from rf_forecast.common.runtime_layout import runtime_directory
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -84,6 +84,22 @@ def _require(condition: Any, code: str, detail: str) -> None:
     if not condition:
         raise CatalogError(code, detail)
 
+
+def _verify_source_stage(root: Path) -> Path:
+    artifacts = source_stage_artifacts()
+    entry = root / artifacts.launcher_path
+    try:
+        entry_hash = code_artifact_hash(root, artifacts.launcher_path)
+        if entry_hash == artifacts.archived_sha256:
+            return entry.resolve()
+        _require(entry_hash == artifacts.launcher_sha256, "research_evidence_invalid",
+                 "observed source-preparation code differs from the released launcher")
+        implementation = code_artifact_hash(root, artifacts.implementation_path)
+    except OSError as exc:
+        raise CatalogError("research_evidence_invalid", "observed RF source-preparation entry is unavailable") from exc
+    _require(implementation == artifacts.installed_sha256, "research_evidence_invalid",
+             "observed source-preparation code differs from the installed owner stage")
+    return entry.resolve()
 
 def _closure_input(
     catalog: ReportCatalog,
@@ -215,25 +231,7 @@ def _closure_input(
             filing_fetch=deployment.get("filing_fetch", {}).get("HEAD"),
             CWP=deployment.get("CWP", {}).get("HEAD"),
         )
-    expected_script = (
-        Path(scope.get("RF_code_root", "")) / "scripts/source_preparation.py"
-    )
-    _require(
-        expected_script.is_absolute() and expected_script.is_file(),
-        "research_evidence_invalid",
-        "observed RF source-preparation entry is unavailable",
-    )
-    _require(
-        expected_script.stat().st_size <= MAX_FILE,
-        "research_evidence_invalid",
-        "observed stage script exceeds its bound",
-    )
-    _require(
-        _sha(expected_script.read_bytes())
-        == _sha((runtime_directory() / "scripts/source_preparation.py").read_bytes()),
-        "research_evidence_invalid",
-        "observed source-preparation code differs from the installed owner stage",
-    )
+    expected_script = _verify_source_stage(Path(scope.get("RF_code_root", "")))
     created = _stamp(metadata.get("created_at"))
     closed = _stamp(terminal.get("closed_at"))
     _require(

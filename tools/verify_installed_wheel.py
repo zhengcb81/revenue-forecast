@@ -4,6 +4,7 @@ import argparse
 from hashlib import sha256
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +14,7 @@ import zipfile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--wheel", required=True, type=Path)
 parser.add_argument("--evidence", required=True, type=Path)
+parser.add_argument("--archived-stage", type=Path, help="immutable pre-package RF source-stage artifact")
 args = parser.parse_args()
 known_source = Path(__file__).resolve().parents[1]
 wheel = args.wheel.resolve(strict=True)
@@ -23,6 +25,7 @@ from test_rf_job_facade_cli import _deployment  # noqa: E402
 from test_rf_job_facade import _request  # noqa: E402
 from test_rf_job_feedback_roots import lookup_request  # noqa: E402
 from test_f4_failure_coverage import observations  # noqa: E402
+from b34_admin import test_research_attempt as archived  # noqa: E402
 
 proof = {"wheel": wheel.name, "wheel_sha256": sha256(wheel.read_bytes()).hexdigest(), "operations": []}
 env = dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1",
@@ -37,9 +40,13 @@ with zipfile.ZipFile(wheel) as installed:
     assert any(item == "rf_forecast/jobs/rf_job_store.py" for item in names)
     proof["packaged_files"] = len(names)
 
-def run(args, *, data=None, expected=0, timeout=60):
+def run(args, *, data=None, expected=0, timeout=60, host_installer=False):
+    environment = env
+    if host_installer:
+        # Use the host's already installed pip only to populate the clean venv.
+        environment = {key: value for key, value in env.items() if key != "PYTHONNOUSERSITE"}
     result = subprocess.run(
-        list(map(str, args)), cwd=outside, env=env,
+        list(map(str, args)), cwd=outside, env=environment,
         input=data if data is not None else None, stdin=subprocess.DEVNULL if data is None else None,
         capture_output=True, encoding="utf-8", errors="replace", timeout=timeout,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False,
@@ -48,6 +55,80 @@ def run(args, *, data=None, expected=0, timeout=60):
                                 "exit": result.returncode, "stderr": result.stderr})
     assert result.returncode == expected, (args, result.stdout, result.stderr)
     return result.stdout
+
+
+def check_archived_attempt(python, stage, root):
+    owner = root / "old-workspace"
+    owner.mkdir()
+    frozen_stage = root / "frozen-code/scripts/source_preparation.py"
+    frozen_stage.parent.mkdir(parents=True)
+    shutil.copyfile(stage.resolve(strict=True), frozen_stage)
+    previous = archived.ROOT
+    archived.ROOT = frozen_stage.parents[1]
+    try:
+        original = archived.fixture_run(owner)
+    finally:
+        archived.ROOT = previous
+    before = {path: sha256(path.read_bytes()).hexdigest() for path in original.rglob("*") if path.is_file()}
+    data = json.dumps({
+        "workspace": str(owner), "run_id": original.name, "entity_id": archived.ENT,
+        "listing_id": archived.LISTING, "identity": archived.identity(archived.ENT),
+        "recorder_sha": archived.RECORDER_SHA,
+    })
+    program = """
+from pathlib import Path
+import json
+import sys
+from rf_forecast.catalog.report_catalog import ReportCatalog
+from rf_forecast.catalog.report_catalog_research_attempt import import_research_attempt
+
+spec = json.load(sys.stdin)
+result = import_research_attempt(
+    ReportCatalog(root=Path(spec["workspace"])),
+    run_id=spec["run_id"], entity_id=spec["entity_id"], listing_id=spec["listing_id"],
+    identity_resolver=lambda _: spec["identity"], recorder_sha256=spec["recorder_sha"],
+)
+print(json.dumps(result, ensure_ascii=True))
+"""
+    cmd = [python, "-I", "-B", "-c", program]
+    first = json.loads(run(cmd, data=data))
+    assert first["registered"]["reports"] == []
+    assert json.loads(run(cmd, data=data)) == first
+    fingerprint = sha256(frozen_stage.read_bytes()).hexdigest()
+    frozen_stage.write_bytes(frozen_stage.read_bytes() + b"\n# changed artifact")
+    assert run(cmd, data=data, expected=1) == ""
+    assert "source-preparation code" in proof["operations"][-1]["stderr"]
+    assert before == {path: sha256(path.read_bytes()).hexdigest() for path in original.rglob("*") if path.is_file()}
+    proof["archived_attempt"] = {"same_receipt": True, "changed_code_refused": True, "stage_sha256": fingerprint}
+
+
+def check_startup_failure(cli, venv, outbox):
+    existing = {(row["run_id"], row["attempt_id"], row["step_id"]) for row in observations(outbox)}
+    env["RESEARCH_FEEDBACK_RUN_ID"] = "rf-wheel-import-failure"
+    env["RESEARCH_FEEDBACK_ATTEMPT_ID"] = "native-startup-attempt"
+    [owner_dependency] = venv.rglob("forecast_application.py")
+    held = owner_dependency.with_suffix(".hold")
+    owner_dependency.rename(held)
+    try:
+        secret = "fixture_token_not_for_receipts_9031"
+        assert cli("rf-forecast", str(outside / "missing-input.json"), "--output", secret, expected=1) == ""
+        error = proof["operations"][-1]["stderr"]
+        assert error.strip() == "error: ModuleNotFoundError" and secret not in error
+        [event] = [row for row in observations(outbox)
+                   if (row["run_id"], row["attempt_id"], row["step_id"]) not in existing]
+        assert event["run_id"] == env["RESEARCH_FEEDBACK_RUN_ID"]
+        assert event["attempt_id"] == env["RESEARCH_FEEDBACK_ATTEMPT_ID"]
+        cold = cli("rf-feedback", "get-failure", event["evidence_ref"].split("/")[-1])
+        assert secret not in cold
+        original = json.loads(cold)
+        assert (original["run_id"], original["attempt_id"]) == (event["run_id"], event["attempt_id"])
+        assert original["native_code"] == "ModuleNotFoundError"
+        assert original["stage"] == "startup-imports"
+        assert original["side_effect_state"] == "not_started"
+        assert original["code_version"] == event["version"]
+        proof["startup_failure"] = {"same_run_attempt": True, "dispatches": 0, "secret_redacted": True}
+    finally:
+        held.rename(owner_dependency)
 
 try:
     with TemporaryDirectory(prefix="wheel-isolated-", dir=receipt.parent) as temporary:
@@ -67,7 +148,7 @@ try:
         exe = ".exe" if os.name == "nt" else ""
         python = bin_dir / ("python" + exe)
         run([sys.executable, "-B", "-m", "pip", "--python", python, "install",
-             "--no-index", "--no-deps", wheel], timeout=90)
+             "--no-index", "--no-deps", wheel], timeout=90, host_installer=True)
 
         def cli(name, *args, **kwargs):
             return run([bin_dir / (name + exe), *args], **kwargs)
@@ -116,6 +197,9 @@ try:
             "evidence_ref": f"rf-job/1/{job_id}/publication-1",
         }
         assert (fixtures / "dispatches").read_bytes() == b"source\n"
+        if args.archived_stage is not None:
+            check_archived_attempt(python, args.archived_stage, proof_root)
+        check_startup_failure(cli, venv, Path(env["RESEARCH_FEEDBACK_DIR"]))
         assert list(outside.iterdir()) == []
         proof["job_id"] = job_id
         proof["cost_usd"] = "0.00"

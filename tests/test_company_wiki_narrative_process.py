@@ -151,7 +151,7 @@ def test_detached_pipe_holder_cannot_hang_local_reader_host(tmp_path):
     driver.write_text(
         "import sys,json,threading,time\n"
         + "sys.path.insert(0," + repr(str(ROOT / "scripts")) + ")\n"
-        + "import company_wiki_narrative_process as port\n"
+        + "import rf_forecast.sources.company_wiki_narrative_process as port\n"
         + "from rf_forecast.sources.company_wiki_narrative_contracts import NarrativeTransportError\n"
         + "created=[]; original=port._start\n"
         + "def record(*args):\n p=original(*args);created.append(p);return p\n"

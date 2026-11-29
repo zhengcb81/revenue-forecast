@@ -112,7 +112,7 @@ def build_stage_command(job: dict[str, Any], store: JobStore, deployment: Deploy
         request["as_of_date"] = job["scope"]["information_as_of"]
         request_path = work / "request.json"
         command = [
-            python, "-B", *stage_arguments(_SOURCE_SCRIPT, "rf_forecast.sources.source_preparation"),
+            python, "-B", *stage_arguments(_SOURCE_SCRIPT, "rf_forecast.entrypoints.source_preparation"),
             "--result-envelope",
             "--request-file", str(request_path),
             "--filing-fetch-root", str(deployment.source_filing_fetch_root),
@@ -129,7 +129,7 @@ def build_stage_command(job: dict[str, Any], store: JobStore, deployment: Deploy
         output_path = work / "result.json"
         markdown_path = work / "report.md"
         command = [
-            python, "-B", *stage_arguments(_COMPUTE_SCRIPT, "rf_forecast.cli.revenue_forecast"),
+            python, "-B", *stage_arguments(_COMPUTE_SCRIPT, "rf_forecast.entrypoints.revenue_forecast"),
             str(input_path),
             "--output", str(output_path),
             "--markdown", str(markdown_path),
@@ -141,7 +141,7 @@ def build_stage_command(job: dict[str, Any], store: JobStore, deployment: Deploy
         raise JobFacadeError("stage_result_unavailable", "the job has no selected compute result")
     result_path = store.result_artifact(owner_job_id, "compute", compute)
     command = [
-        python, "-B", *stage_arguments(_AUDIT_SCRIPT, "rf_forecast.reporting.publication_registry"),
+        python, "-B", *stage_arguments(_AUDIT_SCRIPT, "rf_forecast.entrypoints.publication_registry"),
         "audit", "--result", str(result_path),
     ]
     env = {"REVENUE_PUBLICATION_REGISTRY": str(store.registry_file(job))}

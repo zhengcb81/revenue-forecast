@@ -50,7 +50,7 @@ def real_chain(claim_id="w20_cl", parameter_id=PARAMETER, key="answer"):
     value = context.to_dict()
     data = document(context)
     entry = binding(value, key, claim_id=claim_id, parameter_id=parameter_id)
-    with patch("source_narrative_context.read_narrative_context", return_value=context):
+    with patch("rf_forecast.sources.source_narrative_context.read_narrative_context", return_value=context):
         linked, receipt = consume_narrative_input(
             data, request={"as_of_date": value["as_of_date"]}, bindings=[entry],
             source_id="filing", catalog_config=Path("isolated-not-opened.json"),
@@ -575,7 +575,7 @@ def chained_v4(use):
     receipt = None
     linked = data
     try:
-        with patch("source_narrative_context.read_narrative_context", return_value=context):
+        with patch("rf_forecast.sources.source_narrative_context.read_narrative_context", return_value=context):
             linked, receipt = consume_narrative_input(
                 data, request={"as_of_date": value["as_of_date"]}, bindings=[entry],
                 source_id="filing", catalog_config=Path("isolated-not-opened.json"),
@@ -824,7 +824,7 @@ def two_binding_chain(bindings_order=("first", "second"), split_receipts=False):
     claim_by_name = {"first": "0_base_2026", "second": "0_base_2027"}
     entries = [binding(value, "answer", claim_id=name, parameter_id=claim_by_name[name])
                for name in bindings_order]
-    with patch("source_narrative_context.read_narrative_context", return_value=context):
+    with patch("rf_forecast.sources.source_narrative_context.read_narrative_context", return_value=context):
         linked, receipt = consume_narrative_input(
             data, request={"as_of_date": value["as_of_date"]}, bindings=entries,
             source_id="filing", catalog_config=Path("isolated-not-opened.json"),
@@ -953,7 +953,7 @@ def test_projected_multi_parent_context_resolves_actual_span_parent():
     apply_hash_fixes(data)
     entry = {"span_id": span["span_id"], "claim_id": "w20_p3",
              "parameter_id": PARAMETER, "support_type": "rationale_support"}
-    with patch("source_narrative_context.read_narrative_context", return_value=context):
+    with patch("rf_forecast.sources.source_narrative_context.read_narrative_context", return_value=context):
         linked, receipt = consume_narrative_input(
             data, request={"as_of_date": value["as_of_date"]}, bindings=[entry],
             source_id="filing", catalog_config=Path("isolated-not-opened.json"),
@@ -996,7 +996,7 @@ def _two_real_runs_same_capture():
                         claim_id="w20_cl", parameter_id=PARAMETER)
         entry["span_id"] = span["span_id"]
         entry.update(extra)
-        with patch("source_narrative_context.read_narrative_context",
+        with patch("rf_forecast.sources.source_narrative_context.read_narrative_context",
                    return_value=context):
             linked, receipt = consume_narrative_input(
                 data, request={"as_of_date": value["as_of_date"]},
@@ -1076,7 +1076,7 @@ def test_same_parameter_multi_evidence_paths_stay_legal():
         {**binding(value, "table_row", claim_id="ev_table", parameter_id=PARAMETER),
          "citation_group_id": table_group["group_id"], "citation_view": 0},
     ]
-    with patch("source_narrative_context.read_narrative_context",
+    with patch("rf_forecast.sources.source_narrative_context.read_narrative_context",
                return_value=validated("2")):
         linked, receipt = consume_narrative_input(
             data, request={"as_of_date": value["as_of_date"]}, bindings=entries,

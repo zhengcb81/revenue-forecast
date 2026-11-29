@@ -33,7 +33,7 @@ import sys
 sys.path.insert(0, sys.argv[1])
 from rf_forecast.catalog.report_catalog_lineage import public_pathless
 
-assert "report_catalog" not in sys.modules, "pure projection loaded catalog owner"
+assert "rf_forecast.catalog.report_catalog" not in sys.modules, "pure projection loaded catalog owner"
 public_pathless({"source_ref": {"source_id": "evidence-1"}})
 try:
     public_pathless({"document": {"path": "/home/not-a-public-source"}})
@@ -41,7 +41,7 @@ except RuntimeError as error:
     failure = error
 else:
     raise AssertionError("projection accepted a filesystem locator")
-assert "report_catalog" not in sys.modules
+assert "rf_forecast.catalog.report_catalog" not in sys.modules
 from rf_forecast.catalog.report_catalog import CatalogError
 assert type(failure) is CatalogError and failure.code == "path_leak"
 """
@@ -136,7 +136,7 @@ def test_snapshot_path_or_foreign_token_never_opens_source(
         # syntax rather than relying on one host's drive or POSIX prefix.
         token = str(Path(tmp_path.anchor) / "home" / "snapshot-private")
     monkeypatch.setattr(
-        "report_catalog_lineage.Sources._captured_body",
+        "rf_forecast.catalog.report_catalog_filesystem.FilesystemCatalogRepository.read_retained_source",
         lambda *_: pytest.fail("invalid token opened source"),
     )
     with pytest.raises(CatalogError) as e:
@@ -203,6 +203,7 @@ def test_declared_parameter_claim_or_input_contradiction_is_not_legacy(
 def test_absent_original_binding_is_partial_and_never_fetches(tmp_path):
     c = build(tmp_path)
     c.run.pop("source_evidence")
+    c.write_run_inventory()
     t = trace(c)
     assert t["state"] == "partial"
     web = next(s for s in t["sources"] if s["source_id"] == "WEB")
@@ -310,15 +311,15 @@ def test_existing_native_engine_catalog_fixture_still_uses_strong_exact_validati
 
 def test_source_body_bound_is_checked_before_read(tmp_path, monkeypatch):
     c = build(tmp_path, body=b"Annual revenue RMB 10 million.\n" + b"x" * 262145)
-    from rf_forecast.catalog.report_catalog_research_attempt import _Observation
+    from rf_forecast.catalog.report_catalog_research_capture import BoundObservation
 
-    original = _Observation.read
+    original = BoundObservation.read
 
     def bounded(self, path):
         assert path.name != "source.markdown", "oversized body was read"
         return original(self, path)
 
-    monkeypatch.setattr(_Observation, "read", bounded)
+    monkeypatch.setattr(BoundObservation, "read", bounded)
     with pytest.raises(CatalogError) as e:
         trace(c)
     assert e.value.code == "lineage_limit_exceeded"
@@ -332,6 +333,7 @@ def test_source_seal_misbinding_does_not_fall_back_to_legacy(tmp_path):
     c.run.update(
         artifact_revision=sha(raw), source_evidence=c.artifact_ref(c.seal_path)
     )
+    c.write_run_inventory()
     with pytest.raises(CatalogError) as e:
         trace(c)
     assert e.value.code == "lineage_evidence_mismatch"

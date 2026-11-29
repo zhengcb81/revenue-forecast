@@ -278,7 +278,7 @@ class FilingFetchRootConfigTests(unittest.TestCase):
 
         with _fake_root() as root:
             with patch(
-                "filing_fetch_client.load_filing_fetch_root", side_effect=_boom
+                "rf_forecast.sources.filing_fetch_client.load_filing_fetch_root", side_effect=_boom
             ):
                 handle = resolve_filing(_request("AMD"), filing_fetch_root=root)
         self.assertIsInstance(handle, dict)

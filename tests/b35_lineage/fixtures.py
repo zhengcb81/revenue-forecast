@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from rf_forecast.catalog.report_catalog import ReportCatalog  # noqa: E402
+from rf_forecast.catalog.report_catalog_common import SCHEMA_VERSION  # noqa: E402
 from rf_forecast.reporting.publication_registry import canonical_sha256  # noqa: E402
 
 
@@ -42,8 +43,16 @@ class ControlledCatalog(ReportCatalog):
         self.strong_reads += 1
         return self.record, self.result, "a" * 64
 
-    def _index(self):
-        return {self.run["run_id"]: self.run}, {}, {}, "a" * 64
+    def write_run_inventory(self):
+        payload = {
+            "schema_version": SCHEMA_VERSION,
+            "prev_line_sha256": None,
+            "runs": [self.run],
+            "attempts": [],
+            "reports": [],
+        }
+        entry = {**payload, "line_sha256": canonical_sha256(payload)}
+        write(self.file, (json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8"))
 
 
 def build(tmp_path: Path, body: bytes | None = None):
@@ -291,5 +300,6 @@ def build(tmp_path: Path, body: bytes | None = None):
         "artifact_revision": sha(sealed),
         "source_evidence": c.artifact_ref(seal_path),
     }
+    c.write_run_inventory()
     c.folder, c.body, c.seal_path = folder, body, seal_path
     return c

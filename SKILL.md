@@ -36,7 +36,7 @@ When history is restated, operations change or the adopted base differs from the
 
 ## Versioning
 
-`SKILL_VERSION` in `scripts/revenue_core.py` is the runtime source of truth;
+`SKILL_VERSION` in `scripts/rf_forecast/contracts/constants.py` is the runtime source of truth;
 `ENGINE_VERSION` remains a compatibility alias. The **forecast schema** is
 now **3.7** — every formal result carries a `publication_receipt` signed after
 output validation, and growth-driver attribution may include negative
@@ -70,7 +70,7 @@ owners. Do not clip anchors or impose a second JSON/string/count quota. The
 narrative transport collects exactly the artifact's declared bytes and obeys
 actual caller-supplied byte/time budgets, without changing source text.
 
-Revenue model metadata and pure calculators are registered in `scripts/model_registry.py`. Add or change a model there; do not add formula dispatch branches to `revenue_core.py`.
+Revenue model metadata and pure calculators are registered in `scripts/rf_forecast/engine/model_registry.py`. Add or change a model there; do not add formula dispatch branches to `revenue_core.py`.
 
 ## Resource routing
 

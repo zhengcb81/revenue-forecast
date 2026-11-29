@@ -92,7 +92,7 @@ def choose(binding, summary, **extra):
 
 def consume(request, context, data, bindings):
     with patch(
-        "source_narrative_context.read_narrative_context", return_value=context
+        "rf_forecast.sources.source_narrative_context.read_narrative_context", return_value=context
     ) as reader:
         result = consume_narrative_input(
             data,
@@ -246,7 +246,7 @@ def test_invalid_selection_and_non_dependency_use_are_refused(change):
         entry["support_type"] = "quantitative_support"
     frozen = deepcopy(data)
     if change == "no_formula":
-        with patch("source_narrative_context._formula_refs", return_value=[]):
+        with patch("rf_forecast.sources.source_narrative_context._formula_refs", return_value=[]):
             with pytest.raises(ValueError, match="actual segment formula"):
                 consume(request, context, data, entries)
         assert data == frozen

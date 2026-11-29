@@ -79,7 +79,7 @@ def binding(value, span, **extra):
 
 def consume(context, data, entries):
     request = {"as_of_date": context.to_dict()["as_of_date"]}
-    with patch("source_narrative_context.read_narrative_context", return_value=context):
+    with patch("rf_forecast.sources.source_narrative_context.read_narrative_context", return_value=context):
         return consume_narrative_input(data, request=request, bindings=entries,
                                        source_id="filing", catalog_config=Path("isolated.json"))
 

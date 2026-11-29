@@ -287,7 +287,8 @@ def test_untrusted_exception_attributes_and_failing_feedback_never_replace_nativ
     (tmp_path / "invalid.json").write_text("{")
     body = """import sys
 sys.path.insert(0, sys.argv[1])
-import rf_cli_feedback, revenue_forecast as rf
+from rf_forecast.observability import rf_cli_feedback
+from rf_forecast.cli import revenue_forecast as rf
 class BrokenReport(Exception):
     @property
     def lineno(self):

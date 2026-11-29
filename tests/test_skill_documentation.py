@@ -11,7 +11,7 @@ This module statically checks every ``python scripts/<name>.py`` example in
 * the script file exists;
 * the script has an ``if __name__ == "__main__"`` guard (i.e. it is actually
   executable as documented);
-* every ``--flag`` in the example is declared by the script's ``argparse``
+* every ``--flag`` in the example is declared by the actual owner's ``argparse``
   ``add_argument`` calls (so renamed/removed flags are caught).
 
 It is hermetic: it reads source files only, never launches a subprocess or
@@ -20,6 +20,7 @@ touches the catalog.
 
 from __future__ import annotations
 
+import ast
 import re
 import sys
 import unittest
@@ -63,6 +64,14 @@ def _script_source(script_name: str) -> str:
     return (SKILL_ROOT / "scripts" / script_name).read_text(encoding="utf-8")
 
 
+def _cli_owner_source(script_name: str) -> str:
+    package = SKILL_ROOT / "scripts" / "rf_forecast"
+    paths = [p for p in package.rglob(script_name) if p.parent.name != "entrypoints"]
+    if len(paths) != 1:
+        raise AssertionError(f"expected a single RF CLI owner for {script_name}: {paths}")
+    return paths[0].read_text(encoding="utf-8")
+
+
 _EXAMPLES = _documented_examples()
 
 
@@ -92,12 +101,12 @@ class SkillDocumentationExamplesTests(unittest.TestCase):
 
     def test_every_documented_cli_flag_is_accepted_by_its_script(self) -> None:
         # Arg-drift guard: every --flag in an example must be declared by the
-        # script's argparse add_argument calls.
+        # actual owner's argparse add_argument calls.
         for script, tail in _EXAMPLES:
             flags = _FLAG_RE.findall(tail)
             if not flags:
                 continue
-            accepted = set(_ADDARG_RE.findall(_script_source(script)))
+            accepted = set(_ADDARG_RE.findall(_cli_owner_source(script)))
             for flag in flags:
                 with self.subTest(script=script, flag=flag):
                     self.assertIn(
@@ -113,9 +122,13 @@ class SkillDocumentationExamplesTests(unittest.TestCase):
         # source: the strong validator runs before build_publication_receipt.
         skill = (SKILL_ROOT / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("signed after", skill)
-        core = (SKILL_ROOT / "scripts" / "revenue_core.py").read_text(encoding="utf-8")
-        validate_line = core.index("validate_published_forecast(result, data)")
-        sign_line = core.index("build_publication_receipt(")
+        path = SKILL_ROOT / "scripts/rf_forecast/reporting/forecast_application.py"
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        run = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "run_forecast")
+        calls = {node.func.id: node.lineno for node in ast.walk(run)
+                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+        validate_line = calls["validate_published_forecast"]
+        sign_line = calls["build_publication_receipt"]
         self.assertLess(
             validate_line,
             sign_line,

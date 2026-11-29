@@ -59,7 +59,7 @@ def test_actual_recognition_input_can_consume_a_verified_narrative(kind, tmp_pat
     binding = {"span_id": context.to_dict()["evidence_spans"][0]["span_id"],
                "claim_id": "recognition_context", "parameter_id": pid,
                "support_type": "rationale_support"}
-    with patch("source_narrative_context.read_narrative_context", return_value=context) as read:
+    with patch("rf_forecast.sources.source_narrative_context.read_narrative_context", return_value=context) as read:
         updated, receipt = consume_narrative_input(data, request=request, bindings=[binding],
                            source_id=source["source_id"], catalog_config=tmp_path / "catalog.json")
     assert read.call_count == 1

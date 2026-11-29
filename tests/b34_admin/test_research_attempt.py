@@ -664,7 +664,7 @@ def test_management_lock_released_after_actual_child_kill(tmp_path):
 
     root = tmp_path.resolve()
     lock = root / "admission.lock"
-    script = "import sys;from pathlib import Path;sys.path.insert(0,sys.argv[1]);import report_catalog_research_attempt as a;fd=a._admission_lock(Path(sys.argv[2]),Path(sys.argv[3]));print('LOCKED',flush=True);sys.stdin.readline()"
+    script = "import sys;from pathlib import Path;sys.path.insert(0,sys.argv[1]);import rf_forecast.catalog.report_catalog_research_attempt as a;fd=a._admission_lock(Path(sys.argv[2]),Path(sys.argv[3]));print('LOCKED',flush=True);sys.stdin.readline()"
     child = subprocess.Popen(
         [
             sys.executable,

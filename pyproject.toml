@@ -10,11 +10,11 @@ requires-python = ">=3.11"
 dependencies = ["cryptography", "PyYAML", "requests"]
 
 [project.scripts]
-rf-forecast = "rf_forecast.cli.revenue_forecast:console_entry"
-rf-prepare = "rf_forecast.sources.source_preparation:console_entry"
-rf-job = "rf_forecast.cli.rf_job_cli:console_entry"
-rf-catalog = "rf_forecast.cli.report_catalog_cli:console_entry"
-rf-feedback = "rf_forecast.observability.rf_job_feedback:console_entry"
+rf-forecast = "rf_forecast.entrypoints.revenue_forecast:console_entry"
+rf-prepare = "rf_forecast.entrypoints.source_preparation:console_entry"
+rf-job = "rf_forecast.entrypoints.rf_job_cli:console_entry"
+rf-catalog = "rf_forecast.entrypoints.report_catalog_cli:console_entry"
+rf-feedback = "rf_forecast.entrypoints.rf_job_feedback:console_entry"
 
 [tool.setuptools]
 package-dir = {"" = "scripts"}
@@ -22,3 +22,6 @@ package-dir = {"" = "scripts"}
 [tool.setuptools.packages.find]
 where = ["scripts"]
 include = ["rf_forecast*"]
+
+[tool.setuptools.package-data]
+"rf_forecast.sources" = ["source_stage_artifacts.json"]
