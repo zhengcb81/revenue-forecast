@@ -27,7 +27,7 @@ from revenue_core import (
     validate_sources,
 )
 from forecast_application import run_forecast
-from revenue_report import validate_published_forecast
+from forecast_output_validation import validate_published_forecast
 from schema_compatibility import require_validating_engine
 from trust_anchor import verify_input_binding
 

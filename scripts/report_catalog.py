@@ -36,7 +36,7 @@ from report_catalog_common import (
 )
 from report_catalog_rf_job_evidence import validate_retained_attempt
 from revenue_backtest import validate_snapshot
-from revenue_report import validate_published_forecast
+from forecast_output_validation import validate_published_forecast
 from schema_compatibility import validating_engine_allowed
 from research.input_quantities import (
     money_currency, money_scale_factor, money_unit_currency, money_unit_scale_factor,

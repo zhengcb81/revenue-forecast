@@ -46,3 +46,41 @@ def test_revenue_core_computes_without_publication_network_or_process_imports(tm
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=30, check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_actual_output_validator_runs_without_the_markdown_renderer(tmp_path):
+    command = """
+    import json
+    import sys
+
+    sys.path.insert(0, sys.argv[1])
+
+    class Blocker:
+        def find_spec(self, name, path=None, target=None):
+            if name in {'revenue_report', 'forecast_application', 'revenue_attestation'}:
+                raise ImportError('artifact validation reached ' + name)
+            return None
+
+    sys.meta_path.insert(0, Blocker())
+    from contracts.evidence import ForecastInputError
+    from forecast_output_validation import validate_published_forecast
+    from revenue_core import build_forecast_draft
+
+    result = build_forecast_draft(json.load(sys.stdin))
+    document = result['input_document']
+    assert validate_published_forecast(result, document).validated_input_sha256 == result['input_sha256']
+    values = result['consolidated_forecast']['base']['annual_revenue']
+    values[next(iter(values))] += 1000
+    try:
+        validate_published_forecast(result, document)
+    except ForecastInputError as error:
+        assert 'mismatch' in str(error), str(error)
+    else:
+        raise AssertionError('corrupted annual revenue became a valid result')
+    """
+    result = subprocess.run(
+        [sys.executable, "-S", "-B", "-X", "utf8", "-c", textwrap.dedent(command), str(SCRIPTS)],
+        cwd=tmp_path, input=json.dumps(model_document("volume")), capture_output=True, encoding="utf-8",
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=30, check=False,
+    )
+    assert result.returncode == 0, result.stderr

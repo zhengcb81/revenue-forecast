@@ -24,3 +24,7 @@
 新增 B01 在真实独立解释器中阻断报告、注册、子进程与网络，用现有卷量模型样本跑完整计算。原版会在导入内核时触及 subprocess。新版由纯内核计算和负责签名进程的传输协作者分别提供职责，正式发布由应用使用原有强校验、收据和目录所有者。内核产出独立的归一化输入副本，正式结果与回测引用这份实际计算过的文档。
 
 在隔离证据根执行原生 Windows 160 项、15 个子项通过，覆盖发布、签名、回测、旧正式入口和纯计算。初轮 GUI Python 默认标准输入句柄触发 WinError 50，经隔离测试宿主显式 stdin 修复后复验。Ruff 检查通过。证据为 C:/Temp/s6a/rf-p304-proof/engine-boundary-red.xml 与 engine-pure-green.xml。后续继续拆输出校验、目录与作业。
+
+### 正式输出校验与 Markdown 渲染分离
+
+独立解释器拒绝加载发布应用、签名或 Markdown 实现时，正式输出校验可以核验同一例真实计算结果并拒绝已改写的营业收入。原候选缺少可执行独立入口而失败。原生 Windows 140 项和 15 个子项通过。收据在 C:/Temp/s6a/rf-p304-proof/output-validation-red.xml 与 output-validation-accept.xml。Ruff 通过。

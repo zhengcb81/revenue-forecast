@@ -12,7 +12,7 @@ from revenue_publication import (
     build_publication_receipt,
     validate_publication_receipt,
 )
-from revenue_report import validate_published_forecast
+from forecast_output_validation import validate_published_forecast
 
 
 def run_forecast(data: dict[str, Any], *, mode: str = "formal") -> dict[str, Any]:
