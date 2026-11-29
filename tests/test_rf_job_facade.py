@@ -22,6 +22,7 @@ from rf_forecast.jobs.rf_job_contract import COMMAND_RECOVERY, STAGES  # noqa: E
 from rf_forecast.jobs.rf_job_contract import JobFacadeError  # noqa: E402
 from rf_forecast.jobs.rf_job_deployment import Deployment  # noqa: E402
 from rf_forecast.jobs.rf_job_facade import JobFacade  # noqa: E402
+from rf_forecast.jobs.rf_job_store import JobStore  # noqa: E402
 from rf_forecast.jobs.rf_job_worker import SubprocessStageRunner  # noqa: E402
 
 from doubles.rf_job_runner import FakeStageRunner  # noqa: E402
@@ -94,6 +95,11 @@ def _facade(tmp_path: Path, *, calls: list | None = None,
     return facade_obj, owner_root
 
 
+def _owner_store(facade: JobFacade) -> JobStore:
+    """Arrange or inspect the test-owned storage without using the facade."""
+    return JobStore(facade.owner_root)
+
+
 def _recorded_requests(calls: list) -> list[dict]:
     return [request for runner in calls for request in runner.requests]
 
@@ -117,14 +123,14 @@ def test_submit_runs_three_stages_and_succeeds(tmp_path):
     assert stage_status == {"source": "completed", "compute": "completed",
                             "publication": "completed"}
     # G-m8-RF-05: the trusted root is never in any stage command
-    for request in facade_obj.store.load_job(result["owner_job_id"])["stages"]["source"]["attempts"]:
+    for request in _owner_store(facade_obj).load_job(result["owner_job_id"])["stages"]["source"]["attempts"]:
         assert "--owner-root" not in request["command_shape"]
     # durable layout exists
     job_id = result["owner_job_id"]
-    state = facade_obj.store.load_job(job_id)
+    state = _owner_store(facade_obj).load_job(job_id)
     for stage in STAGES:
         [attempt] = state["stages"][stage]["attempts"]
-        artifact = facade_obj.store.result_artifact(job_id, stage, attempt)
+        artifact = _owner_store(facade_obj).result_artifact(job_id, stage, attempt)
         assert artifact.parent.name == "a1"
         assert artifact.stat().st_size > 0
 
@@ -133,8 +139,8 @@ def test_stage_commands_are_fixed_and_pathless_to_business(tmp_path):
     facade_obj, _ = _facade(tmp_path)
     document = forecast_document()
     facade_obj.submit(_request(document=document))
-    job_ids = facade_obj.store.list_job_ids()
-    job = facade_obj.store.load_job(job_ids[0])
+    job_ids = _owner_store(facade_obj).list_job_ids()
+    job = _owner_store(facade_obj).load_job(job_ids[0])
     commands = {attempt["stage"]: attempt["command_shape"]
                 for stage in STAGES
                 for attempt in job["stages"][stage]["attempts"]}
@@ -150,7 +156,7 @@ def test_stage_commands_are_fixed_and_pathless_to_business(tmp_path):
     assert publication[3:5] == ["audit", "--result"]
     # the compute input written by the facade is the exact request document
     [compute] = job["stages"]["compute"]["attempts"]
-    stored_input = json.loads((facade_obj.store.stage_dir(job["owner_job_id"], "compute", compute)
+    stored_input = json.loads((_owner_store(facade_obj).stage_dir(job["owner_job_id"], "compute", compute)
                                / "input.json").read_text(encoding="utf-8"))
     assert stored_input == document
 
@@ -174,9 +180,17 @@ def test_request_cross_checks(tmp_path):
     assert excinfo.value.code == "request_invalid"
 
 
+def test_public_facade_does_not_expose_writes_outside_admission(tmp_path):
+    facade = JobFacade(tmp_path, deployment=None)
+    job_id = "rfjob-unadmitted"
+    with pytest.raises(AttributeError):
+        facade.store.save_job({"owner_job_id": job_id})
+    assert not (tmp_path / "artifacts" / "rf_jobs" / "jobs" / job_id / "job.json").exists()
+
+
 def test_subprocess_runner_is_the_default(tmp_path):
     owner_root = tmp_path / "owner"
     owner_root.mkdir()
     facade_obj = JobFacade(owner_root, _deployment(tmp_path))
-    runner = facade_obj._runner_factory(facade_obj.store, "rfjob-x")
+    runner = facade_obj._runner_factory(_owner_store(facade_obj), "rfjob-x")
     assert isinstance(runner, SubprocessStageRunner)

@@ -36,10 +36,10 @@ class JobFacade:
     def __init__(self, owner_root: Path, deployment: Deployment | None,
                  runner_factory: Callable[[JobStore, str], StageRunner] | None = None):
         self.owner_root = owner_root
-        self.store = JobStore(owner_root)
+        self.__store = JobStore(owner_root)
         self.deployment = deployment
         self._runner_factory = runner_factory or SubprocessStageRunner
-        self.__reader = JobReader(self.store)
+        self.__reader = JobReader(self.__store)
 
     def _required_deployment(self) -> Deployment:
         if self.deployment is None:
@@ -52,11 +52,11 @@ class JobFacade:
     def submit(self, raw_request: Any) -> dict[str, Any]:
         normalized = normalize_request(raw_request)
         limits = self._required_deployment().limits_for(normalized["limits_ref"])
-        job, replay = self.store.admit(normalized, limits)
+        job, replay = self.__store.admit(normalized, limits)
         owner_job_id = job["owner_job_id"]
         if replay:
             job["idempotent_replay"] = True
-            return {"owner_job_id": owner_job_id, "job_view": job_view(job, self.store)}
+            return {"owner_job_id": owner_job_id, "job_view": job_view(job, self.__store)}
         return self._orchestrate_locked(owner_job_id, submitting=True)
 
     # ---- status ------------------------------------------------------------
@@ -93,7 +93,7 @@ class JobFacade:
                 last["interrupted_by"] = "reconcile"
                 last["execution_state"] = "unknown"
                 changed = True
-            derived = derive_stage_status(job, self.store, stage, lock_alive=False)
+            derived = derive_stage_status(job, self.__store, stage, lock_alive=False)
             changed |= state.get("status") != derived
             state["status"] = derived
         return changed
@@ -106,37 +106,37 @@ class JobFacade:
                     publish_attempt(job["owner_job_id"], attempt)
 
     def _reconcile(self, owner_job_id: str) -> dict[str, Any]:
-        if not self.store.job_file(owner_job_id).is_file():
+        if not self.__store.job_file(owner_job_id).is_file():
             return {"owner_job_id": owner_job_id, "job_view": unknown_job_view(owner_job_id)}
-        lock = self.store.lock(owner_job_id)
+        lock = self.__store.lock(owner_job_id)
         if not lock.acquire():
             return self.get_status(owner_job_id)
         try:
             try:
-                job = self.store.load_job(owner_job_id)
+                job = self.__store.load_job(owner_job_id)
             except JobFacadeError:
                 return {"owner_job_id": owner_job_id, "job_view": unknown_job_view(owner_job_id)}
-            status = derive_live_status(job, self.store, lock_alive=False)
+            status = derive_live_status(job, self.__store, lock_alive=False)
             if self._repair_stages(job, status):
-                self.store.save_job(job)
+                self.__store.save_job(job)
             if status != STATUS_UNKNOWN:
                 self._report_recovered_attempts(job)
             return {"owner_job_id": owner_job_id,
-                    "job_view": job_view(job, self.store, lock_alive=False)}
+                    "job_view": job_view(job, self.__store, lock_alive=False)}
         finally:
             lock.release()
 
     def _orchestrate_locked(self, owner_job_id: str, *, submitting: bool = False) -> dict[str, Any]:
-        if not self.store.job_file(owner_job_id).is_file():
+        if not self.__store.job_file(owner_job_id).is_file():
             raise JobFacadeError("owner_job_not_found", "no such owner job exists in the store")
-        lock = self.store.lock(owner_job_id)
+        lock = self.__store.lock(owner_job_id)
         if not lock.acquire():
             if submitting:
                 return self.get_status(owner_job_id)
             raise JobFacadeError("lock_unavailable", "another orchestration of this job is active")
         try:
-            job = self.store.load_job(owner_job_id)
-            view = job_view(job, self.store, lock_alive=False)
+            job = self.__store.load_job(owner_job_id)
+            view = job_view(job, self.__store, lock_alive=False)
             if ACTION_RESUME not in view["allowed_actions"]:
                 if submitting:
                     return {"owner_job_id": owner_job_id, "job_view": view}
@@ -145,15 +145,15 @@ class JobFacade:
             self._repair_stages(job, view["status"])
             job["status"] = STATUS_RUNNING
             job.pop("stop", None)
-            self.store.save_job(job)
+            self.__store.save_job(job)
             self._report_recovered_attempts(job)
-            runner = self._runner_factory(self.store, owner_job_id)
+            runner = self._runner_factory(self.__store, owner_job_id)
             try:
-                run_stages(job, store=self.store, deployment=deployment, runner=runner)
+                run_stages(job, store=self.__store, deployment=deployment, runner=runner)
             except JobFacadeError:
                 pass  # phase failures are recorded durably
-            persisted = self.store.load_job(owner_job_id)
-            view = job_view(persisted, self.store, lock_alive=False)
+            persisted = self.__store.load_job(owner_job_id)
+            view = job_view(persisted, self.__store, lock_alive=False)
             if view["status_known"]:
                 last = next((latest_attempt(persisted["stages"][stage]) for stage in reversed(STAGES)
                              if persisted["stages"][stage]["attempts"]), None)

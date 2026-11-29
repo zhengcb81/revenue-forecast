@@ -27,7 +27,7 @@ from rf_forecast.jobs.rf_job_view import JobReader  # noqa: E402
 from rf_forecast.observability.rf_job_feedback import digest, lookup, publish_attempt  # noqa: E402
 from rf_forecast.jobs.rf_job_worker import AttemptOutcome  # noqa: E402
 from test_f4_failure_coverage import env, invoke, observations  # noqa: E402
-from test_rf_job_facade import _facade, _request  # noqa: E402
+from test_rf_job_facade import _facade, _request, _owner_store  # noqa: E402
 
 OWNER = "revenue-forecast"
 
@@ -53,7 +53,8 @@ def completed_job(tmp_path, monkeypatch, request):
     submitted = facade.submit(_request())
     assert submitted["job_view"]["status"] == "succeeded"
     job_id = submitted["owner_job_id"]
-    job_path = facade.store.job_file(job_id).relative_to(facade.store.owner_root)
+    store = _owner_store(facade)
+    job_path = store.job_file(job_id).relative_to(store.owner_root)
     if transport == "single-file":
         rows = [json.loads(line) for line in Path(config["RESEARCH_FEEDBACK_OUT"]).read_bytes().splitlines()]
     else:

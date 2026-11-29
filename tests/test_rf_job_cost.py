@@ -25,6 +25,7 @@ from doubles.rf_job_runner import FakeStageRunner, SimulatedProcessDeath  # noqa
 from test_rf_job_facade import (  # noqa: E402
     _deployment,
     _facade,
+    _owner_store,
     _request,
     _recorded_requests,
 )
@@ -42,7 +43,7 @@ def test_same_idempotency_key_returns_same_job_without_rerun(tmp_path):
     assert second["job_view"]["status"] == "succeeded"
     assert len(_recorded_requests(calls)) == runner_calls_before
     # the durable attempt records did not grow either
-    job = facade_obj.store.load_job(first["owner_job_id"])
+    job = _owner_store(facade_obj).load_job(first["owner_job_id"])
     assert len(job["stages"]["source"]["attempts"]) == request_count_after_first
 
 
@@ -57,11 +58,11 @@ def test_different_request_under_same_key_conflicts(tmp_path):
 def test_idempotency_key_never_stored_in_the_clear(tmp_path):
     facade_obj, _ = _facade(tmp_path)
     result = facade_obj.submit(_request())
-    job = facade_obj.store.load_job(result["owner_job_id"])
+    job = _owner_store(facade_obj).load_job(result["owner_job_id"])
     job_text = json.dumps(job)
     assert '"idempotency_key"' not in job_text
     assert "unit-key-1" not in job_text
-    index_text = (facade_obj.store.idempotency_file).read_text(encoding="utf-8")
+    index_text = (_owner_store(facade_obj).idempotency_file).read_text(encoding="utf-8")
     assert "unit-key-1" not in index_text
 
 
@@ -147,7 +148,7 @@ def test_cost_not_applicable_before_any_attempt(tmp_path):
     with pytest.raises(SimulatedProcessDeath):
         facade_obj.submit(_request(idempotency_key="queued-cost-key"))
     restarted, _ = _facade(tmp_path)
-    job_id = restarted.store.list_job_ids()[0]
+    job_id = _owner_store(restarted).list_job_ids()[0]
     view = restarted.get_status(job_id)["job_view"]
     assert view["status"] == "queued"
     assert view["cost_state"] == "not_applicable"

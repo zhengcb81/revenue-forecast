@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from test_rf_job_facade import _facade, _request, _recorded_requests
+from test_rf_job_facade import _facade, _request, _recorded_requests, _owner_store
 from doubles.rf_job_runner import SimulatedProcessDeath
 from rf_forecast.jobs.rf_job_contract import JobFacadeError
 from rf_forecast.jobs.rf_job_store import JobLock
@@ -52,14 +52,14 @@ def _interrupted(tmp_path, *, stage="source"):
     first, _ = _facade(tmp_path, die_on_stage=stage)
     with pytest.raises(SimulatedProcessDeath):
         first.submit(_request())
-    return first.store.list_job_ids()[0]
+    return _owner_store(first).list_job_ids()[0]
 
 
 def test_reconcile_is_read_only_while_owner_is_active(tmp_path):
     job_id = _interrupted(tmp_path)
     restarted, _ = _facade(tmp_path)
-    path = restarted.store.job_file(job_id)
-    with restarted.store.lock(job_id):
+    path = _owner_store(restarted).job_file(job_id)
+    with _owner_store(restarted).lock(job_id):
         before = path.read_bytes()
         active = restarted.act(job_id, "reconcile")["job_view"]
         assert active["status"] == "running"

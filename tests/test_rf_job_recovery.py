@@ -20,7 +20,7 @@ from rf_forecast.jobs.rf_job_contract import JobFacadeError  # noqa: E402
 from rf_forecast.jobs.rf_job_facade import JobFacade  # noqa: E402
 
 from doubles.rf_job_runner import FakeStageRunner, SimulatedProcessDeath  # noqa: E402
-from test_rf_job_facade import _deployment, _facade, _request  # noqa: E402
+from test_rf_job_facade import _deployment, _facade, _request, _owner_store  # noqa: E402
 
 
 def test_simulated_death_leaves_recoverable_state(tmp_path):
@@ -29,7 +29,7 @@ def test_simulated_death_leaves_recoverable_state(tmp_path):
         facade_obj.submit(_request())
     # a NEW facade instance (the restarted harness) reads the durable state
     restarted, _ = _facade(tmp_path)
-    job_id = restarted.store.list_job_ids()[0]
+    job_id = _owner_store(restarted).list_job_ids()[0]
     view = restarted.get_status(job_id)["job_view"]
     assert view["status"] == "interrupted"
     assert view["status_known"] is True
@@ -44,14 +44,14 @@ def test_resume_after_death_completes_without_rerunning_completed_stages(tmp_pat
     with pytest.raises(SimulatedProcessDeath):
         facade_obj.submit(_request())
     restarted, _ = _facade(tmp_path)
-    job_id = restarted.store.list_job_ids()[0]
+    job_id = _owner_store(restarted).list_job_ids()[0]
     # source completed before the death; compute never produced a result
     view = restarted.get_status(job_id)["job_view"]
     assert view["stages"][0]["status"] == "completed"
     assert view["stages"][1]["status"] == "interrupted"
     resumed = restarted.act(job_id, "resume")
     assert resumed["job_view"]["status"] == "succeeded"
-    job = restarted.store.load_job(job_id)
+    job = _owner_store(restarted).load_job(job_id)
     # the completed source stage was NOT re-run (one attempt only); the
     # interrupted compute stage legitimately got a second attempt
     assert len(job["stages"]["source"]["attempts"]) == 1
@@ -73,14 +73,14 @@ def test_restarted_runner_receives_the_attempt_used_for_its_logs(tmp_path, monke
     with pytest.raises(SimulatedProcessDeath):
         initial.submit(_request())
     restarted, _ = _facade(tmp_path)
-    [job_id] = restarted.store.list_job_ids()
+    [job_id] = _owner_store(restarted).list_job_ids()
     result = restarted.act(job_id, "resume")
     assert result["job_view"]["status"] == "succeeded"
     assert result["job_view"]["cost_state"] == "unknown"
     assert result["job_view"]["cost"] is None
     assert received == [("source", 1), ("compute", 1), ("compute", 2), ("publication", 1)]
-    first_logs = restarted.store.log_paths(job_id, "compute", 1)
-    second_logs = restarted.store.log_paths(job_id, "compute", 2)
+    first_logs = _owner_store(restarted).log_paths(job_id, "compute", 1)
+    second_logs = _owner_store(restarted).log_paths(job_id, "compute", 2)
     assert all(not path.exists() for path in first_logs)
     assert all(path.is_file() for path in second_logs)
 
@@ -90,12 +90,12 @@ def test_reconcile_repairs_state_and_reports_completed_stages(tmp_path):
     with pytest.raises(SimulatedProcessDeath):
         facade_obj.submit(_request())
     restarted, _ = _facade(tmp_path)
-    job_id = restarted.store.list_job_ids()[0]
+    job_id = _owner_store(restarted).list_job_ids()[0]
     result = restarted.act(job_id, "reconcile")
     view = result["job_view"]
     assert view["status"] == "interrupted"
     assert view["status_known"] is True
-    job = restarted.store.load_job(job_id)
+    job = _owner_store(restarted).load_job(job_id)
     # reconcile stamped the durable record with the interrupted-attempt fact
     compute_attempt = job["stages"]["compute"]["attempts"][0]
     assert compute_attempt["status"] == "interrupted"
@@ -106,7 +106,7 @@ def test_corrupt_state_yields_unknown_and_only_reconcile(tmp_path):
     facade_obj, _ = _facade(tmp_path)
     result = facade_obj.submit(_request())
     job_id = result["owner_job_id"]
-    job_file = facade_obj.store.job_file(job_id)
+    job_file = _owner_store(facade_obj).job_file(job_id)
     job_file.write_text("{not json", encoding="utf-8")
     restarted, _ = _facade(tmp_path)
     view = restarted.get_status(job_id)["job_view"]
@@ -133,7 +133,7 @@ def test_queued_job_resumes_from_scratch(tmp_path):
     with pytest.raises(SimulatedProcessDeath):
         facade_obj.submit(_request())
     restarted, _ = _facade(tmp_path)
-    job_id = restarted.store.list_job_ids()[0]
+    job_id = _owner_store(restarted).list_job_ids()[0]
     view = restarted.get_status(job_id)["job_view"]
     assert view["status"] == "queued"
     assert view["allowed_actions"] == ["resume"]
@@ -176,7 +176,7 @@ def test_illegal_attempt_status_keeps_unknown_status_known_false_pairing(tmp_pat
     facade_obj, _ = _facade(tmp_path)
     result = facade_obj.submit(_request())
     job_id = result["owner_job_id"]
-    job_file = facade_obj.store.job_file(job_id)
+    job_file = _owner_store(facade_obj).job_file(job_id)
     job = _json.loads(job_file.read_text(encoding="utf-8"))
     job["stages"]["source"]["attempts"][0]["status"] = "garbage"
     job_file.write_text(_json.dumps(job, ensure_ascii=False), encoding="utf-8")
@@ -199,7 +199,7 @@ def test_latest_reuse_has_no_retry_proof_after_source_interruption(tmp_path):
         first.submit(_request())
 
     restarted, _ = _facade(tmp_path, calls=calls)
-    job_id = restarted.store.list_job_ids()[0]
+    job_id = _owner_store(restarted).list_job_ids()[0]
     view = restarted.get_status(job_id)["job_view"]
     assert view["status"] == "interrupted"
     assert view["cost_state"] == "unknown"
@@ -214,11 +214,11 @@ def test_legacy_interruption_is_not_proof_of_local_source_execution(tmp_path):
     first, _ = _facade(tmp_path, die_on_stage="source")
     with pytest.raises(SimulatedProcessDeath):
         first.submit(_request())
-    job_id = first.store.list_job_ids()[0]
-    record = first.store.load_job(job_id)
+    job_id = _owner_store(first).list_job_ids()[0]
+    record = _owner_store(first).load_job(job_id)
     attempt = record["stages"]["source"]["attempts"][0]
     attempt.pop("source_route")
     attempt["source_read_only"] = True
-    first.store.save_job(record)
+    _owner_store(first).save_job(record)
 
     assert first.get_status(job_id)["job_view"]["allowed_actions"] == ["reconcile"]

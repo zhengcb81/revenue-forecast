@@ -19,7 +19,7 @@ from rf_forecast.jobs.rf_job_worker import AttemptOutcome  # noqa: E402
 from rf_forecast.jobs.rf_job_contract import JobFacadeError  # noqa: E402
 from rf_forecast.jobs.rf_job_view import _allowed_actions  # noqa: E402
 
-from test_rf_job_facade import _facade, _request  # noqa: E402
+from test_rf_job_facade import _facade, _request, _owner_store  # noqa: E402
 
 
 def test_jobview_carries_every_required_contract_field(tmp_path):
@@ -117,9 +117,9 @@ def test_unobservable_active_lock_does_not_allow_resume(tmp_path, monkeypatch):
     service, _ = _facade(tmp_path)
     original = service.submit(_request())["job_view"]
     job_id = original["owner_job_id"]
-    durable = service.store.load_job(job_id)
+    durable = _owner_store(service).load_job(job_id)
     durable["stages"]["publication"]["attempts"][-1]["status"] = "running"
-    service.store.save_job(durable)
+    _owner_store(service).save_job(durable)
 
     def denied(_):
         raise PermissionError("no permission to inspect this lock")
