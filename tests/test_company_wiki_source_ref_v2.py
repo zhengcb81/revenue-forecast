@@ -23,7 +23,7 @@ GOLDEN_SHA256 = "aca22689b9369151932d8402614c48d0122a8049fee3015b420264bcfd335cf
 
 def _reader():
     try:
-        return importlib.import_module("company_wiki_source_reader_v2")
+        return importlib.import_module("rf_forecast.sources.company_wiki_source_reader_v2")
     except ModuleNotFoundError:
         pytest.fail("RF SourceRef 2.0 reader has not been integrated")
 

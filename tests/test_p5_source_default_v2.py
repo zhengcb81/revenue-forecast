@@ -56,8 +56,6 @@ def _v2_handle() -> dict:
 
 def _patch_v2_read(monkeypatch):
     """Patch the verified reader + builder at their module attributes."""
-    import rf_forecast.sources.company_wiki_source_reader_v2 as reader_v2
-    import rf_forecast.sources.company_wiki_source_v2 as builder_v2
 
     captured = {}
 
@@ -85,9 +83,9 @@ def _patch_v2_read(monkeypatch):
             "capture": {"prompt_injection_status": None},
         }
 
-    monkeypatch.setattr(reader_v2, "open_source_version_v2", fake_open)
+    monkeypatch.setattr(sp, "open_source_version_v2", fake_open)
     monkeypatch.setattr(
-        builder_v2,
+        sp,
         "build_revenue_source_record_from_verified_read",
         fake_builder,
     )

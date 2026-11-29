@@ -47,11 +47,11 @@ def test_c1_lint_uses_schema_fields_module():
 
 
 def test_c1_no_local_copy_in_lint_input():
-    source = (ROOT / "scripts" / "lint_input.py").read_text(encoding="utf-8")
+    source = (ROOT / "scripts/rf_forecast/cli/lint_input.py").read_text(encoding="utf-8")
     # the tuple literals must not be redefined locally (only the import)
     assert 'TOP_LEVEL_REQUIRED = (' not in source
     assert 'CAPTURE_REQUIRED = (' not in source
-    assert 'from schema_fields import' in source
+    assert 'from rf_forecast.contracts.schema_fields import' in source
 
 
 # ---------------------------------------------------------------------------

@@ -141,8 +141,6 @@ def _src_ref_handle(**overrides):
 
 def _patch_v2_read(monkeypatch):
     """Patch the verified reader/builder for unit-level v2 default tests."""
-    import rf_forecast.sources.company_wiki_source_reader_v2 as reader_v2
-    import rf_forecast.sources.company_wiki_source_v2 as builder_v2
 
     def fake_open(**kwargs):  # noqa: ARG001
         return (
@@ -160,9 +158,9 @@ def _patch_v2_read(monkeypatch):
             {"keep": True},
         )
 
-    monkeypatch.setattr(reader_v2, "open_source_version_v2", fake_open)
+    monkeypatch.setattr(sp, "open_source_version_v2", fake_open)
     monkeypatch.setattr(
-        builder_v2,
+        sp,
         "build_revenue_source_record_from_verified_read",
         lambda **kwargs: {"request_id": "r1", "capture": {"prompt_injection_status": None}},
     )

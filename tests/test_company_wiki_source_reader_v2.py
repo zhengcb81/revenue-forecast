@@ -26,7 +26,7 @@ BAD_SHA_RECEIPT_SHA256 = "daed1b192dab90daf50bc2c9a3dc92695009944f51457177374cc7
 
 def _reader():
     try:
-        return importlib.import_module("company_wiki_source_reader_v2")
+        return importlib.import_module("rf_forecast.sources.company_wiki_source_reader_v2")
     except ModuleNotFoundError:
         pytest.fail("RF verified-open 2.1 reader has not been integrated")
 

@@ -14,7 +14,7 @@ from pathlib import Path, PureWindowsPath
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 SKILL_ROOT = Path(__file__).resolve().parents[1]
-CANONICAL_CLIENT = "filing_fetch_client.py"
+CANONICAL_CLIENT = "rf_forecast/sources/filing_fetch_client.py"
 FILING_ENTRY_NAMES = {"fetch_filing.py", "fetch_statements.py"}
 FORBIDDEN_SYMBOLS = {"resolve_filing", "AcquisitionManager", "AdapterRegistry"}
 DOC_SOURCES = (

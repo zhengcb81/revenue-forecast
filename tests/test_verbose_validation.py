@@ -65,7 +65,7 @@ class VerboseValidationTests(unittest.TestCase):
             ("validate_source_coverage", AttributeError("internal fault")),
             ("validate_revenue_constraints", KeyError("internal fault")),
         ):
-            with self.subTest(gate=gate), patch(f"contracts.document.{gate}", side_effect=error):
+            with self.subTest(gate=gate), patch(f"rf_forecast.contracts.document.{gate}", side_effect=error):
                 collector = Collector()
                 with self.assertRaises(type(error)) as ctx:
                     validate_document(self.base, collector=collector)

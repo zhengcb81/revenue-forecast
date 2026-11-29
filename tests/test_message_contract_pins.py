@@ -131,7 +131,7 @@ def _drive_six_refusals(mod) -> dict:
 def test_counts_sentence_pinned_verbatim():
     import ast
 
-    source = (RF_SCRIPTS / "source_preparation.py").read_text(encoding="utf-8")
+    source = (RF_SCRIPTS / "rf_forecast/sources/source_preparation.py").read_text(encoding="utf-8")
     constants = [
         node.value for node in ast.walk(ast.parse(source))
         if isinstance(node, ast.Constant) and isinstance(node.value, str)

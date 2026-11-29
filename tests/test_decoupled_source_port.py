@@ -37,7 +37,7 @@ def test_registered_preparation_forwards_port_without_inspecting_producer_config
     def read(**kwargs):
         seen.update(kwargs)
         return BODY, {k:v for k,v in _receipt().items() if k != "manifest"}, _receipt()["manifest"]
-    monkeypatch.setattr(reader, "open_source_version_v2", read)
+    monkeypatch.setattr(prepare, "open_source_version_v2", read)
     prepare.prepare_registered_source_result(candidate, as_of_date="2026-07-18",
         company_wiki_catalog_config=tmp_path / "not-a-local-catalog.handle",
         source_reader_command=("independent-reader",))
@@ -67,8 +67,6 @@ def test_extension_cannot_hide_bad_core_bytes(monkeypatch, tmp_path):
 
 
 def test_full_preparation_forwards_both_public_ports(monkeypatch, tmp_path):
-    import rf_forecast.sources.company_wiki_narrative_reader as narrative
-    from rf_forecast.sources import source_narrative_context
     candidate = {"source_ref": _ref()}
     seen = {}
     monkeypatch.setattr(prepare, "_run_filing_fetch", lambda *a: {"status": "ready"})
@@ -80,8 +78,8 @@ def test_full_preparation_forwards_both_public_ports(monkeypatch, tmp_path):
     def read(request, **kwargs):
         seen.update(kwargs)
         return Context()
-    monkeypatch.setattr(narrative, "read_narrative_context", read)
-    monkeypatch.setattr(source_narrative_context, "narrative_read_receipt", lambda *a: {"status": "ready"})
+    monkeypatch.setattr(prepare, "read_narrative_context", read)
+    monkeypatch.setattr(prepare, "narrative_read_receipt", lambda *a: {"status": "ready"})
     result = prepare.prepare_source_result({}, company_wiki_catalog_config=tmp_path / "opaque.handle",
         source_reader_command=("raw-reader",), narrative_request={"operation": "read"},
         narrative_reader_command=("separate-narrative-reader",))

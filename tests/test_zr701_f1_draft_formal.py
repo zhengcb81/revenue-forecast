@@ -164,8 +164,6 @@ def test_c4_demand_contract_matches_wiki_semantics():
 
 def test_c4_prepare_source_keeps_only_the_public_reuse_result(tmp_path, monkeypatch):
     """CWP owns processing; RF returns actual reuse without local shadow jobs."""
-    import rf_forecast.sources.company_wiki_source_reader_v2 as reader_v2
-    import rf_forecast.sources.company_wiki_source_v2 as builder_v2
 
     def fake_run(command, **kwargs):  # noqa: ARG001
         payload = {
@@ -206,9 +204,9 @@ def test_c4_prepare_source_keeps_only_the_public_reuse_result(tmp_path, monkeypa
         )
 
     monkeypatch.setattr(source_preparation.subprocess, "run", fake_run)
-    monkeypatch.setattr(reader_v2, "open_source_version_v2", fake_open)
+    monkeypatch.setattr(source_preparation, "open_source_version_v2", fake_open)
     monkeypatch.setattr(
-        builder_v2,
+        source_preparation,
         "build_revenue_source_record_from_verified_read",
         lambda **kwargs: {
             "source_id": "src-abc",

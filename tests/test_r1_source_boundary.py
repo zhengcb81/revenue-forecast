@@ -12,7 +12,6 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import rf_forecast.sources.filing_fetch_client as client
-import rf_forecast.sources.source_preparation as prep
 from rf_forecast.sources.filing_upstream_cause import failure_observation
 from rf_forecast.contracts.source_clock import (
     qualify_source_information,
@@ -111,7 +110,7 @@ def test_actual_rf_cli_chain_preserves_both_results(tmp_path):
     result = subprocess.run(
         [
             sys.executable,
-            str(Path(prep.__file__)),
+            str(Path(__file__).resolve().parents[1] / "scripts/source_preparation.py"),
             "--result-envelope",
             "--company-wiki-catalog-config",
             str(config),

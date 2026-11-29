@@ -43,7 +43,7 @@ from rf_forecast.cli.fix_hashes import apply_hash_fixes  # noqa: E402
 from rf_forecast.sources.source_narrative_context import consume_narrative_input  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 
-WIRE = ROOT / "docs/plans/shared-reading-consumer-2026-10-14/fixtures"
+WIRE = Path(__file__).parent / "fixtures/shared_reading_wire"
 SENTINEL = b"DU11 RF CITATION CLOSURE SENTINEL\n"
 PARAMETER = "0_base_2026"
 

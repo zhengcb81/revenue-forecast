@@ -15,7 +15,7 @@ from test_recognition_bridge import forecast_document, add_parameter
 
 def module():
     try:
-        return importlib.import_module("research.evidence_roles")
+        return importlib.import_module("rf_forecast.engine.research.evidence_roles")
     except ModuleNotFoundError:
         pytest.fail("typed operating inventory and calibration projection missing")
 

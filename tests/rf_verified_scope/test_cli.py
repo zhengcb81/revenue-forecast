@@ -35,7 +35,7 @@ def test_import_rf_job_management_entry_is_preserved(tmp_path):
                            cwd=tmp_path, capture_output=True, text=True, timeout=60)
     assert child.returncode == 0, child.stderr
     assert "import-rf-job" in child.stdout
-    source = IDENTITY_CLI.read_text(encoding="utf-8")
+    source = (ROOT / "scripts/rf_forecast/cli/report_catalog_identity_cli.py").read_text(encoding="utf-8")
     assert 'commands.add_parser("import-rf-job")' in source
     assert '"--job-sha256"' in source and '"--report-sha256"' in source
     assert "import_rf_job(" in source
