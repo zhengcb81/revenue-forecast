@@ -15,7 +15,7 @@ from math import isfinite
 from typing import Any
 from urllib.parse import urlsplit
 
-from rf_forecast.reporting.publication_registry import canonical_sha256
+from rf_forecast.contracts.evidence import canonical_sha256
 from rf_forecast.catalog.report_catalog_calculations import node_ids, project_calculation
 from rf_forecast.catalog.report_catalog_common import SOURCE_REF_FIELDS, CatalogError, assert_pathless, need
 from rf_forecast.catalog.report_catalog_repository import CatalogRepository

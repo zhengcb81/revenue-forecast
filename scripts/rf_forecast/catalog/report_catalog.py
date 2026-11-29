@@ -29,7 +29,7 @@ from rf_forecast.contracts.constants import MONETARY_DIMENSIONS
 from rf_forecast.reporting.forecast_output_validation import validate_published_forecast
 from rf_forecast.common.owner_atomic_io import replace_file_bytes
 from rf_forecast.common.owner_file_lock import OwnerFileLock
-from rf_forecast.reporting.publication_registry import canonical_sha256
+from rf_forecast.contracts.evidence import canonical_sha256
 from rf_forecast.catalog.report_catalog_artifacts import (
     CatalogArtifactStore,
     artifact_sha256,

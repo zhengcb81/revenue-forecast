@@ -5,7 +5,8 @@ import json
 import re
 from typing import Any, Callable
 
-from rf_forecast.reporting.publication_registry import canonical_sha256, validate_registry_text
+from rf_forecast.contracts.evidence import canonical_sha256
+from rf_forecast.reporting.publication_registry import validate_registry_text
 from rf_forecast.catalog.report_catalog_common import CatalogError, require
 from rf_forecast.jobs.rf_job_artifacts import RETAINED_ARTIFACTS
 

@@ -7,7 +7,7 @@ from pathlib import Path, PurePosixPath
 import re
 from typing import Protocol, cast
 
-from rf_forecast.reporting.publication_registry import canonical_sha256
+from rf_forecast.contracts.evidence import canonical_sha256
 from rf_forecast.catalog.report_catalog_common import require
 
 

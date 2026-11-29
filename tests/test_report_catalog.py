@@ -6,6 +6,7 @@ import copy
 import json
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from rf_forecast.catalog.report_catalog import CatalogError, ReportCatalog, import_w09  # noqa: E402
 from rf_forecast.common.owner_file_lock import OwnerFileLock  # noqa: E402
-from rf_forecast.reporting.publication_registry import canonical_sha256  # noqa: E402
+from rf_forecast.contracts.evidence import canonical_sha256  # noqa: E402
 from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
 from test_recognition_bridge import forecast_document, add_parameter  # noqa: E402
 from test_data_contract import apply_parameter_contract, finalize_contract  # noqa: E402
@@ -585,3 +586,74 @@ def test_lineage_uses_public_read_port_without_catalog_or_filesystem_access(tmp_
     changed = FrozenInputs(dict(original, as_of_date="2023-01-01"))
     with pytest.raises(CatalogError, match="source input anchor differs"):
         get_calculation_trace(changed, report, verified_without_inline_input, expected["catalog_revision"], node_id)
+
+
+def test_lineage_read_port_runs_without_publication_and_storage_owners(tmp_path):
+    catalog, original, result, run, attempt, report = _fixture(tmp_path)
+    catalog.add_records(runs=[run], attempts=[attempt], reports=[report])
+    node = "consolidated:base:2026"
+    expected = catalog.get_calculation_trace(report["report_id"], node)
+    verified = dict(result)
+    verified.pop("input_document")
+    reader_dir = tmp_path / "reader"
+    reader_dir.mkdir()
+
+    command = """
+    import json
+    import sys
+
+    class Blocker:
+        def find_spec(self, name, path=None, target=None):
+            forbidden = {
+                "rf_forecast.catalog.report_catalog",
+                "rf_forecast.catalog.report_catalog_artifacts",
+                "rf_forecast.catalog.report_catalog_filesystem",
+                "rf_forecast.catalog.report_catalog_journal",
+                "httpx", "requests", "socket", "sqlite3", "subprocess", "urllib.request",
+            }
+            if name in forbidden or name.startswith(
+                ("rf_forecast.reporting.", "rf_forecast.observability.", "rf_forecast.cli.")
+            ):
+                raise ImportError("read-only lineage reached " + name)
+            return None
+
+    sys.path.insert(0, sys.argv[1])
+    sys.meta_path.insert(0, Blocker())
+    from rf_forecast.catalog.report_catalog_common import CatalogError
+    from rf_forecast.catalog.report_catalog_lineage import get_calculation_trace
+
+    class FrozenInputs:
+        def __init__(self, inputs):
+            self.inputs = inputs
+            self.read_reports = []
+
+        def read_report_input(self, registered):
+            self.read_reports.append(registered["report_id"])
+            return self.inputs
+
+        def read_retained_source(self, registered, source):
+            raise AssertionError(f"fixture has no retained company release: {source['source_id']}")
+
+    original, report, verified, revision, node, expected = json.load(sys.stdin)
+    port = FrozenInputs(original)
+    assert get_calculation_trace(port, report, verified, revision, node) == expected
+    assert port.read_reports == [report["report_id"]]
+    changed = FrozenInputs(dict(original, as_of_date="2023-01-01"))
+    try:
+        get_calculation_trace(changed, report, verified, revision, node)
+    except CatalogError as error:
+        assert error.code == "lineage_evidence_mismatch"
+        assert "source input anchor differs" in str(error)
+    else:
+        raise AssertionError("a changed input matched the registered original")
+    """
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    process = subprocess.run(
+        [sys.executable, "-S", "-B", "-X", "utf8", "-c", textwrap.dedent(command), str(scripts)],
+        cwd=reader_dir,
+        input=json.dumps([original, report, verified, expected["catalog_revision"], node, expected["trace"]]),
+        capture_output=True, encoding="utf-8", check=False, timeout=30,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert process.returncode == 0, process.stderr
+    assert not list(reader_dir.iterdir())

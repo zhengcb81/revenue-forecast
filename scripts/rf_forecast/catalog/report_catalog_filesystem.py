@@ -6,7 +6,7 @@ import hashlib
 import re
 from pathlib import Path, PurePosixPath
 
-from rf_forecast.reporting.publication_registry import canonical_sha256
+from rf_forecast.contracts.evidence import canonical_sha256
 from rf_forecast.catalog.report_catalog_artifacts import CatalogArtifactStore
 from rf_forecast.catalog.report_catalog_common import CatalogError, need
 from rf_forecast.catalog.report_catalog_journal import CatalogJournal

@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Callable, cast
 
 from rf_forecast.contracts.document import validate_sources
-from rf_forecast.reporting.publication_registry import canonical_sha256
+from rf_forecast.contracts.evidence import canonical_sha256
 from rf_forecast.catalog.report_catalog import ReportCatalog
 from rf_forecast.catalog.report_catalog_artifacts import artifact_sha256
 from rf_forecast.catalog.report_catalog_common import CatalogError, assert_pathless

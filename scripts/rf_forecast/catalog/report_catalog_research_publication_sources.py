@@ -19,7 +19,7 @@ from rf_forecast.common.runtime_layout import package_directory
 from rf_forecast.contracts import constants, document, evidence, signer_keys, source_clock, source_record_fields
 from rf_forecast.contracts.document import validate_sources
 from rf_forecast.sources import company_wiki_source, company_wiki_source_v2, source_period_semantics
-from rf_forecast.reporting.publication_registry import canonical_sha256
+from rf_forecast.contracts.evidence import canonical_sha256
 from rf_forecast.catalog.report_catalog_publication_capture import (
     capture_entrypoint_index as _script_index,
     completed_capture as _complete,
