@@ -4,7 +4,8 @@ from pathlib import Path
 import sys
 import pytest
 sys.path[:0]=[str(Path(__file__).resolve().parents[1]/"scripts"),str(Path(__file__).resolve().parent)]
-from revenue_core import ForecastInputError,run_forecast  # noqa: E402
+from revenue_core import ForecastInputError  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from revenue_report import validate_published_forecast  # noqa: E402
 from test_target_measurement_comparison import quarter_document,yoy_document  # noqa: E402
 from test_research_evidence_roles import research_document  # noqa: E402

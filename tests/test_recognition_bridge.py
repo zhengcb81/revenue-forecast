@@ -7,7 +7,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from revenue_core import ForecastInputError, run_forecast  # noqa: E402
+from revenue_core import ForecastInputError  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from test_data_contract import apply_parameter_contract, finalize_contract, valid_document  # noqa: E402
 
 

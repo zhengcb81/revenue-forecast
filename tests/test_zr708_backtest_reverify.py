@@ -31,7 +31,7 @@ from revenue_backtest import (  # noqa: E402
     evaluate_snapshot,
     validate_snapshot,
 )
-from revenue_core import run_forecast  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from test_backtest import actuals_document  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 

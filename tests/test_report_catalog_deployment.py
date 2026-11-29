@@ -34,7 +34,7 @@ from report_catalog_deployment import (DeploymentError, MANAGED_CATALOG_DIRECTOR
                                        READ_ONLY_COMMANDS, WRITE_COMMANDS,
                                        build_catalog, managed_catalog_directory,
                                        resolve_owner_root, split_owner_root)
-from revenue_core import run_forecast  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from test_data_contract import apply_parameter_contract, finalize_contract  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 

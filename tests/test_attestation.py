@@ -20,14 +20,14 @@ from contracts.evidence import (  # noqa: E402
     build_host_receipt,
     validate_host_receipt,
 )
-import revenue_core  # noqa: E402
-from revenue_core import (  # noqa: E402
+import revenue_attestation  # noqa: E402
+from revenue_attestation import (  # noqa: E402
     attestation_capability,
     attestation_last_failure,
-    canonical_sha256,
     request_publication_attestation,
-    run_forecast,
 )
+from revenue_core import canonical_sha256  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 
 
@@ -224,7 +224,7 @@ class AttestationTests(unittest.TestCase):
 
         result = {"input_sha256": "a" * 64, "forecast": {"revenue": 123}}
         with patch.object(
-            revenue_core, "_run_attestation_provider", side_effect=sign_request
+            revenue_attestation, "_run_attestation_provider", side_effect=sign_request
         ):
             record = request_publication_attestation(result)
 
@@ -241,7 +241,7 @@ class AttestationTests(unittest.TestCase):
     def test_invalid_publication_attestation_stays_unattested(self) -> None:
         result = {"input_sha256": "b" * 64, "forecast": {"revenue": 456}}
         with patch.object(
-            revenue_core,
+            revenue_attestation,
             "_run_attestation_provider",
             return_value={"request_id": "wrong-request"},
         ):

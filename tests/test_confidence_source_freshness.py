@@ -162,7 +162,7 @@ def test_invalid_revision_is_not_default_or_legacy(version):
 @pytest.mark.parametrize("marked", [False, True])
 def test_formal_strong_replay_dispatches_old_revision_and_rejects_tamper(marked, monkeypatch):
     import revenue_core
-    from revenue_core import run_forecast
+    from forecast_application import run_forecast
     from revenue_report import validate_published_forecast
     from test_recognition_bridge import forecast_document
     data = forecast_document()
@@ -184,7 +184,7 @@ def test_formal_strong_replay_dispatches_old_revision_and_rejects_tamper(marked,
 
 @pytest.mark.parametrize("version", [None, "invented", [], {}])
 def test_formal_strong_replay_rejects_invalid_revision(version):
-    from revenue_core import run_forecast
+    from forecast_application import run_forecast
     from revenue_report import validate_published_forecast
     from test_recognition_bridge import forecast_document
     data = forecast_document()

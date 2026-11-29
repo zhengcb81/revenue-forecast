@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from owner_atomic_io import replace_file_bytes
-from revenue_core import run_forecast
+from forecast_application import run_forecast
 from rf_job_facade import AttemptOutcome, JobStore
 
 

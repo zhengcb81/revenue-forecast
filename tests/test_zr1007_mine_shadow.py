@@ -250,16 +250,16 @@ def test_c5_shadow_computation_writes_nothing(monkeypatch):
 def test_c5_production_forecast_untouched(monkeypatch):
     """Shadow + legacy path computation does not call run_forecast, so the
     production forecast output is unchanged (no side effect)."""
-    import revenue_core
+    import forecast_application
 
-    original = revenue_core.run_forecast
+    original = forecast_application.run_forecast
     called = {"n": 0}
 
     def _spy(data, **kwargs):
         called["n"] += 1
         return original(data, **kwargs)
 
-    monkeypatch.setattr(revenue_core, "run_forecast", _spy)
+    monkeypatch.setattr(forecast_application, "run_forecast", _spy)
     _shadow_revenue(VALID_OP, REALIZED_PRICE)
     _legacy_revenue("unit_sales", {"units": [10, 12], "unit_revenue": [5, 5]})
     assert called["n"] == 0

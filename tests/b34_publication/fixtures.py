@@ -35,7 +35,7 @@ from b34_release.test_research_identity import (  # noqa:E402
 from contracts.evidence import build_host_receipt, canonical_sha256  # noqa:E402
 from report_catalog import ReportCatalog  # noqa:E402
 from test_recognition_bridge import forecast_document  # noqa:E402
-from revenue_core import run_forecast  # noqa:E402
+from forecast_application import run_forecast  # noqa:E402
 from revenue_backtest import create_snapshot  # noqa:E402
 from revenue_report import render_markdown  # noqa:E402
 import report_catalog_research_publication as pub  # noqa:E402

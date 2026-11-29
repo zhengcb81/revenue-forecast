@@ -61,7 +61,7 @@ class NativeEngine:
     # -- forecast ---------------------------------------------------------
     def run_forecast(self, data: dict[str, Any]) -> dict[str, Any]:
         ref = NativeRef(
-            entry="revenue_core.run_forecast(mode=draft)",
+            entry="forecast_application.run_forecast(mode=draft)",
             request_sha256=_sha(data),
             request=copy.deepcopy(data),
         )

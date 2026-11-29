@@ -31,7 +31,8 @@ from company_wiki_narrative_contracts import (  # noqa: E402
 )
 from company_wiki_narrative_reader import read_narrative_context  # noqa: E402
 from fix_hashes import apply_hash_fixes  # noqa: E402
-from revenue_core import run_forecast, validate_document  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
+from revenue_core import validate_document  # noqa: E402
 from source_narrative_context import consume_narrative_input  # noqa: E402
 from test_company_wiki_source_reader_v2 import _ref  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402

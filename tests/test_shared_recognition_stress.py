@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from forecast.calc import evaluate_derived_formula  # noqa: E402
 from forecast.dependencies import expand_derived_inputs  # noqa: E402
 from research import timing_bridge  # noqa: E402
-from revenue_core import ForecastInputError, run_forecast  # noqa: E402
+from revenue_core import ForecastInputError  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from revenue_report import validate_published_forecast  # noqa: E402
 from test_data_contract import apply_parameter_contract, finalize_contract  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402

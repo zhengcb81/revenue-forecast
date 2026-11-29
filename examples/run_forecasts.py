@@ -11,7 +11,8 @@ from pathlib import Path
 SKILL_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SKILL_DIR / "scripts"))
 
-from revenue_core import run_forecast, FORECAST_SCHEMA_VERSION, canonical_sha256, text_sha256  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
+from revenue_core import FORECAST_SCHEMA_VERSION, canonical_sha256, text_sha256  # noqa: E402
 from revenue_report import validate_forecast_output, render_markdown  # noqa: E402
 
 SCENARIOS = ("low", "base", "high")

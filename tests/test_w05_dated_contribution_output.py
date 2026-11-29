@@ -29,13 +29,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 
 from contracts.evidence import ForecastInputError  # noqa: E402
-from revenue_core import (  # noqa: E402
-    ENGINE_VERSION,
-    SKILL_VERSION,
-    canonical_sha256,
-    run_forecast,
-    validate_document,
-)
+from revenue_core import ENGINE_VERSION, SKILL_VERSION, canonical_sha256, validate_document  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from revenue_report import (  # noqa: E402
     render_markdown,
     validate_forecast_output,

@@ -19,7 +19,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from revenue_core import ForecastInputError, canonical_sha256, run_forecast, text_sha256  # noqa: E402
+from revenue_core import ForecastInputError, canonical_sha256, text_sha256  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from contracts.evidence import build_host_receipt  # noqa: E402
 from company_wiki_narrative_contracts import (  # noqa: E402
     SPAN_PREFIX, canonical_bytes, validate_narrative_response,

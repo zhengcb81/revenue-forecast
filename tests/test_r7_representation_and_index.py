@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests")]
 from company_wiki_narrative_contracts import validate_narrative_response  # noqa: E402
 from contracts.evidence import canonical_sha256  # noqa: E402
-from revenue_core import run_forecast  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from test_assessed_narrative_consumer import assessed_wire  # noqa: E402
 from test_company_wiki_narrative_reader import _resign  # noqa: E402
 from test_company_wiki_source_v2 import BODY, _inputs, _build  # noqa: E402

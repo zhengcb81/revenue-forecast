@@ -21,7 +21,7 @@ from report_catalog_rf_job_import import (  # noqa: E402
     import_rf_job, make_stockwiki_resolvers, validate_source_export,
 )
 from revenue_report import render_markdown  # noqa: E402
-from revenue_core import run_forecast  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 import report_catalog_identity_cli as identity_cli  # noqa: E402
 import report_catalog_identity_resolver as identity_bridge  # noqa: E402

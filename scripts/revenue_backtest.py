@@ -23,10 +23,10 @@ from revenue_core import (
     finite_number,
     parse_iso_date,
     require,
-    run_forecast,
     text_sha256,
     validate_sources,
 )
+from forecast_application import run_forecast
 from revenue_report import validate_published_forecast
 from schema_compatibility import require_validating_engine
 from trust_anchor import verify_input_binding
@@ -40,6 +40,7 @@ def create_snapshot(data: dict[str, Any], forecast_version: str) -> dict[str, An
     frozen_input = copy.deepcopy(data)
     frozen_input["forecast_version"] = forecast_version
     result = run_forecast(frozen_input)
+    frozen_input = result["input_document"]
     validate_published_forecast(result, frozen_input)
     actual_schema = frozen_input["schema_version"]
     require(result["schema_version"] == actual_schema, "snapshot input/result schema mismatch")

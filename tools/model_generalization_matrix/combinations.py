@@ -721,19 +721,19 @@ COMBINATION_GROUP_REQUIREMENTS: dict[str, dict[str, Any]] = {
     },
     "C02": {
         "title": "acquisition / dated contribution across a non-calendar fiscal year",
-        "native_entry": "revenue_core.run_forecast(mode=draft) over dated-contribution ancestry",
+        "native_entry": "forecast_application.run_forecast(mode=draft) over dated-contribution ancestry",
         "required_case_ids": ["C02-FY-L", "C02-FYE-C", "C02-QGAP-C", "C02-DBL-C"],
         "closes": "dated acquisition/control window, cross-FY and missing-period ancestry",
     },
     "C03": {
         "title": "joint volume/price path frozen on one shared shock",
-        "native_entry": "revenue_core.run_forecast(mode=draft) with the unit_sales model and a shared joint scenario",
+        "native_entry": "forecast_application.run_forecast(mode=draft) with the unit_sales model and a shared joint scenario",
         "required_case_ids": ["C03-JOINT-L", "C03-ORDER-C"],
         "closes": "correlated joint volume/price scenarios without forcing scenario order",
     },
     "C04": {
         "title": "cumulative target comparison and gross/net anti-double-count",
-        "native_entry": "revenue_core.run_forecast(mode=draft) target ledger + forecast_adjustments",
+        "native_entry": "forecast_application.run_forecast(mode=draft) target ledger + forecast_adjustments",
         "required_case_ids": ["C04-CUM-L", "C04-NET-L", "C04-CUM-C"],
         "closes": "cumulative target measurement and gross/net/cannibalization composition",
     },

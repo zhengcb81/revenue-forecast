@@ -17,7 +17,7 @@ from forecast.calc import (
     parameter_driver_roles, referenced_parameter_ids, refresh_derived_descendants,
     scenario_forecast_parameter_ids, sensitivity_domain_bounds,
 )
-from forecast.segments import _run_forecast_core
+from forecast.segments import calculate_revenue_paths
 from model_registry import MODEL_REGISTRY, driver_value_bounds
 from research.input_quantities import validate_input_quantity_for_parameter
 
@@ -194,7 +194,7 @@ def calculate_sensitivities(
             affected = refresh_derived_descendants(shocked_index, parameter_id)
             refreshed_values[direction] = {pid: float(shocked_index[pid]["value"]) for pid in affected}
             shocked.pop("sensitivity_tests", None)
-            shocked_result = _run_forecast_core(shocked)
+            shocked_result = calculate_revenue_paths(shocked)
             terminals[direction] = shocked_result["consolidated_forecast"]["base"][
                 "terminal_revenue"
             ]

@@ -6,7 +6,8 @@ import pytest
 
 from filing_upstream_cause import failure_observation, parse_error_document, validated_filing_fetch_failure
 from revenue_backtest import create_snapshot, evaluate_snapshot
-from revenue_core import ForecastInputError, run_forecast, text_sha256
+from revenue_core import ForecastInputError, text_sha256
+from forecast_application import run_forecast
 from test_backtest import actuals_document
 from test_du67_typed_builder_composition import money_target_document, rebuild_target
 from test_recognition_bridge import forecast_document

@@ -26,7 +26,8 @@ from hand_anchors import (  # noqa: E402
     TOLERANCE,
     TYPED_ANCHORS,
 )
-from revenue_core import ForecastInputError, run_forecast  # noqa: E402
+from revenue_core import ForecastInputError  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from research.target_comparison import (  # noqa: E402
     compare_legacy_target_measurement,
     legacy_acceptance_bound,

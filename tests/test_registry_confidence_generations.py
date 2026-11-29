@@ -29,14 +29,15 @@ def result(revision="source-evidence/2", result_sha="b" * 64):
 
 def test_actual_same_input_old_and_new_native_outputs_are_distinct_generations(monkeypatch):
     import revenue_core
+    from forecast_application import run_forecast
     from revenue_report import validate_published_forecast
     from test_recognition_bridge import forecast_document
     data = forecast_document()
     with monkeypatch.context() as local:
         local.setattr(revenue_core, "calculate_confidence", lambda *args:
             calculate_confidence(*args, calculation_version="stable-fsum/1"))
-        old = revenue_core.run_forecast(data)
-    new = revenue_core.run_forecast(data)
+        old = run_forecast(data)
+    new = run_forecast(data)
     validate_published_forecast(old, data)
     validate_published_forecast(new, data)
     assert old["input_sha256"] == new["input_sha256"]

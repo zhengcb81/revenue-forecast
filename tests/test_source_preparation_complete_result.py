@@ -81,7 +81,7 @@ def golden_context():
 def test_real_span_claim_parameter_formula_dependency_and_metadata_is_not_consumed(tmp_path):
     from source_narrative_context import consume_narrative_input
     from test_recognition_bridge import forecast_document
-    from revenue_core import run_forecast
+    from forecast_application import run_forecast
     request, context = golden_context()
     data = forecast_document()
     source = data["sources"][0]

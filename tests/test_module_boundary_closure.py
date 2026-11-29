@@ -29,23 +29,6 @@ def _installable() -> set[str]:
     return {path.relative_to(ROOT).as_posix() for path in installable_files(ROOT)}
 
 
-def _parent_map(tree: ast.AST) -> dict[ast.AST, ast.AST]:
-    parents: dict[ast.AST, ast.AST] = {}
-    for parent in ast.walk(tree):
-        for child in ast.iter_child_nodes(parent):
-            parents[child] = parent
-    return parents
-
-
-def _function_ancestor(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> str | None:
-    current = parents.get(node)
-    while current is not None:
-        if isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            return current.name
-        current = parents.get(current)
-    return None
-
-
 def test_canary_is_retired_from_distribution_but_retained_as_history():
     installable = _installable()
     assert CANARY not in installable
@@ -101,14 +84,19 @@ def test_report_consumes_leaf_modules_not_the_core_aggregate():
     assert "core_loaded False" in child.stdout
 
 
-def test_core_imports_report_only_through_its_runtime_callback():
-    tree = ast.parse((SCRIPTS / "revenue_core.py").read_text(encoding="utf-8"))
-    parents = _parent_map(tree)
-    callbacks = [node for node in ast.walk(tree)
-                 if isinstance(node, ast.ImportFrom) and node.module == "revenue_report"]
-    assert callbacks, "core must still orchestrate the report validator"
-    assert all(_function_ancestor(node, parents) for node in callbacks), (
-        "the report import must stay inside a runtime function, not module import time")
+def test_engine_and_application_depend_on_the_correct_owners():
+    def imported_by(name):
+        tree = ast.parse((SCRIPTS / name).read_text(encoding="utf-8"))
+        imports = {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+        imports |= {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
+                    for alias in node.names}
+        return imports
+
+    core = imported_by("revenue_core.py")
+    app = imported_by("forecast_application.py")
+    publication = {"revenue_report", "revenue_publication", "publication_registry", "revenue_attestation"}
+    assert not (core & publication)
+    assert app >= publication | {"revenue_core"}
 
 
 def test_core_reexports_the_moved_leaf_symbols_for_compatibility():

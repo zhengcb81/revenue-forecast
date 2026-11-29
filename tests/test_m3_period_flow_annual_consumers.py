@@ -11,7 +11,8 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "scripts"),
                str(Path(__file__).resolve().parents[1])]
 
 from contracts.evidence import Collector, ForecastInputError, MultiValidationError  # noqa: E402
-from revenue_core import canonical_sha256, run_forecast, validate_document  # noqa: E402
+from revenue_core import canonical_sha256, validate_document  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from revenue_report import validate_published_forecast  # noqa: E402
 from test_m3_period_flow_contract import add_flow_parameter, schema_3_9_document  # noqa: E402
 

@@ -20,7 +20,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from revenue_core import ForecastInputError, run_forecast  # noqa: E402
+from revenue_core import ForecastInputError  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from test_golden_behavior_lock import model_document  # noqa: E402
 
 

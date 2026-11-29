@@ -23,7 +23,8 @@ from company_wiki_narrative_contracts import validate_narrative_response  # noqa
 from contracts.evidence import ForecastInputError  # noqa: E402
 from fix_hashes import apply_hash_fixes  # noqa: E402
 from research.input_evidence import bind_parameter_evidence  # noqa: E402
-from revenue_core import canonical_sha256, run_forecast  # noqa: E402
+from revenue_core import canonical_sha256  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from source_narrative_context import consume_narrative_input  # noqa: E402
 from test_du11_narrative_citation_wire import (  # noqa: E402
     descriptor, resign, span, span_id, validated, wire,

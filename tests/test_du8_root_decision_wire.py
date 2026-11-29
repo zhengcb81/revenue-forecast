@@ -7,7 +7,8 @@ import pytest
 
 from test_du8_target_report_roundtrip import MODELS
 from models import constrained_model, growth_model
-from revenue_core import ForecastInputError, canonical_sha256, run_forecast
+from revenue_core import ForecastInputError, canonical_sha256
+from forecast_application import run_forecast
 from revenue_publication import _payload_sha256, _receipt_sha256
 from revenue_report import validate_forecast_output
 

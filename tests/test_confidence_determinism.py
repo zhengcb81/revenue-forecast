@@ -162,7 +162,7 @@ def test_formal_publication_is_strongly_valid_in_other_processes():
     environment = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', PYTHONHASHSEED='0',
                        PYTHONPATH=os.pathsep.join((str(ROOT / 'tests'), str(ROOT / 'scripts'))))
     emit = ('import json; from test_recognition_bridge import forecast_document; '
-            'from revenue_core import run_forecast; data=forecast_document(); '
+            'from forecast_application import run_forecast; data=forecast_document(); '
             'print(json.dumps({"input":data,"result":run_forecast(data)}))')
     produced = subprocess.run([sys.executable, '-B', '-c', emit], env=environment,
                               cwd=ROOT, capture_output=True, text=True, timeout=20, check=True)

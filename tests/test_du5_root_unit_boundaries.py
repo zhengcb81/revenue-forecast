@@ -14,7 +14,8 @@ def runtime(monkeypatch, tmp_path):
     root = Path(__file__).resolve().parents[1]
     monkeypatch.syspath_prepend(str(root / "scripts"))
     monkeypatch.syspath_prepend(str(root / "tests"))
-    from revenue_core import ForecastInputError, run_forecast
+    from revenue_core import ForecastInputError
+    from forecast_application import run_forecast
     from research.input_quantities import build_sensitivity_test, convert_input_quantity
     from test_golden_behavior_lock import model_document
     from test_recognition_bridge import forecast_document

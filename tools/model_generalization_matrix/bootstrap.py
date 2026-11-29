@@ -25,7 +25,8 @@ def load_runtime() -> SimpleNamespace:
         if p not in sys.path:
             sys.path.insert(0, p)
 
-    from revenue_core import canonical_sha256, run_forecast, validate_document  # noqa: E402
+    from revenue_core import canonical_sha256, validate_document  # noqa: E402
+    from forecast_application import run_forecast  # noqa: E402
     from research.evidence_roles import analyze_operating_research
     from research.input_quantities import (  # noqa: E402
         convert_input_quantity,

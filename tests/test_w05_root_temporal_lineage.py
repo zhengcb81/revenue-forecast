@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from revenue_core import ForecastInputError, run_forecast
+from revenue_core import ForecastInputError
+from forecast_application import run_forecast
 from test_w05_dated_contribution_contract import add_window_parameter, parameter, schema_3_10_document
 from test_w05_dated_contribution_output import add_acquisition_adjustment
 

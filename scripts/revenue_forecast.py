@@ -10,13 +10,8 @@ from pathlib import Path
 from rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observed_entry
 from rf_local_diagnostics import redact_text
 
-from revenue_core import (
-    Collector,
-    ENGINE_VERSION,
-    ForecastInputError,
-    run_forecast,
-    validate_document,
-)
+from revenue_core import Collector, ENGINE_VERSION, ForecastInputError, validate_document
+from forecast_application import run_forecast
 from revenue_report import render_markdown
 
 

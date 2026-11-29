@@ -12,7 +12,8 @@ from pathlib import Path
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SKILL_ROOT / "scripts"))
 
-from revenue_core import ForecastInputError, MODEL_DRIVER_DIMENSIONS, MODEL_SPECS, run_forecast  # noqa: E402
+from revenue_core import ForecastInputError, MODEL_DRIVER_DIMENSIONS, MODEL_SPECS  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from revenue_report import validate_forecast_output  # noqa: E402
 from test_data_contract import apply_parameter_contract, finalize_contract, research_coverage  # noqa: E402
 from test_models import CASES  # noqa: E402

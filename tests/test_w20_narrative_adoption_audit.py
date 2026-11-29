@@ -30,7 +30,7 @@ from contracts.evidence import text_sha256  # noqa: E402
 from fix_hashes import apply_hash_fixes  # noqa: E402
 from forecast.dependencies import parameter_formula_refs  # noqa: E402
 from narrative_citation_context import NarrativeCitationError  # noqa: E402
-from revenue_core import run_forecast  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from source_narrative_context import consume_narrative_input  # noqa: E402
 from test_du11_narrative_citation_consumption import (  # noqa: E402
     PARAMETER, binding, document,

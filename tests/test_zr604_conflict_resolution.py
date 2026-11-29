@@ -175,7 +175,7 @@ def _scope_document() -> dict:
 
 
 def test_identical_definition_in_distinct_native_segments_is_not_a_conflict():
-    from revenue_core import run_forecast
+    from forecast_application import run_forecast
     from revenue_report import validate_published_forecast
 
     data = _scope_document()
@@ -224,7 +224,7 @@ def test_shared_or_unused_conflict_is_not_proven_independent(shared):
 
 
 def test_implicit_base_consumption_keeps_shared_observations_in_conflict():
-    from revenue_core import run_forecast
+    from forecast_application import run_forecast
     from test_recognition_bridge import add_parameter, forecast_document
 
     data = forecast_document()

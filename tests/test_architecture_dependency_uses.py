@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from forecast.calc import base_segment_parameter_ids, collect_parameter_roles
 from research.native_dependencies import direct_parameter_cells, segment_roots
-from revenue_core import run_forecast
+from forecast_application import run_forecast
 from source_narrative_context import _formula_refs, consume_narrative_input
 from test_data_contract import finalize_contract
 from test_recognition_bridge import add_parameter, forecast_document

@@ -35,11 +35,8 @@ from contracts.period_flow import (  # noqa: E402
     period_flow_months,
     validate_period_flow_fields,
 )
-from revenue_core import (  # noqa: E402
-    run_forecast,
-    text_sha256,
-    validate_document,
-)
+from forecast_application import run_forecast  # noqa: E402
+from revenue_core import text_sha256, validate_document  # noqa: E402
 from revenue_report import render_markdown, validate_published_forecast  # noqa: E402
 from test_data_contract import apply_parameter_contract, finalize_contract  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402

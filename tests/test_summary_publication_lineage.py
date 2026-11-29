@@ -4,7 +4,7 @@ from copy import deepcopy
 import pytest
 
 from test_narrative_summary_usage import example, choose, consume
-from revenue_core import run_forecast
+from forecast_application import run_forecast
 from revenue_report import render_markdown, _num, validate_published_forecast
 from revenue_backtest import create_snapshot
 

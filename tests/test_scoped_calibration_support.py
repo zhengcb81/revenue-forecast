@@ -110,7 +110,8 @@ def test_stress_and_unverified_statuses_unchanged_by_binding_rules():
 
 
 def test_tampered_diagnostic_cannot_bypass_strong_recompute():
-    from revenue_core import run_forecast, ForecastInputError
+    from forecast_application import run_forecast
+    from revenue_core import ForecastInputError
     from revenue_report import validate_published_forecast
     d = calibrated_document()
     for o in conversion_observations(d):
@@ -210,7 +211,7 @@ def target_period_bridge_document():
 
 
 def test_explicit_native_target_period_bridge_keeps_historical_provenance():
-    from revenue_core import run_forecast
+    from forecast_application import run_forecast
     d = target_period_bridge_document()
     diag = analyze(d)
     cal = diag["calibrations"][0]
@@ -224,7 +225,7 @@ def test_explicit_native_target_period_bridge_keeps_historical_provenance():
 
 
 def test_applicability_diagnostic_does_not_change_arithmetic_or_legacy_optional_behavior():
-    from revenue_core import run_forecast
+    from forecast_application import run_forecast
     valid = calibrated_document()
     bad = calibrated_document()
     synchronized_conversion_period(bad, "FY2031")

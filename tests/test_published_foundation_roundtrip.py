@@ -9,7 +9,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from forecast.calc import collect_parameter_roles  # noqa: E402
-from revenue_core import ForecastInputError, run_forecast, validate_document  # noqa: E402
+from revenue_core import ForecastInputError, validate_document  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from revenue_report import validate_published_forecast  # noqa: E402
 from test_data_contract import finalize_contract  # noqa: E402
 from test_industry_end_to_end import model_document  # noqa: E402

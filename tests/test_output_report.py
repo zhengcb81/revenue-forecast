@@ -14,8 +14,8 @@ from revenue_core import (  # noqa: E402
     build_workflow_compliance_receipt,
     calculate_cagr,
     canonical_sha256,
-    run_forecast,
 )
+from forecast_application import run_forecast  # noqa: E402
 from revenue_report import render_markdown, validate_forecast_output  # noqa: E402
 from test_management_targets import add_target  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402

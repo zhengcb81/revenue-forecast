@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from revenue_core import ForecastInputError, run_forecast
+from revenue_core import ForecastInputError
+from forecast_application import run_forecast
 from test_recognition_bridge import forecast_document
 from test_data_contract import finalize_contract
 

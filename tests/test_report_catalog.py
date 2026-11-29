@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from report_catalog import CatalogError, ReportCatalog, import_w09  # noqa: E402
 from owner_file_lock import OwnerFileLock  # noqa: E402
 from publication_registry import canonical_sha256  # noqa: E402
-from revenue_core import run_forecast  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from test_recognition_bridge import forecast_document, add_parameter  # noqa: E402
 from test_data_contract import apply_parameter_contract, finalize_contract  # noqa: E402
 

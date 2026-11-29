@@ -10,7 +10,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests")]
-from revenue_core import run_forecast  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from revenue_report import validate_published_forecast  # noqa: E402
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'source_quote_confidence'

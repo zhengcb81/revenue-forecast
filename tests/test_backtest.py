@@ -15,14 +15,14 @@ from revenue_backtest import (
     validate_snapshot,
     write_new_json,
 )  # noqa: E402
-from revenue_core import (
+from revenue_core import (  # noqa: E402
     ENGINE_VERSION,
     ForecastInputError,
     build_host_receipt,
     canonical_sha256,
-    run_forecast,
     text_sha256,
-)  # noqa: E402
+)
+from forecast_application import run_forecast  # noqa: E402
 from revenue_report import validate_forecast_output  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 

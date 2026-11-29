@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from revenue_core import ForecastInputError, run_forecast  # noqa: E402
+from revenue_core import ForecastInputError  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from revenue_report import render_markdown, validate_published_forecast  # noqa: E402
 from research.native_dependencies import scope_components  # noqa: E402
 from research.target_measurement import compare_target_measurement, normalize_target_bounds  # noqa: E402

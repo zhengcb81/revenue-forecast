@@ -54,7 +54,7 @@ def test_c1_core_entrypoints_reachable():
     """The documented production entrypoints exist and are importable."""
     sys.path.insert(0, str(SCRIPTS))
     from revenue_forecast import prepare_forecast  # noqa: F401, PLC0415
-    from revenue_core import run_forecast  # noqa: F401, PLC0415
+    from forecast_application import run_forecast  # noqa: F401, PLC0415
     from source_preparation import prepare_source  # noqa: F401, PLC0415
     from publication_registry import register_publication  # noqa: F401, PLC0415
 

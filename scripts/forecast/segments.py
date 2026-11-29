@@ -525,7 +525,7 @@ def calculate_company_forecast(
     }
 
 
-def _run_forecast_core(data: dict[str, Any]) -> dict[str, Any]:
+def calculate_revenue_paths(data: dict[str, Any]) -> dict[str, Any]:
     """Run validation, segment models, recognition, and company aggregation."""
     validated = validate_document(data)
     modeled_segments = calculate_segment_forecasts(data, validated)

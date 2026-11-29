@@ -29,7 +29,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "tests" / "fixtures" / "du8_comparison"))
 
-from revenue_core import ForecastInputError, canonical_sha256, run_forecast  # noqa: E402
+from revenue_core import ForecastInputError, canonical_sha256  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from research.target_comparison import (  # noqa: E402
     LEGACY_COMPARISON_ROW_KEYS,
     compare_target_measurement,

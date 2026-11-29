@@ -28,12 +28,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from revenue_core import (  # noqa: E402
-    ForecastInputError,
-    _build_forecast_draft,
-    canonical_sha256,
-    run_forecast,
-)
+from revenue_core import ForecastInputError, build_forecast_draft, canonical_sha256  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from revenue_report import render_markdown, validate_forecast_output  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 
@@ -113,7 +109,7 @@ class PublicationPipelineTests(unittest.TestCase):
     def test_draft_carries_no_publication_receipt(self) -> None:
         # The private draft carries the execution receipt only: no publication
         # receipt and no result hash. Publication is run_forecast's job.
-        draft = _build_forecast_draft(forecast_document())
+        draft = build_forecast_draft(forecast_document())
         self.assertNotIn("publication_receipt", draft)
         self.assertNotIn("result_sha256", draft)
         self.assertNotIn(

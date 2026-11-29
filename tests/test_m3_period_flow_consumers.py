@@ -5,7 +5,8 @@ import sys
 from pathlib import Path
 import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from revenue_core import ForecastInputError, canonical_sha256, run_forecast
+from revenue_core import ForecastInputError, canonical_sha256
+from forecast_application import run_forecast
 from revenue_report import render_markdown, validate_published_forecast, validate_legacy_output
 from test_recognition_bridge import forecast_document
 from test_m3_period_flow_contract import add_flow_parameter

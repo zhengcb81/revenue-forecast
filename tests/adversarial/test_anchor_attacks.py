@@ -18,12 +18,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from revenue_backtest import create_snapshot, validate_snapshot  # noqa: E402
-from revenue_core import (  # noqa: E402
-    ENGINE_VERSION,
-    ForecastInputError,
-    canonical_sha256,
-    run_forecast,
-)
+from revenue_core import ENGINE_VERSION, ForecastInputError, canonical_sha256  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from revenue_publication import (  # noqa: E402
     VerificationContext,
     build_publication_receipt,

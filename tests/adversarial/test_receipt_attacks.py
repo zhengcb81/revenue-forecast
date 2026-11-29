@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from revenue_core import ForecastInputError, canonical_sha256, run_forecast  # noqa: E402
+from revenue_core import ForecastInputError, canonical_sha256  # noqa: E402
+from forecast_application import run_forecast  # noqa: E402
 from revenue_publication import (  # noqa: E402
     build_publication_receipt,
     validate_publication_receipt,
