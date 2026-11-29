@@ -95,8 +95,8 @@ def test_two_management_processes_replay_then_current_stock_revocation_refuses(
         replay["catalog_revision"] == result["catalog_revision"]
         and catalog.file.read_bytes() == before
     )
-    stored = catalog._index()[0][case["run"].name]
-    seal = catalog._read_json(stored["source_evidence"])
+    stored = catalog.registered_snapshot()[0][case["run"].name]
+    seal = catalog.read_admitted_document(stored["source_evidence"])
     proof = seal["source_identity_binding"]
     helper.owner_action(
         code,

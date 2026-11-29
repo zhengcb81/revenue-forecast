@@ -16,12 +16,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import rf_job_facade as facade  # noqa: E402
-from rf_job_facade import (  # noqa: E402
-    Deployment,
-    JobFacade,
-    JobFacadeError,
-)
+from rf_job_worker import AttemptOutcome  # noqa: E402
+from rf_job_contract import JobFacadeError  # noqa: E402
+from rf_job_deployment import Deployment  # noqa: E402
+from rf_job_facade import JobFacade  # noqa: E402
 
 from doubles.rf_job_runner import FakeStageRunner, SimulatedProcessDeath  # noqa: E402
 from test_rf_job_facade import (  # noqa: E402
@@ -127,7 +125,7 @@ def test_cost_known_on_success_and_unknown_on_gap(tmp_path):
     assert view["cost_state"] == "known"
 
     behavior = {
-        "compute": lambda stage, command: facade.AttemptOutcome(
+        "compute": lambda stage, command: AttemptOutcome(
             exit_code=None, killed=True, elapsed_seconds=120.0),
     }
     other_facade, _ = _facade(tmp_path, behavior=behavior)
@@ -157,7 +155,7 @@ def test_cost_not_applicable_before_any_attempt(tmp_path):
 
 
 def test_deployment_rejects_negative_cost_limit(tmp_path):
-    from rf_job_facade import Deployment as _D
+    from rf_job_deployment import Deployment as _D
     bad = {
         "schema_version": "rf-job-deployment/1",
         "python": sys.executable,
@@ -186,7 +184,7 @@ def test_deployment_rejects_negative_cost_limit(tmp_path):
 @pytest.mark.parametrize("companion_only", [False, True])
 def test_uncertain_provider_effect_keeps_cost_unknown_and_resume_read_only(tmp_path, companion_only):
     calls = []
-    behavior = {"source": lambda stage, command: facade.AttemptOutcome(
+    behavior = {"source": lambda stage, command: AttemptOutcome(
         exit_code=3, killed=False, elapsed_seconds=0.01)}
     running, _ = _facade(tmp_path, calls=calls, behavior=behavior, failure_stderr={
         "stage": "ensure", "calls": 2, "downloads": 0, "upstream_cause": {
@@ -212,7 +210,7 @@ def test_uncertain_provider_effect_keeps_cost_unknown_and_resume_read_only(tmp_p
 def test_confirmed_pre_provider_failure_can_resume_under_the_same_contract(tmp_path):
     calls = []
     first, _ = _facade(tmp_path, calls=calls, behavior={
-        "source": lambda stage, command: facade.AttemptOutcome(exit_code=3, killed=False, elapsed_seconds=0.01)
+        "source": lambda stage, command: AttemptOutcome(exit_code=3, killed=False, elapsed_seconds=0.01)
     }, failure_stderr={
         "stage": "local_prepare", "calls": 2, "downloads": 0, "upstream_cause": {
             "schema_version": "filing-upstream-cause/1", "operation": "local_prepare",

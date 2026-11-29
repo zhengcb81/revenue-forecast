@@ -224,7 +224,7 @@ def test_invalid_evidence_cannot_be_admitted_even_if_review_is_resealed(case, mu
 
 def test_late_identity_change_under_catalog_lock_refuses_append(case, monkeypatch):
     catalog = ReportCatalog(root=case["root"])
-    original = catalog._validate_report_artifact
+    original = catalog.verify_report_evidence
     state = {"locked": False}
 
     def validation(record):
@@ -235,7 +235,7 @@ def test_late_identity_change_under_catalog_lock_refuses_append(case, monkeypatc
 
     monkeypatch.setattr(
         ReportCatalog,
-        "_validate_report_artifact",
+        "verify_report_evidence",
         lambda self, record: validation(record),
     )
 

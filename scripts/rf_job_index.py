@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import re
+from collections.abc import Iterator
+from contextlib import closing
+from pathlib import Path
 from typing import TypeGuard
 
 from owner_atomic_io import open_regular_file, separate_partial_line
-
 
 _OWNER_JOB_ID = re.compile(r"rfjob-[A-Za-z0-9_-]{1,96}")
 
@@ -34,12 +35,18 @@ class JobInventoryIndex:
             stream.flush()
             os.fsync(stream.fileno())
 
+    def contains(self, owner_job_id: str) -> bool:
+        with closing(self._iter_ids()) as ids:
+            return owner_job_id in ids
+
     def read_ids(self) -> list[str]:
+        return list(dict.fromkeys(self._iter_ids()))
+
+    def _iter_ids(self) -> Iterator[str]:
         try:
             stream = open_regular_file(self.__path)
         except FileNotFoundError:
-            return []
-        ids: dict[str, None] = {}
+            return
         with stream:
             for line in stream:
                 try:
@@ -48,5 +55,4 @@ class JobInventoryIndex:
                     # A torn row (even within a UTF-8 character) has no job identity.
                     continue
                 if isinstance(record, dict) and is_owner_job_id(job_id := record.get("owner_job_id")):
-                    ids.setdefault(job_id, None)
-        return list(ids)
+                    yield job_id

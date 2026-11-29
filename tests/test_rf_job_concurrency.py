@@ -9,7 +9,8 @@ import pytest
 
 from test_rf_job_facade import _facade, _request, _recorded_requests
 from doubles.rf_job_runner import SimulatedProcessDeath
-from rf_job_facade import JobFacadeError, JobLock
+from rf_job_contract import JobFacadeError
+from rf_job_store import JobLock
 
 
 def test_kernel_lock_is_released_by_process_death_without_unlink(tmp_path):
@@ -20,7 +21,7 @@ def test_kernel_lock_is_released_by_process_death_without_unlink(tmp_path):
     script = (
         "import pathlib,sys;"
         "sys.path.insert(0,sys.argv[1]);"
-        "from rf_job_facade import JobLock;"
+        "from rf_job_store import JobLock;"
         "lock=JobLock(pathlib.Path(sys.argv[2]));"
         "assert lock.acquire();"
         "pathlib.Path(sys.argv[3]).touch();"

@@ -96,7 +96,8 @@ def test_engine_and_application_depend_on_the_correct_owners():
     app = imported_by("forecast_application.py")
     publication = {"revenue_report", "revenue_publication", "publication_registry", "revenue_attestation"}
     assert not (core & publication)
-    assert app >= publication | {"revenue_core"}
+    assert "revenue_report" not in app
+    assert app >= (publication - {"revenue_report"}) | {"revenue_core", "forecast_output_validation"}
 
 
 def test_core_reexports_the_moved_leaf_symbols_for_compatibility():

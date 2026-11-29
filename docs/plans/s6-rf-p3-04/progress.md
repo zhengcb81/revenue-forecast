@@ -28,3 +28,11 @@
 ### 正式输出校验与 Markdown 渲染分离
 
 独立解释器拒绝加载发布应用、签名或 Markdown 实现时，正式输出校验可以核验同一例真实计算结果并拒绝已改写的营业收入。原候选缺少可执行独立入口而失败。原生 Windows 140 项和 15 个子项通过。收据在 C:/Temp/s6a/rf-p304-proof/output-validation-red.xml 与 output-validation-accept.xml。Ruff 通过。
+
+### 作业持久认领与目录分层
+
+实际 rf-job CLI 在作业文件写入及列表写入分别失败。证据 C:/Temp/s6a/rf-p304-proof/job-boundary-red.xml 同时记录无写侧的 F4 冷读 RED。已有真实报告运行完全独立目录替身时，旧代码触及私有 `_node_ids`，见 catalog-port-red.xml。现已落保留原作业认领、读写解环和真实只读谱系接口。独立主流程仍使用原作业 repo、零费复用来源测试材料。
+
+Ruff 已通过。带 pythonw 名称的初次宽套件遇到原发布和身份合同要求可信解释器名 python，另有测试捆绑已迁移的旧模块。先把这些测试接到各自实际 owner，使用私有控制台中的原生 python.exe 复验同版。仅在原 XML 及范围确认后生成可接收版本。P3-04 继续 OPEN。
+
+原生 Windows 定向 13 项全通过。准确证据为 C:/Temp/s6a/rf-p304-proof/owners-native-focused.xml；同名 JSON 保留私有控制台证据。覆盖两种认领故障、实际强停、F4 冷读、目录薄协议、锁与原发布校验。宽套件达到 480 秒本机限制，Linux 复验分组及 wheel 验收继续独立推进。

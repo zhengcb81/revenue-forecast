@@ -1,20 +1,25 @@
 """Exercise a real abandoned stage process against the public job and F4 APIs."""
 
 import json
-from hashlib import sha256
 import os
-from pathlib import Path
 import subprocess
 import sys
 import time
+from hashlib import sha256
+from pathlib import Path
 
 import pytest
-
-from test_f4_failure_coverage import SCRIPTS, env, invoke, observations, reconcile_observation
-from test_rf_job_facade_cli import _deployment, _request
-from rf_job_facade import JobStore
 from owner_atomic_io import native_path, replace_file_bytes
 from rf_job_artifacts import selected_artifacts
+from rf_job_store import JobStore
+from test_f4_failure_coverage import (
+    SCRIPTS,
+    env,
+    invoke,
+    observations,
+    reconcile_observation,
+)
+from test_rf_job_facade_cli import _deployment, _request
 
 
 def _wait_for(path, *, process=None):
@@ -53,8 +58,8 @@ def test_late_compute_cannot_replace_selected_attempt_or_erase_its_own_history(t
         "from pathlib import Path\n"
         "import sys\n"
         f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
-        "import rf_job_facade, rf_job_cli\n"
-        f"rf_job_facade._COMPUTE_SCRIPT = Path({str(fixture)!r})\n"
+        "import rf_job_worker, rf_job_cli, rf_job_store\n"
+        f"rf_job_worker._COMPUTE_SCRIPT = Path({str(fixture)!r})\n"
         "raise SystemExit(rf_job_cli.main())\n",
         encoding="utf-8",
     )
@@ -147,14 +152,14 @@ def test_native_stage_diagnostics_are_structured_and_do_not_gate_owner_result(tm
         "    target = self.job_dir(owner_job_id) / 'logs-blocker'\n"
         "    target.touch(exist_ok=True)\n"
         "    return target / 'out', target / 'err'\n"
-        "rf_job_facade.JobStore.log_paths = diagnostic_paths\n"
+        "rf_job_store.JobStore.log_paths = diagnostic_paths\n"
     )
     launcher.write_text(
         "from pathlib import Path\n"
         "import sys\n"
         f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
-        "import rf_job_facade, rf_job_cli\n"
-        f"rf_job_facade._COMPUTE_SCRIPT = Path({str(fixture)!r})\n"
+        "import rf_job_worker, rf_job_cli, rf_job_store\n"
+        f"rf_job_worker._COMPUTE_SCRIPT = Path({str(fixture)!r})\n"
         + (block_logs if sink_blocked else "")
         + "raise SystemExit(rf_job_cli.main())\n",
         encoding="utf-8",

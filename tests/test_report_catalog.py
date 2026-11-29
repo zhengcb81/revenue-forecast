@@ -537,7 +537,7 @@ def test_catalog_write_failure_preserves_previous_publication_and_retries_once(t
 
 
 def test_managed_catalog_history_is_not_an_individual_import_artifact(tmp_path, monkeypatch):
-    import report_catalog as catalog_module
+    import report_catalog_artifacts as catalog_module
 
     catalog, _, _, run, _, _ = _fixture(tmp_path)
     catalog.add_records(runs=[run])
@@ -547,6 +547,41 @@ def test_managed_catalog_history_is_not_an_individual_import_artifact(tmp_path, 
     catalog.add_records(runs=[{**run, "run_id": "second-managed-run"}])
     assert catalog.file.read_bytes().startswith(previous)
     assert len(catalog.file.read_bytes()) > catalog_module.MAX_ARTIFACT_BYTES
-    assert [entry["runs"][0]["run_id"] for entry in catalog._entries()] == [
+    assert [entry["runs"][0]["run_id"] for entry in catalog.registered_entries()] == [
         run["run_id"], "second-managed-run",
     ]
+
+
+
+def test_lineage_uses_public_read_port_without_catalog_or_filesystem_access(tmp_path):
+    from report_catalog_lineage import get_calculation_trace
+
+    catalog, original, result, run, attempt, report = _fixture(tmp_path)
+    catalog.add_records(runs=[run], attempts=[attempt], reports=[report])
+    node_id = "consolidated:base:2026"
+    expected = catalog.get_calculation_trace(report["report_id"], node_id)
+
+    class FrozenInputs:
+        def __init__(self, inputs):
+            self.__inputs = inputs
+            self.read_reports = []
+
+        def read_report_input(self, registered):
+            self.read_reports.append(registered["report_id"])
+            return self.__inputs
+
+        def read_retained_source(self, registered, source):
+            raise AssertionError(f"fixture has no retained company release: {source['source_id']}")
+
+    frozen = FrozenInputs(original)
+    verified_without_inline_input = dict(result)
+    verified_without_inline_input.pop("input_document")
+    actual = get_calculation_trace(
+        frozen, report, verified_without_inline_input, expected["catalog_revision"], node_id
+    )
+    assert actual == expected["trace"]
+    assert frozen.read_reports == [report["report_id"]]
+
+    changed = FrozenInputs(dict(original, as_of_date="2023-01-01"))
+    with pytest.raises(CatalogError, match="source input anchor differs"):
+        get_calculation_trace(changed, report, verified_without_inline_input, expected["catalog_revision"], node_id)

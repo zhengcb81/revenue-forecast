@@ -2,29 +2,30 @@
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from hashlib import sha256
-import json
-import os
 from pathlib import Path
 from shutil import copytree
-import subprocess
-import sys
 from threading import Barrier, Event, local
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
+import rf_feedback_outbox as outbox  # noqa: E402
+import rf_job_feedback as feedback  # noqa: E402
 from owner_atomic_io import native_path, open_regular_file  # noqa: E402
 from owner_file_lock import OwnerFileLock  # noqa: E402
 from rf_assurance_history import AssuranceRun  # noqa: E402
-import rf_feedback_outbox as outbox  # noqa: E402
 from rf_feedback_outbox import flush, publish, was_published  # noqa: E402
-from rf_job_facade import AttemptOutcome, JobFacade  # noqa: E402
-import rf_job_feedback as feedback  # noqa: E402
+from rf_job_view import JobReader  # noqa: E402
 from rf_job_feedback import digest, lookup, publish_attempt  # noqa: E402
+from rf_job_worker import AttemptOutcome  # noqa: E402
 from test_f4_failure_coverage import env, invoke, observations  # noqa: E402
 from test_rf_job_facade import _facade, _request  # noqa: E402
 
@@ -380,19 +381,19 @@ def test_a_single_effective_root_reports_an_unverified_existing_job(tmp_path, co
 
 def test_duplicate_resolved_roots_read_once_and_keep_old_attempt_refusal(tmp_path, completed_job, monkeypatch):
     original, _, _, job_id, usage = completed_job
-    original_get_status = JobFacade.get_status
+    original_get_status = JobReader.get_status
     calls = []
 
-    def observed(facade, owner_job_id):
-        calls.append((facade.owner_root, owner_job_id))
-        return original_get_status(facade, owner_job_id)
+    def observed(reader, owner_job_id):
+        calls.append(owner_job_id)
+        return original_get_status(reader, owner_job_id)
 
-    monkeypatch.setattr(JobFacade, "get_status", observed)
+    monkeypatch.setattr(JobReader, "get_status", observed)
     result = lookup(original, lookup_request(usage, step_id=f"{job_id}/publication-2",
                                             evidence_ref=f"rf-job/1/{job_id}/publication-2"),
                     additional_owner_roots=(original / ".." / original.name, original))
     assert result == {"state": "unknown", "code": "native_attempt_mismatch"}
-    assert len(calls) == 1
+    assert calls == [job_id]
 
 
 @pytest.mark.parametrize("field", ("run_id", "attempt_id"))
@@ -684,3 +685,42 @@ def test_rejected_leaf_won_the_first_creation_race(tmp_path, monkeypatch, substi
         with pytest.raises(OSError, match="ordinary file leaf"), open_regular_file(candidate, append=True):
             pytest.fail("A substituted leaf cannot be used as the owner's outbox")
     assert detached.read_bytes() == b"unrelated synthetic bytes"
+
+
+def test_cold_lookup_uses_owner_records_with_writer_and_runner_unavailable(tmp_path, completed_job):
+    owner, _, config, job_id, usage = completed_job
+    scripts = str(Path(__file__).resolve().parents[1] / "scripts")
+    code = """
+import sys
+sys.path.insert(0, sys.argv.pop(1))
+
+class UnavailableWriter:
+    def find_spec(self, fullname, *_args):
+        if fullname in {"rf_job_facade", "rf_job_execution", "rf_job_worker"}:
+            raise ImportError(f"cold lookup reached writer: {fullname}")
+
+sys.meta_path.insert(0, UnavailableWriter())
+from rf_job_feedback import main
+raise SystemExit(main())
+"""
+    before = snapshot(owner)
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", code, scripts, "reconcile", "--owner-root", str(owner)],
+        cwd=tmp_path,
+        env=config,
+        input=json.dumps(lookup_request(usage)),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    restored = json.loads(result.stdout)["result"]
+    assert restored == {
+        "status": "known", "job_status": "succeeded", "cost_state": "known",
+        "evidence_ref": f"rf-job/1/{job_id}/publication-1",
+    }
+    assert snapshot(owner) == before

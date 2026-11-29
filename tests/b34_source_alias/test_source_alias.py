@@ -216,7 +216,7 @@ def test_actual_public_owner_source_bound_admission(native, tmp_path):
     else:
         receipt = import_w09(catalog, **kwargs, source_alias_resolver=resolver)
     assert len(receipt["registered"]["reports"]) == 2
-    run = catalog._index()[0]["w09-rf-research-20261023"]
+    run = catalog.registered_snapshot()[0]["w09-rf-research-20261023"]
     proof = run["source_bound_identity_evidence"]
     assert proof["canonical_name"] == CANONICAL
     assert proof["frozen_company_label"] == LABEL
@@ -635,21 +635,23 @@ def test_trusted_append_guard_runs_after_validation_and_under_lock(
     entries_before = set(catalog.file.parent.iterdir())
     lock_path = catalog.file.with_name(catalog.file.name + ".lock")
     staged = {}
-    original_validate = catalog._validate_report_artifact
-    original_entries = catalog._entries
+    original_validate = catalog.verify_report_evidence
+    from report_catalog_journal import CatalogJournal
+
+    original_entries = CatalogJournal.registered_entries
 
     def validate(item):
         result = original_validate(item)
         events.append("report-validated")
         return result
 
-    def entries(raw=None):
-        result = original_entries(raw)
+    def entries(journal, raw=None):
+        result = original_entries(journal, raw)
         events.append("entries-read")
         return result
 
-    monkeypatch.setattr(catalog, "_validate_report_artifact", validate)
-    monkeypatch.setattr(catalog, "_entries", entries)
+    monkeypatch.setattr(catalog, "verify_report_evidence", validate)
+    monkeypatch.setattr(CatalogJournal, "registered_entries", entries)
 
     def guard():
         assert events == ["entries-read", "report-validated"]

@@ -8,51 +8,83 @@ registry, artifact, clock, budget, identity and append checks remain mandatory.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import json
 import math
-from pathlib import Path
 import re
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Callable, cast
 
 from contracts.document import validate_sources
 from publication_registry import canonical_sha256
-from report_catalog_common import assert_pathless
-from report_catalog import (
-    CatalogError,
-    ReportCatalog,
-    _frozen_reporting_scale,
-    _read_registry_file,
+from report_catalog import ReportCatalog
+from report_catalog_artifacts import artifact_sha256
+from report_catalog_common import CatalogError, assert_pathless
+from report_catalog_evidence_validation import (
+    frozen_reporting_scale,
+    read_retained_registry,
 )
-from report_catalog_research_capture import (
-    HEX, MAX_FILE,
-    BoundObservation as _Observation,
-    owned_unlinked_path as _not_linked,
-    read_recorded_object as _json,
-    matches_capture_path as _equal_path,
-    read_recorded_events as _events,
-    read_source_capture_request as _capture_request,
-    read_source_failure as _logs,
-    read_timestamp as _stamp,
-    research_identifier as _identifier,
-    sha256_bytes as _sha,
+from report_catalog_publication_capture import (
+    capture_entrypoint_index as _script_index,
+)
+from report_catalog_publication_capture import (
+    completed_capture as _complete,
+)
+from report_catalog_publication_capture import (
+    frozen_capture_input as _frozen,
+)
+from report_catalog_publication_capture import (
+    publication_capture_id as _capture_id,
+)
+from report_catalog_publication_capture import (
+    publication_object as _object,
 )
 from report_catalog_publication_capture import (
     require_publication as _need,
-    publication_object as _object,
-    publication_capture_id as _capture_id,
-    completed_capture as _complete,
-    frozen_capture_input as _frozen,
-    capture_entrypoint_index as _script_index,
 )
-from report_catalog_research_seal import (
-    acquire_admission_lock as _admission_lock,
-    release_admission_lock as _admission_unlock,
-    write_admission_seal as _publish_seal,
+from report_catalog_research_capture import (
+    HEX,
+    MAX_FILE,
+)
+from report_catalog_research_capture import (
+    BoundObservation as _Observation,
+)
+from report_catalog_research_capture import (
+    matches_capture_path as _equal_path,
+)
+from report_catalog_research_capture import (
+    owned_unlinked_path as _not_linked,
+)
+from report_catalog_research_capture import (
+    read_recorded_events as _events,
+)
+from report_catalog_research_capture import (
+    read_recorded_object as _json,
+)
+from report_catalog_research_capture import (
+    read_source_capture_request as _capture_request,
+)
+from report_catalog_research_capture import (
+    read_source_failure as _logs,
+)
+from report_catalog_research_capture import (
+    read_timestamp as _stamp,
+)
+from report_catalog_research_capture import (
+    research_identifier as _identifier,
 )
 from report_catalog_research_identity import (
     successful_capture_source,
     validate_pinned_deployment,
+)
+from report_catalog_research_seal import (
+    acquire_admission_lock as _admission_lock,
+)
+from report_catalog_research_seal import (
+    release_admission_lock as _admission_unlock,
+)
+from report_catalog_research_seal import (
+    write_admission_seal as _publish_seal,
 )
 from revenue_report import render_markdown
 
@@ -343,7 +375,7 @@ def _review(
     raw = obs.read(run / layout["review"])
     review = _json(raw)
     _need(
-        _sha(raw) == receipt_sha == closure.get("review_receipt_sha256")
+        artifact_sha256(raw) == receipt_sha == closure.get("review_receipt_sha256")
         and set(review) == REVIEW_FIELDS
         and review.get("schema_version") == REVIEW_SCHEMA
         and review.get("publication_version") == layout["version"]
@@ -398,7 +430,7 @@ def _review(
             set(bound) == {"sha256", "byte_size"}
             and type(bound.get("byte_size")) is int
             and bound["byte_size"] == len(value)
-            and bound.get("sha256") == _sha(value),
+            and bound.get("sha256") == artifact_sha256(value),
             "review artifact bytes changed",
         )
     _need(
@@ -500,8 +532,8 @@ def _recovery(
             "recorded_at",
             "raw_artifact_kind",
         }
-        and event["response_artifact_sha256"] == _sha(transport)
-        and event["retrieved_markdown_sha256"] == _sha(body)
+        and event["response_artifact_sha256"] == artifact_sha256(transport)
+        and event["retrieved_markdown_sha256"] == artifact_sha256(body)
         and event["request_id"]
         == observation.get("request_id")
         == response.get("request_id")
@@ -513,7 +545,7 @@ def _recovery(
         and event["request"].get("format") == "markdown"
         and event["raw_artifact_kind"]
         == "tool-returned complete markdown; not raw HTML"
-        and capture.get("snapshot_sha256") == _sha(body)
+        and capture.get("snapshot_sha256") == artifact_sha256(body)
         and host.get("event_sha256") == canonical_sha256(event)
         and host.get("timestamp") == event["recorded_at"]
         and _stamp(event["recorded_at"]) <= _stamp(data["started_at"]),
@@ -551,8 +583,8 @@ def _recovery(
     return {
         "capture_id": cid,
         "source_id": source["source_id"],
-        "snapshot_sha256": _sha(body),
-        "transport_sha256": _sha(transport),
+        "snapshot_sha256": artifact_sha256(body),
+        "transport_sha256": artifact_sha256(transport),
         "capture_event_sha256": canonical_sha256(event),
         "source_record_sha256": canonical_sha256(source),
         "native_logs": logs,
@@ -608,7 +640,7 @@ def _prepare(
     ledger_raw = obs.read(run / "execution/step-ledger.json")
     ledger = _json(ledger_raw)
     _need(
-        closure.get("research_manifest_sha256") == _sha(ledger_raw)
+        closure.get("research_manifest_sha256") == artifact_sha256(ledger_raw)
         and ledger.get("schema_version") == "b34-research-step-ledger/1"
         and ledger.get("run_id") == run_id,
         "research ledger is not the frozen publication ledger",
@@ -690,7 +722,7 @@ def _prepare(
     )
     registry_path = run / "registry/publications.jsonl"
     obs.read(registry_path)
-    registry = _read_registry_file(registry_path)
+    registry = read_retained_registry(registry_path)
 
     def matches(entry: dict, kind: str, frame: dict) -> bool:
         return (
@@ -833,7 +865,7 @@ def _prepare(
         {
             "input_sha256": result["input_sha256"],
             "result_sha256": result["result_sha256"],
-            "bytes_sha256": _sha(obs.read(run / layout["forecast"])),
+            "bytes_sha256": artifact_sha256(obs.read(run / layout["forecast"])),
         }
     )
     report = {
@@ -854,7 +886,7 @@ def _prepare(
         "supersedes_report_id": None,
         "missing_reason": None,
         "reporting_currency": result["currency"],
-        "reporting_scale": _frozen_reporting_scale(result),
+        "reporting_scale": frozen_reporting_scale(result),
         "forecast_artifact": catalog.artifact_ref(run / layout["forecast"]),
         "input_artifact": catalog.artifact_ref(run / layout["input"]),
         "markdown_artifact": catalog.artifact_ref(run / layout["markdown"]),
@@ -862,7 +894,7 @@ def _prepare(
         "snapshot_id": snapshot["snapshot_id"],
     }
     # The original strong engine/output/snapshot checks remain the authority.
-    catalog._validate_report_artifact(report)
+    catalog.verify_report_evidence(report)
     stages = ([] if stage_failure is None else [stage_failure]) + [
         {
             "attempt_id": closure["compute_capture_id"],
@@ -1008,7 +1040,7 @@ def import_research_publication(
         + "\n"
     ).encode("utf-8")
     _need(len(body) <= MAX_FILE, "publication sealed facts exceed their byte bound")
-    seal_sha = _sha(body)
+    seal_sha = artifact_sha256(body)
     managed = (catalog.root / "artifacts/report_catalog").resolve()
     _need(
         managed.is_relative_to(catalog.root) and catalog.file.is_relative_to(managed),
@@ -1024,7 +1056,9 @@ def import_research_publication(
     def freshness() -> None:
         obs.recheck()
         if source_evidence is not None:
-            from report_catalog_research_publication_sources import recheck_native_modules
+            from report_catalog_research_publication_sources import (
+                recheck_native_modules,
+            )
 
             recheck_native_modules(scope, summary["source_recovery"]["native_modules"])
         _need(
@@ -1051,7 +1085,7 @@ def import_research_publication(
         catalog.root, managed / "research-publication-import.lock"
     )
     try:
-        old_runs, old_attempts, old_reports, _ = catalog._index()
+        old_runs, old_attempts, old_reports, _ = catalog.registered_snapshot()
         if run_id in old_runs:
             _need(
                 old_runs[run_id].get("artifact_revision") == seal_sha
@@ -1070,7 +1104,7 @@ def import_research_publication(
                 "report_id": report["report_id"],
                 "status": "succeeded",
                 "evidence_sha256": seal_sha,
-                "catalog_revision": catalog._index()[3],
+                "catalog_revision": catalog.registered_snapshot()[3],
                 "registered": {"runs": [], "attempts": [], "reports": []},
                 "replayed": True,
             }
@@ -1099,7 +1133,7 @@ def import_research_publication(
             raw = (
                 json.dumps(receipt, sort_keys=True, separators=(",", ":")) + "\n"
             ).encode()
-            stage_seal = evidence / ("research-stage-" + _sha(raw) + ".json")
+            stage_seal = evidence / ("research-stage-" + artifact_sha256(raw) + ".json")
             _publish_seal(catalog.root, stage_seal, raw)
             attempts.append(
                 {

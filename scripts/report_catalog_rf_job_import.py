@@ -8,30 +8,31 @@ and binds the original to StockWiki's public verified issuer.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import date
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
 import tempfile
 import unicodedata
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
 from typing import Any, Callable
 
 from owner_file_lock import OwnerFileLock
 from publication_registry import RegistryError, canonical_sha256, validate_registry_text
-from rf_job_artifacts import RETAINED_ARTIFACTS as SOURCE_FILES, selected_artifacts
-from report_catalog_rf_job_evidence import read_artifact_object as _read_json_bytes
-from report_catalog import (
-    CatalogError,
-    ReportCatalog,
-    _frozen_reporting_scale,
-    _validate_bound_forecast_snapshot,
-    _sha,
+from report_catalog import ReportCatalog
+from report_catalog_artifacts import artifact_sha256
+from report_catalog_calculations import source_references
+from report_catalog_common import CatalogError
+from report_catalog_evidence_validation import (
+    frozen_reporting_scale,
+    verify_bound_forecast_snapshot,
 )
-
+from report_catalog_rf_job_evidence import read_artifact_object as _read_json_bytes
+from rf_job_artifacts import RETAINED_ARTIFACTS as SOURCE_FILES
+from rf_job_artifacts import selected_artifacts
 
 IMPORT_SCHEMA = "rf-job-import/1"
 DEPLOYMENT_SCHEMA = "rf-job-import-deployment/1"
@@ -361,7 +362,7 @@ def _job_files(job_root: Path, job_id: str, expected_job_sha256: str) -> dict[st
             raise CatalogError("rf_job_unavailable", "required rf-job artifact is unavailable") from exc
 
     job_bytes = read(Path("job.json"))
-    _need(_sha(job_bytes) == expected_job_sha256,
+    _need(artifact_sha256(job_bytes) == expected_job_sha256,
           "rf_job_artifact_mismatch", "rf-job differs from its independently recorded SHA-256")
     try:
         paths = selected_artifacts(_read_json_bytes(job_bytes))
@@ -405,13 +406,13 @@ def _read_job(
         record = stage_artifacts.get(stage)
         stage_state = stages.get(stage)
         _need(isinstance(record, dict) and isinstance(stage_state, dict)
-              and record.get("sha256") == _sha(raw[artifact_key])
+              and record.get("sha256") == artifact_sha256(raw[artifact_key])
               and stage_state.get("status") == "completed",
               "rf_job_artifact_mismatch", f"{stage} stage does not bind its retained artifact")
         attempts = stage_state.get("attempts")
         successful = [item for item in attempts if isinstance(item, dict)
                       and item.get("status") == "completed" and item.get("exit_code") == 0
-                      and item.get("result_sha256") == _sha(raw[artifact_key])]
+                      and item.get("result_sha256") == artifact_sha256(raw[artifact_key])]
         _need(isinstance(attempts, list) and len(successful) >= 1,
               "rf_job_artifact_mismatch", f"{stage} has no successful artifact-producing attempt")
     _need(source_result.get("schema_version") == "source-preparation-result/1",
@@ -432,7 +433,7 @@ def _read_job(
     report_bytes = raw["report_markdown"]
     _need(isinstance(expected_report_sha256, str)
           and _HEX64.fullmatch(expected_report_sha256) is not None
-          and _sha(report_bytes) == expected_report_sha256,
+          and artifact_sha256(report_bytes) == expected_report_sha256,
           "rf_job_artifact_mismatch", "retained Markdown differs from the independently recorded report hash")
     try:
         report_bytes.decode("utf-8")
@@ -593,7 +594,7 @@ def _register_import_records(
         "source_evidence": {
             "kind": "rf_job_record", "job_id": job_id,
             "artifacts": {key: refs[key] for key in SOURCE_FILES},
-            "report_sha256": _sha(source_raw["report_markdown"]),
+            "report_sha256": artifact_sha256(source_raw["report_markdown"]),
         },
     }
     years = result["forecast_years"]
@@ -615,7 +616,7 @@ def _register_import_records(
         "supersedes_report_id": None,
         "missing_reason": None,
         "reporting_currency": result["currency"],
-        "reporting_scale": _frozen_reporting_scale(result),
+        "reporting_scale": frozen_reporting_scale(result),
         "forecast_artifact": refs["compute_result"],
         "input_artifact": refs["compute_input"],
         "markdown_artifact": refs["report_markdown"],
@@ -704,7 +705,7 @@ def import_rf_job(
         except OSError as exc:
             raise CatalogError("artifact_unavailable", "retained forecast snapshot is unavailable") from exc
         snapshot = _read_json_bytes(snapshot_raw, "snapshot_validation_failed")
-        _validate_bound_forecast_snapshot(snapshot, result)
+        verify_bound_forecast_snapshot(snapshot, result)
         snapshot_id = snapshot["snapshot_id"]
         source_raw["forecast_snapshot"] = snapshot_raw
     source_result = parsed["source_result"]
@@ -762,7 +763,7 @@ def import_rf_job(
         "job_id": job_id,
         "input_sha256": result["input_sha256"],
         "result_sha256": result["result_sha256"],
-        "report_sha256": _sha(source_raw["report_markdown"]),
+        "report_sha256": artifact_sha256(source_raw["report_markdown"]),
     })
     run = {
         "run_id": run_id,
@@ -776,7 +777,7 @@ def import_rf_job(
         "model_metadata": {"schema_version": result["schema_version"],
                            "engine_version": result["engine_version"]},
         "artifact_revision": result["forecast_version"],
-        "source_snapshot_refs": catalog._source_refs(result),
+        "source_snapshot_refs": source_references(result),
         "source_bound_identity_evidence": composite,
     }
     # Re-read both public owners immediately before first admission.
@@ -917,7 +918,10 @@ def make_source_export_runner(config: CompanyWikiExportConfig) -> Callable[[dict
 
 
 def make_stockwiki_resolvers(deployment: JobImportDeployment):
-    from report_catalog_identity_resolver import load_bridge_config, resolve_identity_record
+    from report_catalog_identity_resolver import (
+        load_bridge_config,
+        resolve_identity_record,
+    )
     from report_catalog_source_alias import read_issuer_proof
 
     bridge = load_bridge_config(deployment.stockwiki_bridge_config)

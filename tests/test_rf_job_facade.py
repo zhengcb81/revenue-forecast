@@ -18,13 +18,11 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import rf_job_facade as facade  # noqa: E402
-from rf_job_facade import (  # noqa: E402
-    Deployment,
-    JobFacade,
-    JobFacadeError,
-    SubprocessStageRunner,
-)
+from rf_job_contract import COMMAND_RECOVERY, STAGES  # noqa: E402
+from rf_job_contract import JobFacadeError  # noqa: E402
+from rf_job_deployment import Deployment  # noqa: E402
+from rf_job_facade import JobFacade  # noqa: E402
+from rf_job_worker import SubprocessStageRunner  # noqa: E402
 
 from doubles.rf_job_runner import FakeStageRunner  # noqa: E402
 from test_data_contract import valid_document  # noqa: E402
@@ -114,7 +112,7 @@ def test_submit_runs_three_stages_and_succeeds(tmp_path):
     assert view["cost"] == {"currency": "USD", "value": "0.00"}
     assert view["cost_state"] == "known"
     assert view["recovery_capability"] == "durable_owner_job"
-    assert set(view["command_recovery"]) == set(facade.COMMAND_RECOVERY)
+    assert set(view["command_recovery"]) == set(COMMAND_RECOVERY)
     stage_status = {stage["stage"]: stage["status"] for stage in view["stages"]}
     assert stage_status == {"source": "completed", "compute": "completed",
                             "publication": "completed"}
@@ -124,7 +122,7 @@ def test_submit_runs_three_stages_and_succeeds(tmp_path):
     # durable layout exists
     job_id = result["owner_job_id"]
     state = facade_obj.store.load_job(job_id)
-    for stage in facade.STAGES:
+    for stage in STAGES:
         [attempt] = state["stages"][stage]["attempts"]
         artifact = facade_obj.store.result_artifact(job_id, stage, attempt)
         assert artifact.parent.name == "a1"
@@ -138,7 +136,7 @@ def test_stage_commands_are_fixed_and_pathless_to_business(tmp_path):
     job_ids = facade_obj.store.list_job_ids()
     job = facade_obj.store.load_job(job_ids[0])
     commands = {attempt["stage"]: attempt["command_shape"]
-                for stage in facade.STAGES
+                for stage in STAGES
                 for attempt in job["stages"][stage]["attempts"]}
     source = commands["source"]
     assert source[2].endswith("source_preparation.py")

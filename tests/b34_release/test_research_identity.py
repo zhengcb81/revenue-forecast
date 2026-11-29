@@ -517,7 +517,7 @@ def test_real_isolated_stockwiki_public_alias_accepts_single_record_anchor(
             },
         )
         receipt_id = proof["owner_package"]["payload"]["verified_issuer_receipt_id"]
-        original = ReportCatalog._validate_attempt_source
+        original = ReportCatalog.verify_attempt_evidence
 
         def revoke_after_validation(self, attempt):
             original(self, attempt)
@@ -532,7 +532,7 @@ def test_real_isolated_stockwiki_public_alias_accepts_single_record_anchor(
             )
 
         monkeypatch.setattr(
-            ReportCatalog, "_validate_attempt_source", revoke_after_validation
+            ReportCatalog, "verify_attempt_evidence", revoke_after_validation
         )
         with pytest.raises(IdentityBridgeError):
             execute()
@@ -550,7 +550,7 @@ def test_final_guard_rechecks_retained_capture_after_local_validation(
     root_case, monkeypatch
 ):
     root, run, result = root_case
-    original = ReportCatalog._validate_attempt_source
+    original = ReportCatalog.verify_attempt_evidence
 
     def change_after_validation(self, attempt):
         original(self, attempt)
@@ -559,7 +559,7 @@ def test_final_guard_rechecks_retained_capture_after_local_validation(
         )
 
     monkeypatch.setattr(
-        ReportCatalog, "_validate_attempt_source", change_after_validation
+        ReportCatalog, "verify_attempt_evidence", change_after_validation
     )
     with pytest.raises(CatalogError, match="changed"):
         bound_admit(root, run)

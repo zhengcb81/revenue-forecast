@@ -2,17 +2,16 @@
 
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
-
 from test_company_wiki_source_v2 import BODY, _inputs
 from test_rf_job_facade import _request
+
 from tools.anti_trick_gate_spec.static_scan import scan
 from tools.sync_installations import SKILL_NAME, sync_installation
-
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -211,3 +210,50 @@ def test_public_job_id_never_becomes_an_owner_path(tmp_path):
         assert json.loads(result.stderr)["error"]["code"] == "owner_job_id_invalid"
         assert str(tmp_path) not in result.stderr
     assert not (tmp_path / "artifacts").exists()
+
+
+@pytest.mark.parametrize("blocked_path", ("jobs", "index/jobs.jsonl"))
+def test_submit_recovers_original_admission_after_write_failure(tmp_path, blocked_path):
+    deployment, _ = _deployment(tmp_path)
+    owner = tmp_path / "owner"
+    store = owner / "artifacts/rf_jobs"
+    blocked = store / blocked_path
+    if blocked_path == "jobs":
+        blocked.parent.mkdir(parents=True)
+        blocked.touch()
+    else:
+        blocked.mkdir(parents=True)
+    args = ("--owner-root", str(owner), "--deployment-config", str(deployment))
+    request = _request(idempotency_key="interrupted-admission")
+
+    failed = _run(*args, "submit", request=request)
+    assert failed.returncode == 3 and not failed.stdout
+    error = json.loads(failed.stderr)["error"]
+    assert error["code"] == "internal"
+    claims = json.loads((store / "index/idempotency.json").read_text(encoding="utf-8"))
+    original_id, = (claim["owner_job_id"] for claim in claims.values())
+    dispatches = tmp_path / "dispatches"
+    assert not dispatches.exists()
+    if blocked.is_dir():
+        blocked.rmdir()
+    else:
+        blocked.unlink()
+
+    duplicate = _run(*args, "submit", request=request)
+    assert duplicate.returncode == 0, duplicate.stderr
+    repeated = json.loads(duplicate.stdout)
+    assert repeated["owner_job_id"] == original_id
+    assert repeated["job_view"]["idempotent_replay"] is True
+    assert not dispatches.exists()
+    listed = _run(*args, "list-jobs")
+    assert listed.returncode == 0, listed.stderr
+    assert [view["owner_job_id"] for view in json.loads(listed.stdout)["jobs"]] == [original_id]
+
+    resumed = _run(*args, "act", "--job-id", original_id, "--action", "resume")
+    assert resumed.returncode == 0, resumed.stderr
+    view = json.loads(resumed.stdout)["job_view"]
+    assert view["status"] == "succeeded"
+    assert view["cost"] == {"currency": "USD", "value": "0.00"}
+    assert dispatches.read_bytes() == b"source\n"
+    assert json.loads(_run(*args, "submit", request=request).stdout)["owner_job_id"] == original_id
+    assert dispatches.read_bytes() == b"source\n"

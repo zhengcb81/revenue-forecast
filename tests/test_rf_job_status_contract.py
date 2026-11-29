@@ -14,11 +14,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import rf_job_facade as facade  # noqa: E402
-from rf_job_facade import (  # noqa: E402
-    JobFacadeError,
-    _allowed_actions,
-)
+from owner_file_lock import OwnerFileLock  # noqa: E402
+from rf_job_worker import AttemptOutcome  # noqa: E402
+from rf_job_contract import JobFacadeError  # noqa: E402
+from rf_job_view import _allowed_actions  # noqa: E402
 
 from test_rf_job_facade import _facade, _request  # noqa: E402
 
@@ -36,7 +35,7 @@ def test_jobview_carries_every_required_contract_field(tmp_path):
 
 def test_natural_source_failure_exposes_failed_attempts(tmp_path):
     behavior = {
-        "source": lambda stage, command: facade.AttemptOutcome(
+        "source": lambda stage, command: AttemptOutcome(
             exit_code=1, killed=False, elapsed_seconds=0.01),
     }
     facade_obj, _ = _facade(
@@ -65,7 +64,7 @@ def test_natural_source_failure_exposes_failed_attempts(tmp_path):
 
 def test_interrupted_stage_view_exposes_attempt_without_exit(tmp_path):
     behavior = {
-        "compute": lambda stage, command: facade.AttemptOutcome(
+        "compute": lambda stage, command: AttemptOutcome(
             exit_code=None, killed=True, elapsed_seconds=120.0),
     }
     facade_obj, _ = _facade(tmp_path, behavior=behavior)
@@ -109,7 +108,7 @@ def test_terminal_status_and_list_use_no_activity_lock(tmp_path, monkeypatch):
     def denied(_):
         raise PermissionError("a read-only status caller cannot open the activity lock")
 
-    monkeypatch.setattr(facade.OwnerFileLock, "is_locked", denied)
+    monkeypatch.setattr(OwnerFileLock, "is_locked", denied)
     assert service.get_status(original["owner_job_id"])["job_view"] == original
     assert service.list_jobs()["jobs"] == [original]
 
@@ -125,7 +124,7 @@ def test_unobservable_active_lock_does_not_allow_resume(tmp_path, monkeypatch):
     def denied(_):
         raise PermissionError("no permission to inspect this lock")
 
-    monkeypatch.setattr(facade.OwnerFileLock, "is_locked", denied)
+    monkeypatch.setattr(OwnerFileLock, "is_locked", denied)
     view = service.get_status(job_id)["job_view"]
     assert view["status"] == "unknown"
     assert view["status_known"] is False

@@ -2,22 +2,29 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 import hashlib
 import json
-from pathlib import Path
 import re
 import sqlite3
 import sys
+from collections.abc import Sequence
+from pathlib import Path
 from typing import Literal
 
-from owner_atomic_io import create_file_bytes, native_path, open_regular_file, replace_file_bytes
+from owner_atomic_io import (
+    create_file_bytes,
+    native_path,
+    open_regular_file,
+    replace_file_bytes,
+)
 from owner_file_lock import OwnerFileLock
 from rf_assurance_history import get_run
-from rf_feedback_outbox import flush, get_failure, publish, was_published
 from rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observed_entry
+from rf_feedback_outbox import flush, get_failure, publish, was_published
+from rf_job_contract import JobFacadeError
+from rf_job_store import JobStore
+from rf_job_view import JobReader
 from rf_local_diagnostics import CliSideEffect, record_local_error, same_reference
-
 
 OWNER = "revenue-forecast"
 JOB_SCHEMA = "rf-job/1"
@@ -148,8 +155,6 @@ def _job_proof(view: dict) -> tuple:
 
 
 def _read_configured_job(owner_roots: Sequence[Path], job_id: str) -> tuple[dict | None, str | None]:
-    from rf_job_facade import JobFacade, JobFacadeError
-
     try:
         roots = dict.fromkeys(native_path(root).resolve() for root in owner_roots)
     except (OSError, RuntimeError):
@@ -159,7 +164,7 @@ def _read_configured_job(owner_roots: Sequence[Path], job_id: str) -> tuple[dict
     unverified = False
     for root in roots:
         try:
-            view = JobFacade(root, None).get_status(job_id)["job_view"]
+            view = JobReader(JobStore(root)).get_status(job_id)["job_view"]
         except JobFacadeError as exc:
             if exc.code != "owner_job_not_found":
                 unverified = True

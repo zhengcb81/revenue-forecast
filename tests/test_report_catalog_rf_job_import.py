@@ -453,7 +453,7 @@ def test_public_import_registers_completed_job_and_replays_without_duplication(t
     report = catalog.get_report(report_id)["view"]["report"]
     assert report["result_sha256"] == metadata["result"]["result_sha256"]
     assert report["company"]["listing_id"] == LISTING_ID
-    run = catalog._index()[0][JOB_ID]
+    run = catalog.registered_snapshot()[0][JOB_ID]
     assert run["company"]["entity_id"] == ENTITY_ID
     assert run["source_bound_identity_evidence"]["binding"]["kind"] == "issuer_receipt_exact_source_url"
     scripts = Path(__file__).resolve().parents[1] / "scripts"
@@ -543,7 +543,7 @@ def test_interim_source_can_supplement_annual_base_and_publish_frozen_snapshot(t
     assert frozen["result_sha256"] == metadata["result"]["result_sha256"]
     assert frozen["bytes_sha256"] == _sha(snapshot_bytes)
     assert "input_document" not in frozen
-    row = catalog._index()[2][first["report_id"]]
+    row = catalog.registered_snapshot()[2][first["report_id"]]
     assert row["snapshot_artifact"]["bytes_sha256"] == _sha(snapshot_bytes)
 
     _append_publication(metadata, registered_at="2026-07-12T12:03:00Z")
@@ -1042,14 +1042,14 @@ def test_concurrent_same_job_import_cannot_delete_admitted_artifacts(
     assert replay["status"] == "already_registered"
     assert replay["forecast_executions"] == 0
 
-    runs, attempts, reports, _ = catalog._index()
+    runs, attempts, reports, _ = catalog.registered_snapshot()
     assert list(runs) == [JOB_ID]
     assert list(reports) == [first_result[0]["report_id"]]
     stored_attempt = attempts[(JOB_ID, JOB_ID + ".succeeded")]
     for artifact in stored_attempt["source_evidence"]["artifacts"].values():
-        catalog._read_artifact(artifact)
-    catalog._validate_attempt_source(stored_attempt)
-    catalog._validate_report_artifact(reports[first_result[0]["report_id"]])
+        catalog.read_admitted_artifact(artifact)
+    catalog.verify_attempt_evidence(stored_attempt)
+    catalog.verify_report_evidence(reports[first_result[0]["report_id"]])
 
 
 def test_stockwiki_public_adapters_round_trip_real_process_dtos(tmp_path: Path) -> None:

@@ -7,29 +7,52 @@ research, calculator, source fetch, or foreign database runs here.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import json
-from pathlib import Path
 import re
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, cast
 
 from report_catalog_common import CatalogError, assert_pathless
-
 from report_catalog_research_capture import (
-    MAX_FILE, HEX, BoundObservation as _Observation,
-    read_recorded_object as _json,
+    HEX,
+    MAX_FILE,
     matches_capture_path,
-    read_timestamp as _stamp,
+)
+from report_catalog_research_capture import (
+    BoundObservation as _Observation,
+)
+from report_catalog_research_capture import (
     owned_unlinked_path as _not_linked,
-    sha256_bytes as _sha,
+)
+from report_catalog_research_capture import (
     read_recorded_events as _events,
+)
+from report_catalog_research_capture import (
+    read_recorded_object as _json,
+)
+from report_catalog_research_capture import (
     read_source_capture_request as _capture_request,
+)
+from report_catalog_research_capture import (
     read_source_failure as _logs,
+)
+from report_catalog_research_capture import (
+    read_timestamp as _stamp,
+)
+from report_catalog_research_capture import (
     research_identifier as _identifier,
+)
+from report_catalog_research_capture import (
+    sha256_bytes as _sha,
 )
 from report_catalog_research_seal import (
     acquire_admission_lock as _admission_lock,
+)
+from report_catalog_research_seal import (
     release_admission_lock as _admission_unlock,
+)
+from report_catalog_research_seal import (
     write_admission_seal as _publish_seal,
 )
 
@@ -624,7 +647,7 @@ def import_research_attempt(
     lock = managed / "research-attempt-import.lock"
     fd = _admission_lock(catalog.root, lock)
     try:
-        entries = catalog._entries()
+        entries = catalog.registered_entries()
         for line in entries:
             existing_runs = [
                 r for r in line.get("runs", []) if r.get("run_id") == run_id

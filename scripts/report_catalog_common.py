@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+SCHEMA_VERSION = "rf-report-catalog/1"
 
 SOURCE_REF_FIELDS = frozenset(
     {"document_id", "source_id", "content_sha256", "byte_size", "mime_type", "schema_version"}
@@ -35,3 +36,14 @@ def assert_pathless(value: Any) -> None:
     elif isinstance(value, str):
         require(not re.search(r"(?:[A-Za-z]:[\\/]|\\\\|/(?:Users|home|tmp|var)/)", value),
                  "path_leak", "public projection contains a physical locator")
+
+
+def clean_id(value: Any, name: str) -> str:
+    require(isinstance(value, str) and bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,191}", value)),
+             "invalid_id", f"{name} must be an opaque ID")
+    return value
+
+
+def need(value: Any, message: str, code: str = "lineage_evidence_mismatch") -> None:
+    if not value:
+        raise CatalogError(code, message)
