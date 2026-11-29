@@ -163,8 +163,15 @@ def isolated_rf(tmp_path_factory) -> Path:
     # engineering command, excluding optional inputs and sibling owners.
     sources = (
         "tools/release_readiness.py", "tools/cwp_catalog_status.py", "tools/rf_owner_runtime.py",
-        "scripts/rf_cli_feedback.py", "scripts/rf_feedback_outbox.py", "scripts/rf_local_diagnostics.py",
-        "scripts/owner_atomic_io.py", "scripts/owner_file_lock.py",
+        "scripts/rf_forecast/__init__.py",
+        "scripts/rf_forecast/common/__init__.py",
+        "scripts/rf_forecast/common/owner_atomic_io.py",
+        "scripts/rf_forecast/common/owner_file_lock.py",
+        "scripts/rf_forecast/common/runtime_layout.py",
+        "scripts/rf_forecast/observability/__init__.py",
+        "scripts/rf_forecast/observability/rf_cli_feedback.py",
+        "scripts/rf_forecast/observability/rf_feedback_outbox.py",
+        "scripts/rf_forecast/observability/rf_local_diagnostics.py",
     )
     for name in sources:
         destination = iso / name

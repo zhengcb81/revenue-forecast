@@ -2,20 +2,14 @@
 
 import json
 from pathlib import Path
-from shutil import copyfile
+from shutil import copyfile, copytree, ignore_patterns
 
 import pytest
-from test_s6_runtime_faults import events, invoke
+from test_s6_runtime_faults import events, invoke, observed_source
 from test_s6_runtime_faults import isolation as isolation
 
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
-BOOTSTRAP = (
-    "rf_cli_feedback", "rf_feedback_outbox", "rf_local_diagnostics",
-    "owner_atomic_io", "owner_file_lock",
-)
-
-
 @pytest.mark.parametrize("entry", [
     "rf_job_cli", "report_catalog_cli", "report_catalog_compare_cli",
     "report_catalog_identity_cli", "report_catalog_verified_compare_cli",
@@ -24,8 +18,13 @@ def test_unavailable_business_module_is_observable_at_public_rf_startup(tmp_path
     env, state = isolation
     bundle = tmp_path / "installed" / "scripts"
     bundle.mkdir(parents=True)
-    for name in (*BOOTSTRAP, entry):
-        copyfile(SCRIPTS / (name + ".py"), bundle / (name + ".py"))
+    copyfile(SCRIPTS / (entry + ".py"), bundle / (entry + ".py"))
+    copytree(
+        SCRIPTS / "rf_forecast", bundle / "rf_forecast",
+        ignore=ignore_patterns("__pycache__", "*.pyc"),
+    )
+    unavailable = observed_source(f"scripts/{entry}.py").relative_to(SCRIPTS)
+    (bundle / unavailable).unlink()
 
     result = invoke(tmp_path, env, bundle / (entry + ".py"), "--help")
     assert result.returncode == 1 and not result.stdout

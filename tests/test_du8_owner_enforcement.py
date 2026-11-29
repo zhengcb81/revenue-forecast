@@ -45,7 +45,7 @@ sys.path.insert(0, str(ROOT / "tests" / "fixtures" / "du8_comparison"))
 from rf_forecast.engine.revenue_core import ForecastInputError, canonical_sha256  # noqa: E402
 from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
 from rf_forecast.reporting.revenue_report import validate_forecast_output, validate_published_forecast  # noqa: E402
-from rf_forecast.reporting import revenue_report  # noqa: E402
+from rf_forecast.reporting import forecast_output_research  # noqa: E402
 from rf_forecast.engine.research import target_comparison  # noqa: E402
 from models import legacy_annual_model, legacy_approximately_model  # noqa: E402
 
@@ -97,15 +97,15 @@ class _OwnerSpy:
         self._spy = spy
         self._original = {
             "target_comparison": original,
-            "revenue_report": revenue_report.compare_target_measurement,
+            "output_validator": forecast_output_research.compare_target_measurement,
         }
         target_comparison.compare_target_measurement = spy
-        revenue_report.compare_target_measurement = spy
+        forecast_output_research.compare_target_measurement = spy
         return self
 
     def __exit__(self, *exc) -> bool:
         target_comparison.compare_target_measurement = self._original["target_comparison"]
-        revenue_report.compare_target_measurement = self._original["revenue_report"]
+        forecast_output_research.compare_target_measurement = self._original["output_validator"]
         return False
 
 
@@ -174,13 +174,13 @@ class InputIndependenceTests(unittest.TestCase):
             return rows
 
         target_comparison.compare_target_measurement = marking
-        revenue_report.compare_target_measurement = marking
+        forecast_output_research.compare_target_measurement = marking
         try:
             with pytest.raises(ForecastInputError):
                 validate_forecast_output(result)
         finally:
             target_comparison.compare_target_measurement = original
-            revenue_report.compare_target_measurement = original
+            forecast_output_research.compare_target_measurement = original
         self.assertTrue(seen_returns, "the owner was never asked to compute")
 
     def test_owner_is_asked_without_the_published_rows(self) -> None:
@@ -209,12 +209,12 @@ class InputIndependenceTests(unittest.TestCase):
             return original(target, res, parameters, periods=periods)
 
         target_comparison.compare_target_measurement = spy
-        revenue_report.compare_target_measurement = spy
+        forecast_output_research.compare_target_measurement = spy
         try:
             validate_forecast_output(result)
         finally:
             target_comparison.compare_target_measurement = original
-            revenue_report.compare_target_measurement = original
+            forecast_output_research.compare_target_measurement = original
 
         self.assertTrue(supplies, "the owner was never asked to compute")
         self.assertTrue(
@@ -267,13 +267,13 @@ class OwnerCallCountTests(unittest.TestCase):
             return rows
 
         target_comparison.compare_target_measurement = poisoned
-        revenue_report.compare_target_measurement = poisoned
+        forecast_output_research.compare_target_measurement = poisoned
         try:
             with pytest.raises(ForecastInputError):
                 validate_forecast_output(result)
         finally:
             target_comparison.compare_target_measurement = original
-            revenue_report.compare_target_measurement = original
+            forecast_output_research.compare_target_measurement = original
 
     def test_owner_output_is_what_compares_not_a_matching_local_band(self) -> None:
         """A local band that happens to agree would still be a fork.
@@ -305,7 +305,7 @@ class OwnerCallCountTests(unittest.TestCase):
             return rows
 
         target_comparison.compare_target_measurement = flipped
-        revenue_report.compare_target_measurement = flipped
+        forecast_output_research.compare_target_measurement = flipped
         try:
             changed = _reseal(result)
             # The published row still holds the ORIGINAL verdict, while the
@@ -317,8 +317,8 @@ class OwnerCallCountTests(unittest.TestCase):
                 validate_forecast_output(changed)
         finally:
             target_comparison.compare_target_measurement = original
-            revenue_report.compare_target_measurement = original
-            revenue_report.compare_target_measurement = original
+            forecast_output_research.compare_target_measurement = original
+            forecast_output_research.compare_target_measurement = original
 
 
 class TamperStillRefusedTests(unittest.TestCase):
@@ -504,13 +504,13 @@ class FullyResealedForgeryTests(unittest.TestCase):
         for row in rows.values():
             row["meets_target"] = True
 
-        original = revenue_report.compare_target_measurement
-        revenue_report.compare_target_measurement = self._echo_published_rows
+        original = forecast_output_research.compare_target_measurement
+        forecast_output_research.compare_target_measurement = self._echo_published_rows
         try:
             with pytest.raises(ForecastInputError) as excinfo:
                 validate_published_forecast(forged, data)
         finally:
-            revenue_report.compare_target_measurement = original
+            forecast_output_research.compare_target_measurement = original
         self._refusal(excinfo.value)
 
     def test_a_local_band_cannot_forge_a_verdict(self) -> None:
@@ -531,13 +531,13 @@ class FullyResealedForgeryTests(unittest.TestCase):
         for row in rows.values():
             row["meets_target"] = True
 
-        original = revenue_report.compare_target_measurement
-        revenue_report.compare_target_measurement = self._echo_published_rows
+        original = forecast_output_research.compare_target_measurement
+        forecast_output_research.compare_target_measurement = self._echo_published_rows
         try:
             with pytest.raises(ForecastInputError) as excinfo:
                 validate_published_forecast(forged, data)
         finally:
-            revenue_report.compare_target_measurement = original
+            forecast_output_research.compare_target_measurement = original
         self._refusal(excinfo.value)
 
 

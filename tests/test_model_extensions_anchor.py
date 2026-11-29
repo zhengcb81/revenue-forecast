@@ -127,14 +127,14 @@ class ExtensionAnchorRegression(unittest.TestCase):
         # The rollback's root cause: model_extensions.py was untracked, so the anchored
         # state existed only in a working tree.  Assert we can still name it as a real
         # file with content, and record its identity for the drift ledger.
-        module = ROOT / "scripts" / "model_extensions.py"
-        self.assertTrue(module.is_file(), "scripts/model_extensions.py is missing")
+        module = ROOT / "scripts/rf_forecast/engine/model_extensions.py"
+        self.assertTrue(module.is_file(), "the runtime model extensions module is missing")
         raw = module.read_bytes()
         self.assertGreater(len(raw), 0)
         digest = hashlib.sha256(raw).hexdigest()
         self.assertEqual(len(digest), 64)
         # the mount point must be referenced from the registry module, not only imported
-        registry_src = (ROOT / "scripts" / "model_registry.py").read_text(encoding="utf-8")
+        registry_src = (ROOT / "scripts/rf_forecast/engine/model_registry.py").read_text(encoding="utf-8")
         self.assertIn("build_extension_specs", registry_src,
                       "model_registry.py no longer references the extension mount point")
 

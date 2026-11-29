@@ -15,14 +15,14 @@ import unittest
 from pathlib import Path
 
 
-SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+PACKAGE = Path(__file__).resolve().parents[1] / "scripts/rf_forecast"
 
 
 class StructureTargetTests(unittest.TestCase):
     def test_revenue_core_has_a_single_responsibility_boundary(self) -> None:
         # R9 target: revenue_core.py must be an orchestration layer, not a
         # 4000-line monolith.  Currently 3922+ lines — over the 2500 target.
-        lines = (SCRIPTS / "revenue_core.py").read_text(encoding="utf-8").splitlines()
+        lines = (PACKAGE / "engine/revenue_core.py").read_text(encoding="utf-8").splitlines()
         self.assertLessEqual(
             len(lines),
             2500,
@@ -34,7 +34,7 @@ class StructureTargetTests(unittest.TestCase):
     def test_no_empty_placeholder_packages(self) -> None:
         # N-02: analysis/ and research/ were empty shells after the fake split.
         for directory in ("analysis", "research"):
-            package = SCRIPTS / directory
+            package = PACKAGE / "engine" / directory
             if not package.is_dir():
                 continue
             modules = [

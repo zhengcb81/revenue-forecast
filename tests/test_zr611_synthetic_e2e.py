@@ -214,11 +214,11 @@ def test_no_company_mine_hardcoding_in_production_code():
     # contain no company/mine names in logic or keys.
     names = ("zijin", "bisha", "barrick", "ivanhoe")
     for path in (
-        ROOT / "scripts" / "asset_ownership.py",
-        ROOT / "scripts" / "mine_year_operation.py",
-        ROOT / "scripts" / "commercial_terms.py",
-        ROOT / "scripts" / "internal_flow.py",
-        ROOT / "scripts" / "reconciliation.py",
+        ROOT / "scripts/rf_forecast/common/asset_ownership.py",
+        ROOT / "scripts/rf_forecast/engine/mine_year_operation.py",
+        ROOT / "scripts/rf_forecast/engine/commercial_terms.py",
+        ROOT / "scripts/rf_forecast/engine/internal_flow.py",
+        ROOT / "scripts/rf_forecast/engine/reconciliation.py",
     ):
         text = path.read_text(encoding="utf-8").lower()
         for name in names:

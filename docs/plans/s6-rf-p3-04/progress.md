@@ -45,3 +45,18 @@ Ruff 已通过。带 pythonw 名称的初次宽套件遇到原发布和身份合
 - 在包结构完成后，附件止血复验 `package-final-focus.xml` 记录 25 项通过，包括旧技能安装、F4 原作业、原子写和 B01/B02。
 
 准确存储冷读及原反伪解耦和复杂度断言 9 项全绿，证据 C:/Temp/s6a/rf-p304-proof/final-rf-source-cold-fixed.xml。原生 Windows 全收集成功，4180 项，文件 package-collection-final.txt。已确认 ROOT 还需独审和托管 CI。
+
+### 发布候选复现与双宿主同版验收
+
+- `wheel-installed-b34-red.json` 用实际安装的 104a6f9d 包及正式 B34 保留回执，复现 wheel 找不到原源码路径。 `wheel-startup-red.json` 在同包内临时撤走真正 forecast_application.py，复现真实 console script 的启动失败未进入 F4。
+- `wheel-final-windows.json` 和 `wheel-final-linux.json` 在与源树无关的空工作目录各执行 18 次实际原生入口。五个 CLI、原作业全阶段、0 美元、重复提交共用原号且只派发一次受控本地来源均通过。旧 B34 回执稳定重复，改动原阶段副本即拒且原回执不变。已安装 CLI 缺少真实依赖可以读回原 run/attempt、ModuleNotFoundError、startup-imports、同一版本，0 派发，秘密未进入输出或冷读。wheel SHA-256 为 `be31d9460a4a8a915be15cd79ea8017bca160d876d12e0c7537b220a9690aafd`。
+- 图清点观测 169 个实际模块、0 导入环、0 跨 owner 私有导入、0 本地动态导入、0 搜索路径改写、0 生产测试替身。原阈值按真实路径迁移后的 184 个文件，0 复杂度增长，1 条原有聚合器记录。完整 Ruff 检查通过。
+- 活跃交接候选保持总控独立复核及正式 CI 待定。受控证据根为 C:/Temp/s6a/rf-p304-proof。未调用供应商、修改已安装副本或调整实际调度。
+
+### 原有行为保护与验收边界
+
+- `wheel-final-byte-match.json` 将两份平台收据和正式候选树 7227d1ecf72531016a0997a68a278ac2b57e6dc3 绑定。164 个 Python 与来源身份数据文件逐字节一致。构建及安装均离线，旧来源实字节使用已经核验的旧发布提交。
+- 原 B35 夹具以前覆盖 facade 私有索引。现在写临时真实 hash-chain 日志，再原样验证故障前拒绝读、成功读回相同捕获正文、链接拒绝、篡改及缺失来源。受影响组原生 Windows 99 项、Linux 102 项，Linux 包括原技能复制与接口核验。证据 `rf-package-review-real-ports.xml` 及 `rf-package-review-real-ports-linux.xml`。
+- Windows 使用现有 Audit 原生公开录制入口通过旧版本 v1/v2 发布组合及两进程真实撤销复验。原取用的工作区和费用保持隔离。Linux 无该安装，传播范围收据将其留给组合宿主。源头、中断、重复与费用保持另在同版 wheel 与作业独立证据核验。
+- 同环境完整脚本 mypy 对比落在 `mypy-review/mypy-104a6f9d-normalized-difference.json`。当前仍是 194 个继承诊断、0 个新诊断。原公开范围 22 源文件零诊断。原钩子 Ruff、公开 mypy、宿主假设都已通过。
+- 归档和验收临时目录与用户实际技能分离。两份已用测试归档共 958,320,640 字节回收，保留小型可复查收据。

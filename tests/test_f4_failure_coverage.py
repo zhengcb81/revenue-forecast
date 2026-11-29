@@ -109,9 +109,9 @@ def test_engine_fault_keeps_its_frames_without_becoming_input_refusal(
         "import importlib, sys\n"
         "from unittest.mock import patch\n"
         "sys.path.insert(0, sys.argv.pop(1))\n"
-        "entry = importlib.import_module(sys.argv.pop(1))\n"
+        "entry = importlib.import_module('rf_forecast.cli.' + sys.argv.pop(1))\n"
         "exception_type = getattr(__import__('builtins'), sys.argv.pop(1))\n"
-        "with patch('contracts.document.validate_source_coverage', "
+        "with patch('rf_forecast.contracts.document.validate_source_coverage', "
         "side_effect=exception_type('do-not-copy-request')):\n"
         "    raise SystemExit(entry.main())\n"
     )
@@ -143,7 +143,7 @@ def test_engine_fault_keeps_its_frames_without_becoming_input_refusal(
     cause, = detail["cause_chain"]
     assert cause["type"] == exception_type
     assert {"validate_document", "_run_gate"} <= {
-        frame["function"] for frame in cause["frames"] if frame["file"] == "contracts/document.py"
+        frame["function"] for frame in cause["frames"] if frame["file"] == "rf_forecast/contracts/document.py"
     }
     assert "do-not-copy-request" not in lookup.stdout and str(tmp_path) not in lookup.stdout
 

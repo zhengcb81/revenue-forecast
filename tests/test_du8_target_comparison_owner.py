@@ -173,7 +173,7 @@ class LegacyHandAnchorTests(unittest.TestCase):
         self.assertFalse(1.0 * (1 - 0.01) <= 0.9899)
 
     def test_legacy_attainment_ratio_rule_is_zero_only(self) -> None:
-        # revenue_report.py legacy rule: None if target_value == 0 else observed/target
+        # forecast_output_research.py legacy rule: None if target_value == 0 else observed/target
         self.assertIsNone(None if 0 == 0 else 5 / 0)
         self.assertAlmostEqual(0.981, 0.4905 / 0.5, places=12)
 
@@ -239,7 +239,7 @@ class SingleOwnerAgreementTests(unittest.TestCase):
     def test_producer_and_report_share_one_decision_function(self) -> None:
         from rf_forecast.engine.research import target_comparison
 
-        source = (SCRIPTS / "research" / "target_comparison.py").read_text(encoding="utf-8")
+        source = (SCRIPTS / "rf_forecast/engine/research" / "target_comparison.py").read_text(encoding="utf-8")
         self.assertIn("def compare_legacy_target_measurement", source)
         # The owner spells each frozen expression exactly once.
         self.assertEqual(source.count("max(1.0, abs("), 1)
@@ -293,7 +293,7 @@ class CallerGuardTests(unittest.TestCase):
         satisfy the check. This asserts that the call site receives a target
         whose stored comparison rows are not what gets compared.
         """
-        source = (SCRIPTS / "revenue_report.py").read_text(encoding="utf-8")
+        source = (SCRIPTS / "rf_forecast/reporting/forecast_output_research.py").read_text(encoding="utf-8")
         tree = ast.parse(source)
         call_lines: list[int] = []
         for node in ast.walk(tree):
@@ -303,7 +303,7 @@ class CallerGuardTests(unittest.TestCase):
         self.assertGreaterEqual(
             len(call_lines),
             2,
-            "revenue_report.py must consult the owner in both comparison "
+            "forecast_output_research.py must consult the owner in both comparison "
             f"branches; owner calls found at lines {call_lines}",
         )
         # The legacy call must be fed a target with its comparison rows cleared,
@@ -328,7 +328,7 @@ class CallerGuardTests(unittest.TestCase):
         output, so the contract here is that the stored value IS the owner's
         return value — an assignment, not a local reconstruction.
         """
-        source = (SCRIPTS / "research" / "targets.py").read_text(encoding="utf-8")
+        source = (SCRIPTS / "rf_forecast/engine/research" / "targets.py").read_text(encoding="utf-8")
         tree = ast.parse(source)
         assigned_from_owner = False
         for node in ast.walk(tree):
@@ -352,7 +352,7 @@ class CallerGuardTests(unittest.TestCase):
         variable names, including the ``_floor``/``_ok`` form that defeated the
         previous substring guard.
         """
-        source = (SCRIPTS / "revenue_report.py").read_text(encoding="utf-8")
+        source = (SCRIPTS / "rf_forecast/reporting/forecast_output_research.py").read_text(encoding="utf-8")
         tree = ast.parse(source)
         offenders: list[str] = []
         for node in ast.walk(tree):
@@ -368,19 +368,19 @@ class CallerGuardTests(unittest.TestCase):
                         offenders.append(f"line {inner.lineno}: {segment[:120]}")
         self.assertEqual(
             offenders, [],
-            f"revenue_report.py builds a local attainment band: {offenders}",
+            f"forecast_output_research.py builds a local attainment band: {offenders}",
         )
 
     def test_report_delegates_the_comparison_decision(self) -> None:
-        names = self._called_names(SCRIPTS / "revenue_report.py")
+        names = self._called_names(SCRIPTS / "rf_forecast/reporting/forecast_output_research.py")
         self.assertIn(
             "compare_target_measurement",
             names,
-            "revenue_report.py must call the shared comparison owner",
+            "forecast_output_research.py must call the shared comparison owner",
         )
 
     def test_targets_module_delegates_the_comparison_decision(self) -> None:
-        names = self._called_names(SCRIPTS / "research" / "targets.py")
+        names = self._called_names(SCRIPTS / "rf_forecast/engine/research" / "targets.py")
         self.assertIn(
             "compare_target_measurement",
             names,
@@ -389,19 +389,19 @@ class CallerGuardTests(unittest.TestCase):
 
     def test_report_does_not_call_the_band_builders_itself(self) -> None:
         """The report may not reach for either band builder directly."""
-        names = self._called_names(SCRIPTS / "revenue_report.py")
+        names = self._called_names(SCRIPTS / "rf_forecast/reporting/forecast_output_research.py")
         for forbidden in ("legacy_meets_target", "legacy_acceptance_bound",
                           "legacy_target_ratio", "meets_target", "acceptance_bound"):
             with self.subTest(symbol=forbidden):
                 self.assertNotIn(
                     forbidden,
                     names,
-                    f"revenue_report.py must not call {forbidden} directly; "
+                    f"forecast_output_research.py must not call {forbidden} directly; "
                     f"only the owner decides attainment",
                 )
 
     def test_targets_module_does_not_call_the_band_builders_itself(self) -> None:
-        names = self._called_names(SCRIPTS / "research" / "targets.py")
+        names = self._called_names(SCRIPTS / "rf_forecast/engine/research" / "targets.py")
         for forbidden in ("legacy_meets_target", "legacy_acceptance_bound",
                           "legacy_target_ratio", "meets_target", "acceptance_bound"):
             with self.subTest(symbol=forbidden):
@@ -475,11 +475,11 @@ class CallerGuardTests(unittest.TestCase):
         )
 
     def test_only_the_owner_defines_the_two_numeric_semantics(self) -> None:
-        owner = (SCRIPTS / "research" / "target_comparison.py").read_text(encoding="utf-8")
+        owner = (SCRIPTS / "rf_forecast/engine/research" / "target_comparison.py").read_text(encoding="utf-8")
         self.assertEqual(owner.count("max(1.0, abs("), 1)
         self.assertEqual(owner.count("def legacy_meets_target"), 1)
         self.assertEqual(owner.count("def legacy_acceptance_bound"), 1)
-        typed = (SCRIPTS / "research" / "target_measurement.py").read_text(encoding="utf-8")
+        typed = (SCRIPTS / "rf_forecast/engine/research" / "target_measurement.py").read_text(encoding="utf-8")
         self.assertEqual(typed.count("max(abs(low), 1e-12)"), 1)
         # The legacy attainment expression itself appears in exactly one module:
         # ``legacy_meets_target``. The typed expression stays in the DU6-frozen

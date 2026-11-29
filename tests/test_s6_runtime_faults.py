@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -69,6 +70,23 @@ def isolation(tmp_path):
     return env, profile / "revenue-forecast"
 
 
+def observed_source(entry: str) -> Path:
+    source = ROOT / entry
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    modules = [
+        node.module
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        and node.module is not None
+        and node.module.startswith("rf_forecast.")
+        and any(name.name == "console_entry" for name in node.names)
+    ]
+    if not modules:
+        return source
+    [owner] = modules
+    return ROOT / "scripts" / Path(*owner.split(".")).with_suffix(".py")
+
+
 def invoke(tmp_path, env, entry, *args, body=b""):
     return subprocess.run(
         [sys.executable, "-B", str(ROOT / entry), *map(str, args)], input=body,
@@ -98,7 +116,7 @@ def test_original_entry_invalid_invocation_is_durable_and_pre_dispatch(tmp_path,
     matches = [row for row in events(state) if row.get("entrypoint") == name]
     assert matches and any(row.get("exit_code") == result.returncode for row in matches)
     assert all(row["run_id"] == "rf-s6-startup" and row["attempt_id"] == "attempt-one"
-               and row["code_version"] == hashlib.sha256((ROOT / entry).read_bytes()).hexdigest()
+               and row["code_version"] == hashlib.sha256(observed_source(entry).read_bytes()).hexdigest()
                for row in matches)
     assert not (tmp_path / "dispatches").exists()
     assert_no_credentials(result.stderr, json.dumps(matches).encode())

@@ -352,10 +352,10 @@ def test_missing_runtime_dependency_fails_loudly():
         entry = target / "scripts" / "revenue_forecast.py"
         assert _run(entry, "--version").returncode == 0
 
-        (target / "scripts" / "revenue_core.py").unlink()
+        (target / "scripts/rf_forecast/engine/revenue_core.py").unlink()
         broken = _run(entry, "--version")
         assert broken.returncode != 0
-        assert "revenue_core" in (broken.stderr + broken.stdout)
+        assert broken.stderr.strip() == "error: ModuleNotFoundError"
 
 
 def test_import_installation_still_preserves_repository_only_tools():

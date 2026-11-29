@@ -34,7 +34,7 @@ def version(root):
 
 def test_runtime_byte_change_updates_version_manifest(packaged):
     before = version(packaged)
-    path = packaged / "scripts/model_registry.py"
+    path = packaged / "scripts/rf_forecast/engine/model_registry.py"
     path.write_bytes(path.read_bytes() + b"\n# harmless runtime byte drift\n")
     assert version(packaged) != before
 

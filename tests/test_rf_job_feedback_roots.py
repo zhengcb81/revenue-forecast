@@ -634,7 +634,7 @@ def test_single_file_contention_preserves_pending_for_cold_replay(tmp_path, monk
         "PYTHONUTF8", "LOCALAPPDATA", "XDG_STATE_HOME", "RESEARCH_FEEDBACK_OUT",
     }
     environment = {key: value for key, value in os.environ.items() if key.upper() in inherited}
-    environment["PYTHONPATH"] = str(Path(outbox.__file__).parent)
+    environment["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "scripts")
     process = subprocess.run(
         [sys.executable, "-B", "-c", """
 import json

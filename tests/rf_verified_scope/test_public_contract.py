@@ -11,10 +11,10 @@ from rf_verified_scope import fixtures as fx
 
 ROOT = Path(__file__).resolve().parents[2]
 OWNER_MODULES = (
-    "report_catalog_subject_resolver",
-    "report_catalog_scope_binding",
-    "report_catalog_verified_compare",
-    "report_catalog_verified_compare_cli",
+    "rf_forecast.catalog.report_catalog_subject_resolver",
+    "rf_forecast.catalog.report_catalog_scope_binding",
+    "rf_forecast.catalog.report_catalog_verified_compare",
+    "rf_forecast.cli.report_catalog_verified_compare_cli",
 )
 PRIVATE_CATALOG_NAMES = {
     "_index", "_entries", "_exact_report", "_public_report", "_read_json",
@@ -101,14 +101,14 @@ def test_public_catalog_only_reads_through_owner_entrypoints(build_env, tmp_path
 def test_owner_modules_import_no_catalog_privates_or_neighbour_stores():
     """AST boundary check: no private catalog symbols and no neighbour stores."""
     for name in OWNER_MODULES:
-        source = (ROOT / "scripts" / f"{name}.py").read_text(encoding="utf-8")
+        source = (ROOT / "scripts" / Path(*name.split(".")).with_suffix(".py")).read_text(encoding="utf-8")
         tree = ast.parse(source)
         identifiers: set[str] = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom):
                 for alias in node.names:
                     identifiers.add(alias.name)
-                    if node.module == "report_catalog":
+                    if node.module == "rf_forecast.catalog.report_catalog":
                         assert not alias.name.startswith("_"), (
                             f"{name} imports catalog private {alias.name}")
                     assert not any(part in (node.module or "").lower() for part in

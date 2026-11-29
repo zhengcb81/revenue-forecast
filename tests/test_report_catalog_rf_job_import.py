@@ -24,8 +24,7 @@ from rf_forecast.reporting.revenue_report import render_markdown  # noqa: E402
 from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 import rf_forecast.cli.report_catalog_identity_cli as identity_cli  # noqa: E402
-import rf_forecast.catalog.report_catalog_identity_resolver as identity_bridge  # noqa: E402
-import rf_forecast.catalog.report_catalog_source_alias as source_alias  # noqa: E402
+import rf_forecast.catalog.report_catalog_rf_job_import as job_import  # noqa: E402
 
 
 ENTITY_ID = "ENT_11111111-1111-4111-8111-111111111111"
@@ -461,7 +460,7 @@ def test_public_import_registers_completed_job_and_replays_without_duplication(t
 import runpy, sys
 class NoImportOfPublicationOwner:
     def find_spec(self, fullname, path=None, target=None):
-        if fullname == "report_catalog_rf_job_import":
+        if fullname == "rf_forecast.catalog.report_catalog_rf_job_import":
             raise AssertionError("historical read loaded admission implementation")
 sys.meta_path.insert(0, NoImportOfPublicationOwner())
 root, *args = sys.argv[1:]
@@ -910,14 +909,14 @@ def test_stockwiki_adapter_preserves_full_public_identity_dto(
         "entity": {"entity_id": ENTITY_ID, "selected_listing_id": LISTING_ID},
     }
     proof = {"schema_version": "stockwiki.dashboard_issuer_proof/1"}
-    monkeypatch.setattr(identity_bridge, "load_bridge_config", lambda path: bridge_config)
+    monkeypatch.setattr(job_import, "load_bridge_config", lambda path: bridge_config)
 
     def resolve_record(entity_id: str, *, config: object, listing_id: str | None = None) -> dict:
         assert (entity_id, config, listing_id) == (ENTITY_ID, bridge_config, LISTING_ID)
         return full_identity
 
-    monkeypatch.setattr(identity_bridge, "resolve_identity_record", resolve_record)
-    monkeypatch.setattr(source_alias, "read_issuer_proof", lambda config, query: proof)
+    monkeypatch.setattr(job_import, "resolve_identity_record", resolve_record)
+    monkeypatch.setattr(job_import, "read_issuer_proof", lambda config, query: proof)
     identity_resolver, issuer_proof = make_stockwiki_resolvers(deployment)
     assert identity_resolver(ENTITY_ID, LISTING_ID) == full_identity
     assert issuer_proof({"entity_id": ENTITY_ID}) == proof
