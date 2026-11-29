@@ -80,3 +80,7 @@ Ruff 已通过。带 pythonw 名称的初次宽套件遇到原发布和身份合
 独立复审发现，目录谱系虽然接受两方法只读接口，导入计算谱系时仍通过发布登记模块取哈希。发布登记同时加载正式输出校验、日志和状态路径，普通端口替换测试未阻断这些导入。
 
 真实 Windows 子进程以空目录启动，阻断发布、可变存储、日志、CLI、网络和子进程模块后，旧版在导入发布登记模块时失败。调整后直接从既有哈希所有者读取同一个函数。子进程用两方法端口读回原计算链，与正常目录结果相等；原输入内容改动时仍拒绝，隔离工作目录无新增文件。既有 B35、B37、目录和边界套件合计 134 项通过，无跳过。收据为 C:/Temp/s6a/rf-p304-proof/p3-lineage-pure-red.xml 和 p3-lineage-pure-green.xml。候选待总控独审及同版托管验证。
+
+### 目录只读调用组合复验
+
+[PR #6](https://github.com/zhengcb81/revenue-forecast/pull/6) 的 `7d1ee89e9ca24079f614ebbae2fda71a1e3b5dee` 通过[Windows 与 Linux 正式 CI](https://github.com/zhengcb81/revenue-forecast/actions/runs/46272284479)。合并前使用 CWP `5c1c37a8b`、本 RF 候选、FF `a2c2fc5c` 与 ET `f4edcb85` 在独立 Linux 文件树跑同一公开来源套件，32 项全部实际执行并通过，源码及原件不改，隔离的业务临时根已回收。验收记录在 C:/Temp/s6a/cwp-pdf-evidence/rf-next-ext4-current-14。随后按原钩子正常快进 main，正式调度和技能安装未切换。
