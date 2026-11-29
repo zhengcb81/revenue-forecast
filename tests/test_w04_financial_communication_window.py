@@ -7,8 +7,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from research.communication_scope import analyze_communication_scope  # noqa: E402
-from contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.engine.research.communication_scope import analyze_communication_scope  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
 
 
 def source(kind: str, published: str | None) -> dict:
@@ -266,7 +266,7 @@ class NullablePublicationScopeTests(unittest.TestCase):
     def test_native_verified_capture_with_null_publication_is_consumable(self) -> None:
         import runpy
         from datetime import date
-        from revenue_core import validate_sources
+        from rf_forecast.engine.revenue_core import validate_sources
         fixture = runpy.run_path(str(ROOT / "tests/test_company_wiki_source_v2.py"))
         ref, receipt, manifest = fixture["_inputs"]()
         manifest["published_date"] = None

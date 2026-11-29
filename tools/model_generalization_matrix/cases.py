@@ -200,7 +200,7 @@ def _build_period_flow_out_of_window() -> tuple[dict[str, Any], Callable[[dict[s
 def _build_quarter_delay_shock() -> tuple[dict[str, Any], Callable[[dict[str, Any]], dict[str, Any]]]:
     from test_recognition_bridge import forecast_document, add_parameter
     from test_data_contract import finalize_contract
-    from research.timing_bridge import build_quarter_delay_bridge
+    from rf_forecast.engine.research.timing_bridge import build_quarter_delay_bridge
 
     data = forecast_document()
     deferred = {s: add_parameter(data, f"q4_deferred_{s}", 20.0, 2026, s) for s in ("low", "base", "high")}
@@ -252,7 +252,7 @@ def _build_conversion_mixed_units() -> tuple[dict[str, Any], Callable[[dict[str,
 def _build_shared_cap_constraint() -> tuple[dict[str, Any], Callable[[dict[str, Any]], dict[str, Any]]]:
     from test_recognition_bridge import forecast_document, add_parameter
     from test_data_contract import finalize_contract
-    from research.timing_bridge import build_quarter_delay_bridge
+    from rf_forecast.engine.research.timing_bridge import build_quarter_delay_bridge
 
     data = forecast_document()
     # First apply the shared joint delay stress (so segment shares move), then

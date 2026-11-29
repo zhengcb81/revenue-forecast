@@ -9,9 +9,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests")]
-from company_wiki_narrative_contracts import validate_narrative_response  # noqa: E402
-from contracts.evidence import canonical_sha256  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_contracts import validate_narrative_response  # noqa: E402
+from rf_forecast.contracts.evidence import canonical_sha256  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
 from test_assessed_narrative_consumer import assessed_wire  # noqa: E402
 from test_company_wiki_narrative_reader import _resign  # noqa: E402
 from test_company_wiki_source_v2 import BODY, _inputs, _build  # noqa: E402
@@ -82,7 +82,7 @@ def test_optional_review_damage_cannot_reject_verified_original(review):
 
 
 def test_complete_large_source_anchor_and_proof_are_not_length_permissions():
-    from revenue_core import validate_document
+    from rf_forecast.engine.revenue_core import validate_document
     updated, claim, text = long_summary_input(50000, "核心业务提供研发支持服务。")
     validate_document(updated)
     assert claim["excerpt"] == text
@@ -100,13 +100,13 @@ def test_formal_result_does_not_depend_on_global_index_health(monkeypatch, tmp_p
         (index / "publications.jsonl").write_text("broken old index\n", encoding="utf-8")
     result = run_forecast(forecast_document())
     assert result["publication_receipt"]["formal_output_mode"] == "formal"
-    from revenue_report import validate_forecast_output
+    from rf_forecast.reporting.revenue_report import validate_forecast_output
     validate_forecast_output(result)
 
 
 def test_preparation_hashes_same_received_immutable_source_only_once(monkeypatch, tmp_path):
-    import company_wiki_source_reader_v2 as reader
-    import source_preparation as preparation
+    import rf_forecast.sources.company_wiki_source_reader_v2 as reader
+    import rf_forecast.sources.source_preparation as preparation
     ref, receipt, manifest = _inputs()
     monkeypatch.setattr(reader, "_run_reader", lambda *_a, **_k: subprocess.CompletedProcess(
         [], 0, BODY, json.dumps({**receipt, "manifest": manifest}).encode() + b"\n"))
@@ -129,7 +129,7 @@ def test_preparation_hashes_same_received_immutable_source_only_once(monkeypatch
 
 
 def test_verified_context_is_immutable_and_raw_mutations_need_wire_validation():
-    from company_wiki_narrative_contracts import NarrativeContext, NarrativeTransportError
+    from rf_forecast.sources.company_wiki_narrative_contracts import NarrativeContext, NarrativeTransportError
     request, body, receipt = actual()
     context = validate_narrative_response(request, body, receipt)
     changed = context.to_dict()
@@ -144,8 +144,8 @@ def test_verified_context_is_immutable_and_raw_mutations_need_wire_validation():
 
 
 def test_explicit_transport_budget_remains_real_without_default_representation_quota():
-    from company_wiki_narrative_contracts import NarrativeTransportError
-    from company_wiki_narrative_process import run_bounded
+    from rf_forecast.sources.company_wiki_narrative_contracts import NarrativeTransportError
+    from rf_forecast.sources.company_wiki_narrative_process import run_bounded
     command = [sys.executable, "-c", "import sys;sys.stdin.buffer.read();sys.stdout.buffer.write(b'x'*20000)"]
     assert len(run_bounded(command, b"", stdout_limit=None, stderr_limit=None).stdout) == 20000
     with pytest.raises(NarrativeTransportError, match="reader_output_limit"):
@@ -153,8 +153,8 @@ def test_explicit_transport_budget_remains_real_without_default_representation_q
 
 
 def test_index_can_be_rebuilt_from_validated_artifact_without_old_history(tmp_path):
-    from publication_registry import rebuild_publications
-    from revenue_report import validate_forecast_output
+    from rf_forecast.reporting.publication_registry import rebuild_publications
+    from rf_forecast.reporting.revenue_report import validate_forecast_output
     result = run_forecast(forecast_document())
     artifact = tmp_path / "version-1.json"
     artifact.write_text(json.dumps(result), encoding="utf-8")
@@ -173,9 +173,9 @@ def test_index_can_be_rebuilt_from_validated_artifact_without_old_history(tmp_pa
 
 
 def test_legal_short_source_anchor_is_not_rejected_by_character_count():
-    from revenue_core import validate_document
-    from contracts.evidence import text_sha256
-    from fix_hashes import apply_hash_fixes
+    from rf_forecast.engine.revenue_core import validate_document
+    from rf_forecast.contracts.evidence import text_sha256
+    from rf_forecast.cli.fix_hashes import apply_hash_fixes
     document = forecast_document()
     claim = document["evidence_claims"][0]
     claim["excerpt"] = "收入12亿。"
@@ -221,7 +221,7 @@ def test_optional_selection_trace_wrong_type_does_not_gate_verified_wire():
 
 
 def test_complete_research_reason_is_not_a_summary_adoption_length_permission():
-    from revenue_core import validate_document
+    from rf_forecast.engine.revenue_core import validate_document
     from test_narrative_summary_usage import example, choose, consume
     request, context, document, binding, summary = example("raw")
     reason = ("The original source supports the cited parameter, subject to its stated limitations. " * 100).strip()

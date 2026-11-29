@@ -12,8 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from report_catalog import ReportCatalog  # noqa: E402
-from publication_registry import canonical_sha256  # noqa: E402
+from rf_forecast.catalog.report_catalog import ReportCatalog  # noqa: E402
+from rf_forecast.reporting.publication_registry import canonical_sha256  # noqa: E402
 
 
 def sha(raw: bytes) -> str:
@@ -35,7 +35,7 @@ class ControlledCatalog(ReportCatalog):
     """Bypasses native publication validation only for isolated projection units."""
 
     def _exact_report(self, report_id):
-        from report_catalog import CatalogError
+        from rf_forecast.catalog.report_catalog import CatalogError
 
         if report_id != self.record["report_id"]:
             raise CatalogError("not_found", "report absent")

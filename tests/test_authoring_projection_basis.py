@@ -1,7 +1,7 @@
 """A precursor operating amount must not be relabelled final stressed revenue."""
 from copy import deepcopy
 from test_authoring_projection import neutral_document, neutral_plan
-from research.authoring_projection import reconcile_authoring_explanations
+from rf_forecast.engine.research.authoring_projection import reconcile_authoring_explanations
 
 
 def test_precursor_basis_and_actual_parameter_ref_remain_explicit():

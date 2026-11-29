@@ -21,7 +21,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from company_wiki_source import select_artifact_roles  # noqa: E402
+from rf_forecast.sources.company_wiki_source import select_artifact_roles  # noqa: E402
 
 ALL_ROLES = ("normalized", "markdown", "summary", "sections",
              "consumer_analysis")

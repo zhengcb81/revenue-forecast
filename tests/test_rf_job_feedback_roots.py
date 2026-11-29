@@ -17,15 +17,15 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-import rf_feedback_outbox as outbox  # noqa: E402
-import rf_job_feedback as feedback  # noqa: E402
-from owner_atomic_io import native_path, open_regular_file  # noqa: E402
-from owner_file_lock import OwnerFileLock  # noqa: E402
-from rf_assurance_history import AssuranceRun  # noqa: E402
-from rf_feedback_outbox import flush, publish, was_published  # noqa: E402
-from rf_job_view import JobReader  # noqa: E402
-from rf_job_feedback import digest, lookup, publish_attempt  # noqa: E402
-from rf_job_worker import AttemptOutcome  # noqa: E402
+import rf_forecast.observability.rf_feedback_outbox as outbox  # noqa: E402
+import rf_forecast.observability.rf_job_feedback as feedback  # noqa: E402
+from rf_forecast.common.owner_atomic_io import native_path, open_regular_file  # noqa: E402
+from rf_forecast.common.owner_file_lock import OwnerFileLock  # noqa: E402
+from rf_forecast.observability.rf_assurance_history import AssuranceRun  # noqa: E402
+from rf_forecast.observability.rf_feedback_outbox import flush, publish, was_published  # noqa: E402
+from rf_forecast.jobs.rf_job_view import JobReader  # noqa: E402
+from rf_forecast.observability.rf_job_feedback import digest, lookup, publish_attempt  # noqa: E402
+from rf_forecast.jobs.rf_job_worker import AttemptOutcome  # noqa: E402
 from test_f4_failure_coverage import env, invoke, observations  # noqa: E402
 from test_rf_job_facade import _facade, _request  # noqa: E402
 
@@ -639,7 +639,7 @@ def test_single_file_contention_preserves_pending_for_cold_replay(tmp_path, monk
         [sys.executable, "-B", "-c", """
 import json
 import sys
-from rf_feedback_outbox import flush, was_published
+from rf_forecast.observability.rf_feedback_outbox import flush, was_published
 
 rows = json.load(sys.stdin)
 first = flush()
@@ -696,11 +696,11 @@ sys.path.insert(0, sys.argv.pop(1))
 
 class UnavailableWriter:
     def find_spec(self, fullname, *_args):
-        if fullname in {"rf_job_facade", "rf_job_execution", "rf_job_worker"}:
+        if fullname in {"rf_forecast.jobs.rf_job_facade", "rf_forecast.jobs.rf_job_execution", "rf_forecast.jobs.rf_job_worker"}:
             raise ImportError(f"cold lookup reached writer: {fullname}")
 
 sys.meta_path.insert(0, UnavailableWriter())
-from rf_job_feedback import main
+from rf_forecast.observability.rf_job_feedback import main
 raise SystemExit(main())
 """
     before = snapshot(owner)

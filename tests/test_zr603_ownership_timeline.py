@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from asset_ownership import (  # noqa: E402
+from rf_forecast.common.asset_ownership import (  # noqa: E402
     apply_ownership_share,
     effective_group_share,
     fraction_for_period,
@@ -37,9 +37,9 @@ from asset_ownership import (  # noqa: E402
     validate_geography,
     validate_ownership_timeline,
 )
-from contracts.constants import ASSET_FACT_OWNERSHIP_BASES  # noqa: E402
-from contracts.document import validate_document  # noqa: E402
-from contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.contracts.constants import ASSET_FACT_OWNERSHIP_BASES  # noqa: E402
+from rf_forecast.contracts.document import validate_document  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
 from test_data_contract import finalize_contract, valid_document  # noqa: E402
 
 TIMELINE = [

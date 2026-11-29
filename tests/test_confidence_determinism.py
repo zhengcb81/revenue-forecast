@@ -14,8 +14,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from analysis import confidence as confidence_model  # noqa: E402
-from contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.engine.analysis import confidence as confidence_model  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
 
 
 def synthetic_case():
@@ -53,7 +53,7 @@ def synthetic_case():
 
 def test_identical_inputs_have_exact_confidence_across_process_hash_seeds():
     script = ('import json; from test_confidence_determinism import synthetic_case; '
-              'from analysis.confidence import calculate_confidence; '
+              'from rf_forecast.engine.analysis.confidence import calculate_confidence; '
               'print(json.dumps(calculate_confidence(*synthetic_case()),sort_keys=True))')
     values = []
     for seed in (0, 1, 2, 17):
@@ -162,13 +162,13 @@ def test_formal_publication_is_strongly_valid_in_other_processes():
     environment = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', PYTHONHASHSEED='0',
                        PYTHONPATH=os.pathsep.join((str(ROOT / 'tests'), str(ROOT / 'scripts'))))
     emit = ('import json; from test_recognition_bridge import forecast_document; '
-            'from forecast_application import run_forecast; data=forecast_document(); '
+            'from rf_forecast.reporting.forecast_application import run_forecast; data=forecast_document(); '
             'print(json.dumps({"input":data,"result":run_forecast(data)}))')
     produced = subprocess.run([sys.executable, '-B', '-c', emit], env=environment,
                               cwd=ROOT, capture_output=True, text=True, timeout=20, check=True)
     payload = json.loads(produced.stdout)
     assert payload['result']['confidence']['calculation_version'] == 'source-evidence/2'
-    verify = ('import json,sys; from revenue_report import validate_published_forecast; '
+    verify = ('import json,sys; from rf_forecast.reporting.revenue_report import validate_published_forecast; '
               'pair=json.load(sys.stdin); validate_published_forecast(pair["result"],pair["input"])')
     for seed in (1, 2, 17):
         subprocess.run([sys.executable, '-B', '-c', verify], env=dict(environment, PYTHONHASHSEED=str(seed)),

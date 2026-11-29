@@ -22,15 +22,14 @@ def test_revenue_core_computes_without_publication_network_or_process_imports(tm
 
     class Blocker:
         def find_spec(self, name, path=None, target=None):
-            if name == 'urllib.request' or name.split('.')[0] in {
-                'revenue_report', 'revenue_publication', 'publication_registry', 'forecast_application',
+            if name.startswith('rf_forecast.reporting') or name == 'urllib.request' or name.split('.')[0] in {
                 'requests', 'httpx', 'sqlite3', 'subprocess', 'cryptography',
             }:
                 raise ImportError('pure calculation reached ' + name)
             return None
 
     sys.meta_path.insert(0, Blocker())
-    from revenue_core import build_forecast_draft
+    from rf_forecast.engine.revenue_core import build_forecast_draft
 
     raw = json.load(sys.stdin)
     before = json.dumps(raw, sort_keys=True)
@@ -57,14 +56,15 @@ def test_actual_output_validator_runs_without_the_markdown_renderer(tmp_path):
 
     class Blocker:
         def find_spec(self, name, path=None, target=None):
-            if name in {'revenue_report', 'forecast_application', 'revenue_attestation'}:
+            if name in {'rf_forecast.reporting.revenue_report', 'rf_forecast.reporting.forecast_application',
+                        'rf_forecast.reporting.revenue_attestation'}:
                 raise ImportError('artifact validation reached ' + name)
             return None
 
     sys.meta_path.insert(0, Blocker())
-    from contracts.evidence import ForecastInputError
-    from forecast_output_validation import validate_published_forecast
-    from revenue_core import build_forecast_draft
+    from rf_forecast.contracts.evidence import ForecastInputError
+    from rf_forecast.reporting.forecast_output_validation import validate_published_forecast
+    from rf_forecast.engine.revenue_core import build_forecast_draft
 
     result = build_forecast_draft(json.load(sys.stdin))
     document = result['input_document']

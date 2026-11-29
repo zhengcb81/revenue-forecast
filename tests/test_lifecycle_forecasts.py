@@ -14,10 +14,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from model_extensions import EXTENSION_OPENING_BALANCES  # noqa: E402
-from revenue_core import MODEL_DRIVER_DIMENSIONS, ForecastInputError  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from revenue_report import validate_published_forecast  # noqa: E402
+from rf_forecast.engine.model_extensions import EXTENSION_OPENING_BALANCES  # noqa: E402
+from rf_forecast.engine.revenue_core import MODEL_DRIVER_DIMENSIONS, ForecastInputError  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_report import validate_published_forecast  # noqa: E402
 from test_data_contract import apply_parameter_contract, finalize_contract, research_coverage  # noqa: E402
 from test_industry_end_to_end import model_document  # noqa: E402
 

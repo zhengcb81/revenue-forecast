@@ -8,10 +8,10 @@ import pytest
 # Import standalone scripts and test fixtures after the explicit path bootstrap.
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from revenue_backtest import create_snapshot, validate_snapshot, write_new_json  # noqa: E402
+from rf_forecast.reporting.revenue_backtest import create_snapshot, validate_snapshot, write_new_json  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
-from revenue_core import canonical_sha256  # noqa: E402
-from publication_registry import _read_entries  # noqa: E402
+from rf_forecast.engine.revenue_core import canonical_sha256  # noqa: E402
+from rf_forecast.reporting.publication_registry import _read_entries  # noqa: E402
 
 
 @pytest.mark.parametrize("schema", ["3.7", "3.8", "3.9"])
@@ -37,7 +37,7 @@ def test_snapshot_header_uses_actual_native_schema_and_keeps_registry_binding(sc
 
 def test_historical_header_discrepancy_is_diagnostic_and_never_rewritten():
     from copy import deepcopy
-    from revenue_backtest import snapshot_schema_diagnostic
+    from rf_forecast.reporting.revenue_backtest import snapshot_schema_diagnostic
     # Synthetic legacy metadata challenge; no existing snapshot/registry is touched.
     old = {"snapshot_id": "frozen-id", "forecast_schema_version": "3.7",
            "input_document": {"schema_version": "3.9"}, "forecast_result": {"schema_version": "3.9"}}

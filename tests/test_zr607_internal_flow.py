@@ -23,8 +23,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from contracts.evidence import ForecastInputError  # noqa: E402
-from internal_flow import (  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.engine.internal_flow import (  # noqa: E402
     InternalFlow,
     eliminate_internal_revenue,
     internal_revenue,
@@ -159,7 +159,7 @@ def test_c2_empty_flows_no_elimination():
 
 def test_c3_composes_with_commercial_terms():
     # internal flow priced via ZR-606 commercial terms (net of TC/RC)
-    from commercial_terms import calculate_net_revenue, validate_commercial_terms
+    from rf_forecast.engine.commercial_terms import calculate_net_revenue, validate_commercial_terms
 
     terms = validate_commercial_terms({
         "price": {"value": 50.0, "source": "LME", "assumption": "a", "period": "FY2026"},

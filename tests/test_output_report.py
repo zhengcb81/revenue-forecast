@@ -8,15 +8,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from revenue_core import (  # noqa: E402
+from rf_forecast.engine.revenue_core import (  # noqa: E402
     ENGINE_VERSION,
     ForecastInputError,
     build_workflow_compliance_receipt,
     calculate_cagr,
     canonical_sha256,
 )
-from forecast_application import run_forecast  # noqa: E402
-from revenue_report import render_markdown, validate_forecast_output  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_report import render_markdown, validate_forecast_output  # noqa: E402
 from test_management_targets import add_target  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 
@@ -30,7 +30,7 @@ def _republish(result: dict) -> None:
     under test from plain hash tampering: even a fully rehashed artifact with a
     valid-looking verification context must be rejected by the strong validator.
     """
-    from revenue_publication import (
+    from rf_forecast.reporting.revenue_publication import (
         VerificationContext,
         build_publication_receipt,
         expected_publication_gates,
@@ -360,7 +360,7 @@ class OutputReportTests(unittest.TestCase):
         # Phase 6 A1 RED: the public builder must fail closed when no strong
         # verification context is supplied.  A forged artifact can no longer
         # self-issue a "pass" receipt by recomputing hashes alone.
-        from revenue_publication import build_publication_receipt
+        from rf_forecast.reporting.revenue_publication import build_publication_receipt
 
         result = run_forecast(forecast_document())
         with self.assertRaisesRegex(TypeError, "VerificationContext"):
@@ -400,7 +400,7 @@ class OutputReportTests(unittest.TestCase):
 
     def test_strong_entry_requires_input(self) -> None:
         # Phase 6 A1 RED: the formal-only entry must reject a None input.
-        from revenue_report import validate_published_forecast
+        from rf_forecast.reporting.revenue_report import validate_published_forecast
 
         result = run_forecast(forecast_document())
         with self.assertRaisesRegex(TypeError, "original input"):

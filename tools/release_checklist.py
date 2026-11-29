@@ -30,7 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from revenue_core import SKILL_VERSION  # noqa: E402
+from rf_forecast.engine.revenue_core import SKILL_VERSION  # noqa: E402
 
 
 def _delegate(args: list[str | Path], label: str, timeout: int = 900) -> int:

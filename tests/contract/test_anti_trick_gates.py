@@ -16,8 +16,12 @@ def test_runtime_tree_does_not_add_boundary_bypasses():
     recorded = json.loads(BASELINE.read_text(encoding="utf-8"))
     actual = scan(
         ROOT, ("scripts",),
-        storage=("scripts/rf_feedback_outbox.py",),
-        entry=("scripts/rf_job_cli.py", "scripts/report_catalog_cli.py", "scripts/rf_job_feedback.py"),
+        storage=("scripts/rf_forecast/observability/rf_feedback_outbox.py",),
+        entry=(
+            "scripts/rf_forecast/cli/rf_job_cli.py",
+            "scripts/rf_forecast/cli/report_catalog_cli.py",
+            "scripts/rf_forecast/observability/rf_job_feedback.py",
+        ),
     )
     observed = {**baseline(actual.findings), "constant_shapes": actual.constant_shapes}
     assert changed_inventory(actual, recorded, ROOT) == ()

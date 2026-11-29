@@ -20,13 +20,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from contracts.constants import (  # noqa: E402
+from rf_forecast.contracts.constants import (  # noqa: E402
     FORECAST_SCHEMA_VERSION,
     OPT_IN_SCHEMA_VERSION,
     SUPPORTED_FORECAST_SCHEMA_VERSIONS,
 )
-from revenue_core import ENGINE_VERSION  # noqa: E402
-from schema_compatibility import (  # noqa: E402
+from rf_forecast.engine.revenue_core import ENGINE_VERSION  # noqa: E402
+from rf_forecast.contracts.schema_compatibility import (  # noqa: E402
     SCHEMA_EMIT_ENGINES,
     require_validating_engine,
     supported_schema_versions,

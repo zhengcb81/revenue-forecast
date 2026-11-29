@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from revenue_core import ForecastInputError
-from forecast_application import run_forecast
+from rf_forecast.engine.revenue_core import ForecastInputError
+from rf_forecast.reporting.forecast_application import run_forecast
 from test_w05_dated_contribution_contract import add_window_parameter, parameter, schema_3_10_document
 from test_w05_dated_contribution_output import add_acquisition_adjustment
 
@@ -215,7 +215,7 @@ def test_native_stock_price_and_fee_models_keep_explicit_business_roles(model, s
 
 
 def test_standalone_annual_consumer_checks_derived_type_before_annual_label():
-    from contracts.annual_consumption import validate_annual_consumption
+    from rf_forecast.contracts.annual_consumption import validate_annual_consumption
     origin = {"parameter_id": "stock", "dimension": "monetary_balance", "time_basis": "point_in_time",
               "period": "FY2026", "kind": "reported_fact", "value": 20.0}
     alias = {"parameter_id": "alias", "dimension": "revenue", "time_basis": "annual", "period": "FY2026",

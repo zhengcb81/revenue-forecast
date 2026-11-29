@@ -13,13 +13,13 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from company_wiki_narrative_contracts import (  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_contracts import (  # noqa: E402
     NarrativeTransportError,
     _diagnostic_target,
     canonical_bytes,
     validate_narrative_response,
 )
-from company_wiki_narrative_reader import read_narrative_context  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_reader import read_narrative_context  # noqa: E402
 from test_company_wiki_narrative_reader import _resign  # noqa: E402
 from test_narrative_source_preparation_transport import _fake  # noqa: E402
 from test_w04_public_consumer import projected_wire  # noqa: E402
@@ -236,7 +236,7 @@ def test_real_reader_subprocess_preserves_the_actual_public_context(tmp_path):
 
 
 def test_cli_projection_retains_validated_reading_context(monkeypatch):
-    import narrative_source_preparation as cli
+    import rf_forecast.cli.narrative_source_preparation as cli
 
     request, body, receipt = actual()
     context = validate_narrative_response(request, body, receipt)

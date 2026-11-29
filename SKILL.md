@@ -17,6 +17,8 @@ Do not produce stock-price, valuation, profitability, cash-generation, investmen
 
 ## Installation and repository layout
 
+The production Python package lives under `scripts/rf_forecast/`. The skill's existing absolute script paths enter the same package. A standard wheel also exposes `rf-forecast`, `rf-prepare`, `rf-job`, `rf-catalog`, and `rf-feedback`. Use explicit owner directories and connector configuration for jobs from either installation.
+
 The installable package is the runtime closure of this skill's entry points:
 `SKILL.md`, `agents/`, `config/`, `references/` and `scripts/`. Everything
 else in the development repository — `tools/`, `tests/`, `assurance/`,

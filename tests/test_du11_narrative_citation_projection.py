@@ -14,9 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from company_wiki_narrative_contracts import validate_narrative_response  # noqa: E402
-from fix_hashes import apply_hash_fixes  # noqa: E402
-from source_narrative_context import consume_narrative_input  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_contracts import validate_narrative_response  # noqa: E402
+from rf_forecast.cli.fix_hashes import apply_hash_fixes  # noqa: E402
+from rf_forecast.sources.source_narrative_context import consume_narrative_input  # noqa: E402
 from test_du11_narrative_citation_wire import resign  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 from test_shared_reading_narrative_contract import projected_context  # noqa: E402
@@ -149,9 +149,9 @@ def test_projection_without_reading_views_keeps_group_closure_only():
 
 def test_entry_two_cannot_borrow_a_foreign_projected_parent():
     """Even a re-signed span cannot point its own hash at the other original."""
-    from company_wiki_narrative_contracts import SPAN_PREFIX, canonical_bytes
-    from contracts.evidence import ForecastInputError
-    from research.input_evidence import bind_parameter_evidence
+    from rf_forecast.sources.company_wiki_narrative_contracts import SPAN_PREFIX, canonical_bytes
+    from rf_forecast.contracts.evidence import ForecastInputError
+    from rf_forecast.engine.research.input_evidence import bind_parameter_evidence
 
     context = load(two_parents=True)
     tampered = deepcopy(context.to_dict())

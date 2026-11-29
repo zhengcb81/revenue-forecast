@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from filing_upstream_cause import validated_acquisition_observation as validate  # noqa: E402
+from rf_forecast.sources.filing_upstream_cause import validated_acquisition_observation as validate  # noqa: E402
 
 
 def _observation(**changes):
@@ -31,7 +31,7 @@ def test_exchange_count_is_integer_across_all_three_responsibility_layers():
     assert validate(_observation(http_exchanges=0, http_exchanges_complete=None)) is not None
 
 
-from filing_upstream_cause import failure_observation  # noqa: E402
+from rf_forecast.sources.filing_upstream_cause import failure_observation  # noqa: E402
 
 
 def test_malformed_observation_does_not_erase_independent_primary_failure():

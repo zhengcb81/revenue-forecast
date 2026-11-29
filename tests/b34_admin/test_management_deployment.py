@@ -8,8 +8,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
-import report_catalog_identity_cli as admin  # noqa: E402
-import report_catalog_identity_resolver as bridge  # noqa: E402
+import rf_forecast.cli.report_catalog_identity_cli as admin  # noqa: E402
+import rf_forecast.catalog.report_catalog_identity_resolver as bridge  # noqa: E402
 from test_report_catalog_identity_resolver import _base_payload  # noqa: E402
 
 ENT = "ENT_1b2a4d3e-0000-4a1b-8c2d-000000000001"

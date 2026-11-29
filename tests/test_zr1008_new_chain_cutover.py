@@ -39,12 +39,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from revenue_forecast import prepare_forecast  # noqa: E402
-from revenue_publication import (  # noqa: E402
+from rf_forecast.cli.revenue_forecast import prepare_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_publication import (  # noqa: E402
     build_publication_receipt,
     validate_publication_receipt,
 )
-from revenue_report import render_markdown  # noqa: E402
+from rf_forecast.reporting.revenue_report import render_markdown  # noqa: E402
 from rf_model_fixtures import _zijin_document  # noqa: E402
 
 JOURNEY_SLO_SECONDS = 60.0  # frozen wall-clock budget for the cutover journey
@@ -92,7 +92,7 @@ def test_c1_cutover_journey_draft_then_formal(registry_path):
 
 
 def test_c1_snapshot_round_trip_replays(registry_path):
-    from revenue_backtest import create_snapshot, validate_snapshot
+    from rf_forecast.reporting.revenue_backtest import create_snapshot, validate_snapshot
 
     document = _zijin_document()
     one = create_snapshot(copy.deepcopy(document), "zr1008-cutover-v1")
@@ -191,7 +191,7 @@ def test_c5_rollback_restores_registry_and_replay_stays_identical(registry_path)
     assert len(entries) == 1
 
     # rollback: remove the cutover entry (restores pre-cutover state)
-    import publication_registry  # noqa: PLC0415
+    from rf_forecast.reporting import publication_registry  # noqa: PLC0415
 
     publication_registry._clear_read_only(registry_path)
     rolled_back = [e for e in entries if e["result_sha256"] != formal["result_sha256"]]

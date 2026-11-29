@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
-from report_catalog import CatalogError  # noqa: E402
+from rf_forecast.catalog.report_catalog import CatalogError  # noqa: E402
 
 CATALOG_SCHEMA = "rf-report-catalog/1"
 VERIFIED_AT = "2026-11-12T00:00:00+00:00"

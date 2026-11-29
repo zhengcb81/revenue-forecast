@@ -36,7 +36,7 @@ else:
     from weekly_t3_assurance import FILING_ROOT, MAX_AGE_DAYS, add_owner_options, read_weekly_t3, receipt_label
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-from rf_assurance_history import AssuranceRun, get_run, path_reference, show_run, write_json  # noqa: E402
+from rf_forecast.observability.rf_assurance_history import AssuranceRun, get_run, path_reference, show_run, write_json  # noqa: E402
 
 WEEKLY_LEDGER = PROJECT_ROOT / "assurance" / "runs" / "weekly_manifest.json"
 WEEKLY_ALERTS = PROJECT_ROOT / "assurance" / "runs" / "weekly_alert.jsonl"

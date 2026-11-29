@@ -14,9 +14,9 @@ import sys
 import pytest
 
 from .fixtures import build, write, sha
-from report_catalog import CatalogError
-from publication_registry import canonical_sha256
-from report_catalog_lineage import locator, public_pathless, snapshot_id
+from rf_forecast.catalog.report_catalog import CatalogError
+from rf_forecast.reporting.publication_registry import canonical_sha256
+from rf_forecast.catalog.report_catalog_lineage import locator, public_pathless, snapshot_id
 
 
 def trace(c):
@@ -31,7 +31,7 @@ def test_lineage_projection_runs_without_opening_the_catalog_facade(tmp_path):
 import sys
 
 sys.path.insert(0, sys.argv[1])
-from report_catalog_lineage import public_pathless
+from rf_forecast.catalog.report_catalog_lineage import public_pathless
 
 assert "report_catalog" not in sys.modules, "pure projection loaded catalog owner"
 public_pathless({"source_ref": {"source_id": "evidence-1"}})
@@ -42,7 +42,7 @@ except RuntimeError as error:
 else:
     raise AssertionError("projection accepted a filesystem locator")
 assert "report_catalog" not in sys.modules
-from report_catalog import CatalogError
+from rf_forecast.catalog.report_catalog import CatalogError
 assert type(failure) is CatalogError and failure.code == "path_leak"
 """
     child = subprocess.run(
@@ -310,7 +310,7 @@ def test_existing_native_engine_catalog_fixture_still_uses_strong_exact_validati
 
 def test_source_body_bound_is_checked_before_read(tmp_path, monkeypatch):
     c = build(tmp_path, body=b"Annual revenue RMB 10 million.\n" + b"x" * 262145)
-    from report_catalog_research_attempt import _Observation
+    from rf_forecast.catalog.report_catalog_research_attempt import _Observation
 
     original = _Observation.read
 

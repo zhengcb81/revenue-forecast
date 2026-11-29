@@ -24,18 +24,18 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from contracts.constants import (  # noqa: E402
+from rf_forecast.contracts.constants import (  # noqa: E402
     FORECAST_SCHEMA_VERSION,
     OPT_IN_SCHEMA_VERSION,
     SUPPORTED_FORECAST_SCHEMA_VERSIONS,
 )
-from contracts.document import (  # noqa: E402
+from rf_forecast.contracts.document import (  # noqa: E402
     validate_document,
     validate_operating_units,
 )
-from contracts.evidence import ForecastInputError  # noqa: E402
-from schema_compatibility import SCHEMA_EMIT_ENGINES  # noqa: E402
-from schema_optin import (  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.contracts.schema_compatibility import SCHEMA_EMIT_ENGINES  # noqa: E402
+from rf_forecast.contracts.schema_optin import (  # noqa: E402
     convert_3_7_to_3_8,
     convert_3_8_to_3_7,
 )

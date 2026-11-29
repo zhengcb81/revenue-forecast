@@ -8,9 +8,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
-from revenue_core import ForecastInputError  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from revenue_report import render_markdown, validate_published_forecast  # noqa: E402
+from rf_forecast.engine.revenue_core import ForecastInputError  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_report import render_markdown, validate_published_forecast  # noqa: E402
 from test_independent_targets import benchmark_document  # noqa: E402
 from test_recognition_bridge import forecast_document, add_parameter  # noqa: E402
 from test_data_contract import finalize_contract  # noqa: E402
@@ -100,7 +100,7 @@ def test_yoy_uses_each_scenario_denominator_and_separate_derived_dollars():
 def test_zero_or_missing_yoy_denominator_is_not_comparable():
     data = yoy_document()
     result = run_forecast(data)
-    from research.target_measurement import compare_target_measurement
+    from rf_forecast.engine.research.target_measurement import compare_target_measurement
     target = result["management_target_coverage"]["targets"][0]
     for scenario in ("low", "base", "high"):
         result["segments"][0]["scenarios"][scenario]["recognized_revenue"].pop("2026")
@@ -113,7 +113,7 @@ def test_zero_or_missing_yoy_denominator_is_not_comparable():
 
 
 def test_strict_relative_bound_is_growth_above_one_and_unknown_period_stays_unknown():
-    from research.target_measurement import normalize_target_bounds
+    from rf_forecast.engine.research.target_measurement import normalize_target_bounds
     data = yoy_document()
     target = data["management_targets"][0]
     target.update(raw_target_value=2, comparison="greater_than")
@@ -141,7 +141,7 @@ def test_existing_annual_target_keeps_the_original_output_shape():
 
 
 def test_source_presence_is_not_post_filing_interval_coverage():
-    from research.communication_scope import analyze_communication_scope
+    from rf_forecast.engine.research.communication_scope import analyze_communication_scope
     data = forecast_document()
     sources = {s["source_id"]: s for s in data["sources"]}
     record = data["management_communication_coverage"][-1]
@@ -215,7 +215,7 @@ def test_recipe_runs_actual_native_validation_compute_and_snapshot(tmp_path):
 
 
 def test_boundary_filing_alone_does_not_complete_post_filing_content_scope():
-    from research.communication_scope import analyze_communication_scope
+    from rf_forecast.engine.research.communication_scope import analyze_communication_scope
     sources={"annual":{"source_type":"regulatory_filing","published_date":"2026-02-20"}}
     record={"category":"material_announcements_since_last_filing","source_ids":["annual"],
         "checked_scope":{"schema_version":"management-communication-scope/1","category":"material_announcements_since_last_filing",
@@ -227,7 +227,7 @@ def test_boundary_filing_alone_does_not_complete_post_filing_content_scope():
 
 
 def test_annual_filing_does_not_prove_a_checked_earnings_call():
-    from research.communication_scope import analyze_communication_scope
+    from rf_forecast.engine.research.communication_scope import analyze_communication_scope
     category="latest_earnings_call"
     scope={"schema_version":"management-communication-scope/1","category":category,"start_date":"2026-02-20","end_date":"2026-10-09","coverage_complete":True,
         "items":[{"item_ref":"annual","source_id":"annual","content_role":"business_original","selected":True,"read":True}]}
@@ -295,8 +295,8 @@ def test_guidance_order_uses_statement_publication_and_keeps_different_basis():
 
 
 def test_published_communication_diagnostics_are_refreshable_without_restating_the_archive(monkeypatch):
-    from research import targets
-    from research.communication_scope import analyze_communication_scope
+    from rf_forecast.engine.research import targets
+    from rf_forecast.engine.research.communication_scope import analyze_communication_scope
 
     data = forecast_document()
     subject = data["sources"][0]

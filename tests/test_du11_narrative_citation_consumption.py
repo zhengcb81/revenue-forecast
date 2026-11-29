@@ -19,13 +19,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from company_wiki_narrative_contracts import validate_narrative_response  # noqa: E402
-from contracts.evidence import ForecastInputError  # noqa: E402
-from fix_hashes import apply_hash_fixes  # noqa: E402
-from research.input_evidence import bind_parameter_evidence  # noqa: E402
-from revenue_core import canonical_sha256  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from source_narrative_context import consume_narrative_input  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_contracts import validate_narrative_response  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.cli.fix_hashes import apply_hash_fixes  # noqa: E402
+from rf_forecast.engine.research.input_evidence import bind_parameter_evidence  # noqa: E402
+from rf_forecast.engine.revenue_core import canonical_sha256  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.sources.source_narrative_context import consume_narrative_input  # noqa: E402
 from test_du11_narrative_citation_wire import (  # noqa: E402
     descriptor, resign, span, span_id, validated, wire,
 )
@@ -337,7 +337,7 @@ def test_empty_bindings_stay_not_consumed_with_diagnostics():
 
 
 def test_reader_receipt_for_metadata_only_read_carries_the_same_trace():
-    from source_narrative_context import narrative_read_receipt
+    from rf_forecast.sources.source_narrative_context import narrative_read_receipt
 
     context = validated("2")
     receipt = narrative_read_receipt(context)

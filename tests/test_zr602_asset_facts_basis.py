@@ -25,14 +25,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from contracts.constants import (  # noqa: E402
+from rf_forecast.contracts.constants import (  # noqa: E402
     ASSET_FACT_BASIS_REQUIRED,
     ASSET_FACT_MODELS,
     ASSET_FACT_OWNERSHIP_BASES,
 )
-from contracts.document import validate_document, validate_parameter_basis  # noqa: E402
-from contracts.evidence import ForecastInputError  # noqa: E402
-from revenue_core import MODEL_SPECS, calculate_model_path  # noqa: E402
+from rf_forecast.contracts.document import validate_document, validate_parameter_basis  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.engine.revenue_core import MODEL_SPECS, calculate_model_path  # noqa: E402
 from test_data_contract import finalize_contract, valid_document  # noqa: E402
 from test_models import YEARS, make_parameters  # noqa: E402
 

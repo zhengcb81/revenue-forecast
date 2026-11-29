@@ -27,12 +27,12 @@ from b34_admin.test_research_attempt import (  # noqa: E402
     write,
 )
 from test_company_wiki_source_v2 import BODY, _inputs, _candidate  # noqa: E402
-from company_wiki_source_v2 import build_revenue_source_record_from_verified_read  # noqa: E402
-from report_catalog import CatalogError, ReportCatalog  # noqa: E402
-from owner_file_lock import OwnerFileLock  # noqa: E402
-import report_catalog_research_identity as ri  # noqa: E402
-import report_catalog_research_attempt as admission  # noqa: E402
-from report_catalog_identity_resolver import (  # noqa: E402
+from rf_forecast.sources.company_wiki_source_v2 import build_revenue_source_record_from_verified_read  # noqa: E402
+from rf_forecast.catalog.report_catalog import CatalogError, ReportCatalog  # noqa: E402
+from rf_forecast.common.owner_file_lock import OwnerFileLock  # noqa: E402
+import rf_forecast.catalog.report_catalog_research_identity as ri  # noqa: E402
+import rf_forecast.catalog.report_catalog_research_attempt as admission  # noqa: E402
+from rf_forecast.catalog.report_catalog_identity_resolver import (  # noqa: E402
     BridgeConfig,
     make_identity_resolver,
     IdentityBridgeError,
@@ -504,7 +504,7 @@ def test_real_isolated_stockwiki_public_alias_accepts_single_record_anchor(
         )
 
     if late_revoke:
-        import report_catalog_source_alias as alias
+        import rf_forecast.catalog.report_catalog_source_alias as alias
 
         proof = alias._read_proof(
             config,

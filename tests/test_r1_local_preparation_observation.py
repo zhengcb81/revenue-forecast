@@ -17,7 +17,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from filing_upstream_cause import (  # noqa: E402
+from rf_forecast.sources.filing_upstream_cause import (  # noqa: E402
     failure_observation, parse_error_document, validated_filing_fetch_failure,
 )
 

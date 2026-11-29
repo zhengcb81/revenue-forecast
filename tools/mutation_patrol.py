@@ -30,14 +30,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from revenue_core import canonical_sha256  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from revenue_publication import (  # noqa: E402
+from rf_forecast.engine.revenue_core import canonical_sha256  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_publication import (  # noqa: E402
     VerificationContext,
     build_publication_receipt,
     expected_publication_gates,
 )
-from revenue_report import validate_forecast_output  # noqa: E402
+from rf_forecast.reporting.revenue_report import validate_forecast_output  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 
 SEMANTIC_KINDS = {"field_delete", "scale_50", "embedded_swap", "shuffle"}

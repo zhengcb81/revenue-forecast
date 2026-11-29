@@ -16,7 +16,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-from company_wiki_source import (  # noqa: E402
+from rf_forecast.sources.company_wiki_source import (  # noqa: E402
     build_revenue_source_record,
     select_reusable_artifacts,
 )

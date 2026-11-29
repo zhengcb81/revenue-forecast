@@ -10,10 +10,10 @@ import pytest
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "scripts"),
                str(Path(__file__).resolve().parents[1])]
 
-from contracts.evidence import Collector, ForecastInputError, MultiValidationError  # noqa: E402
-from revenue_core import canonical_sha256, validate_document  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from revenue_report import validate_published_forecast  # noqa: E402
+from rf_forecast.contracts.evidence import Collector, ForecastInputError, MultiValidationError  # noqa: E402
+from rf_forecast.engine.revenue_core import canonical_sha256, validate_document  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_report import validate_published_forecast  # noqa: E402
 from test_m3_period_flow_contract import add_flow_parameter, schema_3_9_document  # noqa: E402
 
 
@@ -85,7 +85,7 @@ def test_unused_half_year_fact_remains_legal_supporting_information() -> None:
 
 @pytest.mark.parametrize("role", ["base_adjustment", "forecast_adjustment", "carry_in", "constraint"])
 def test_single_annual_contract_covers_adjustments_recognition_and_constraints(role: str) -> None:
-    from contracts.annual_consumption import validate_annual_consumption
+    from rf_forecast.contracts.annual_consumption import validate_annual_consumption
     flow = {"parameter_id": "partial", "time_basis": "period_flow", "period": "FY2026",
             "period_start": "2026-01-01", "period_end": "2026-06-30", "dimension": "revenue"}
     data = {"schema_version": "3.9", "fiscal_year_end": "12-31", "segments": []}
@@ -102,7 +102,7 @@ def test_single_annual_contract_covers_adjustments_recognition_and_constraints(r
 
 
 def test_single_annual_contract_preserves_declared_point_in_time_stock_drivers() -> None:
-    from contracts.annual_consumption import validate_annual_consumption
+    from rf_forecast.contracts.annual_consumption import validate_annual_consumption
     stocks = {name: {"parameter_id": name, "period": "FY2026", "time_basis": "point_in_time",
                      "dimension": "backlog", "value": 100.0}
               for name in ("opening", "closing")}
@@ -115,7 +115,7 @@ def test_single_annual_contract_preserves_declared_point_in_time_stock_drivers()
 
 
 def test_non_calendar_full_year_does_not_mean_calendar_january_to_december() -> None:
-    from contracts.annual_consumption import validate_annual_consumption
+    from rf_forecast.contracts.annual_consumption import validate_annual_consumption
     full_year = {"parameter_id": "revenue", "time_basis": "period_flow", "period": "FY2026",
                  "period_start": "2025-07-01", "period_end": "2026-06-30", "dimension": "revenue"}
     data = {"schema_version": "3.9", "fiscal_year_end": "06-30",
@@ -175,7 +175,7 @@ def test_public_stock_bridges_preserve_point_in_time_values(model: str, stock_dr
     ("unit_sales", "units", "quantity"),
 ])
 def test_flow_roles_do_not_become_stocks_only_because_dimensions_match(model: str, driver: str, dimension: str) -> None:
-    from contracts.annual_consumption import validate_annual_consumption
+    from rf_forecast.contracts.annual_consumption import validate_annual_consumption
     data = {"schema_version": "3.9", "fiscal_year_end": "12-31", "segments": [{
         "scenarios": {"base": {"model": model, "driver_parameter_ids": {driver: ["flow"]}}}}]}
     parameters = {"flow": {"parameter_id": "flow", "time_basis": "point_in_time",
@@ -185,7 +185,7 @@ def test_flow_roles_do_not_become_stocks_only_because_dimensions_match(model: st
 
 
 def test_average_operating_power_is_a_stock_even_when_dimension_is_quantity() -> None:
-    from contracts.annual_consumption import validate_annual_consumption
+    from rf_forecast.contracts.annual_consumption import validate_annual_consumption
     data = {"schema_version": "3.9", "fiscal_year_end": "12-31", "segments": [{
         "scenarios": {"base": {"model": "renewable_generation", "driver_parameter_ids": {
             "average_commissioned_mw": ["power"]}}}}]}

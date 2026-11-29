@@ -26,15 +26,15 @@ from hand_anchors import (  # noqa: E402
     TOLERANCE,
     TYPED_ANCHORS,
 )
-from revenue_core import ForecastInputError  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from research.target_comparison import (  # noqa: E402
+from rf_forecast.engine.revenue_core import ForecastInputError  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.engine.research.target_comparison import (  # noqa: E402
     compare_legacy_target_measurement,
     legacy_acceptance_bound,
     legacy_meets_target,
     legacy_target_ratio,
 )
-from research.target_measurement import acceptance_bound, meets_target  # noqa: E402
+from rf_forecast.engine.research.target_measurement import acceptance_bound, meets_target  # noqa: E402
 from models import (  # noqa: E402
     constrained_model,
     growth_model,
@@ -313,7 +313,7 @@ class SameCurrencyAndScaleTests(unittest.TestCase):
             run_forecast(data)
 
     def test_trillion_scale_alias_normalizes(self) -> None:
-        from research.target_measurement import normalize_target_bounds
+        from rf_forecast.engine.research.target_measurement import normalize_target_bounds
 
         low, high = normalize_target_bounds(
             {
@@ -331,7 +331,7 @@ class SameCurrencyAndScaleTests(unittest.TestCase):
 
 class LegacyRowShapeFreezeTests(unittest.TestCase):
     def test_legacy_keys_are_frozen_for_every_legacy_model(self) -> None:
-        from research.target_comparison import LEGACY_COMPARISON_ROW_KEYS
+        from rf_forecast.engine.research.target_comparison import LEGACY_COMPARISON_ROW_KEYS
 
         for model in (legacy_annual_model, legacy_approximately_model,
                       legacy_cumulative_model):
@@ -357,7 +357,7 @@ class LegacyRowShapeFreezeTests(unittest.TestCase):
 
     def test_typed_and_legacy_models_really_take_different_paths(self) -> None:
         """Guard against a fixture silently testing the wrong branch."""
-        from research.target_comparison import is_typed_target
+        from rf_forecast.engine.research.target_comparison import is_typed_target
 
         legacy = legacy_annual_model()["management_targets"][0]
         typed = typed_level_model()["management_targets"][0]

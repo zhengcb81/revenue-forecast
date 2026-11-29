@@ -19,7 +19,7 @@ for entry in (str(ROOT), str(ROOT / "scripts"), str(ROOT / "tools")):
     if entry not in sys.path:
         sys.path.insert(0, entry)
 
-from company_wiki_narrative_contracts import NarrativeTransportError  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_contracts import NarrativeTransportError  # noqa: E402
 
 if __package__:
     from . import audit  # noqa: E402

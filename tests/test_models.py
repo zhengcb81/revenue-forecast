@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from revenue_core import ForecastInputError, MODEL_DRIVER_DIMENSIONS, MODEL_SPECS, calculate_model_path  # noqa: E402
+from rf_forecast.engine.revenue_core import ForecastInputError, MODEL_DRIVER_DIMENSIONS, MODEL_SPECS, calculate_model_path  # noqa: E402
 from test_model_extensions import EXTENSION_CASES  # noqa: E402
 
 

@@ -1,6 +1,6 @@
 """ZR-710 acceptance tests: publication transaction + atomic write (REV-09).
 
-  C1  atomic write: _atomic_write_text writes via same-dir tmp + fsync +
+  C1  atomic write: the owner file adapter writes via same-dir tmp + fsync +
       os.replace; the target appears atomically; tmp is cleaned up.
   C2  fault injection: write failure / os.replace failure leave NO target
       file and NO tmp orphan; registry append failure reports an internal error with no
@@ -22,8 +22,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import revenue_forecast  # noqa: E402
-from publication_registry import RegistryError, _read_entries  # noqa: E402
+from rf_forecast.cli import revenue_forecast  # noqa: E402
+from rf_forecast.common.owner_atomic_io import replace_file_bytes  # noqa: E402
+from rf_forecast.reporting.publication_registry import RegistryError, _read_entries  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -33,7 +34,7 @@ from publication_registry import RegistryError, _read_entries  # noqa: E402
 
 def test_c1_atomic_write_complete(tmp_path):
     target = tmp_path / "out.json"
-    revenue_forecast._atomic_write_text(target, '{"ok": true}\n')
+    replace_file_bytes(target, b'{"ok": true}\n')
     assert json.loads(target.read_text(encoding="utf-8")) == {"ok": True}
     # no tmp leftovers
     assert [p.name for p in tmp_path.iterdir()] == ["out.json"]
@@ -42,7 +43,7 @@ def test_c1_atomic_write_complete(tmp_path):
 def test_c1_atomic_write_replaces_existing(tmp_path):
     target = tmp_path / "out.json"
     target.write_text("old", encoding="utf-8")
-    revenue_forecast._atomic_write_text(target, '{"new": 1}\n')
+    replace_file_bytes(target, b'{"new": 1}\n')
     assert json.loads(target.read_text(encoding="utf-8")) == {"new": 1}
     assert [p.name for p in tmp_path.iterdir()] == ["out.json"]
 
@@ -60,7 +61,7 @@ def test_c2_replace_failure_leaves_no_target(monkeypatch, tmp_path):
 
     monkeypatch.setattr(os, "replace", boom)
     with pytest.raises(OSError):
-        revenue_forecast._atomic_write_text(target, "data")
+        replace_file_bytes(target, b"data")
     assert not target.exists()
     assert [p.name for p in tmp_path.iterdir()] == []  # tmp cleaned
 
@@ -84,9 +85,9 @@ def test_c2_write_failure_leaves_no_target(monkeypatch, tmp_path):
         def fileno(self):
             return 0
 
-    monkeypatch.setattr("builtins.open", lambda *a, **k: _Boom())
+    monkeypatch.setattr(Path, "open", lambda *a, **k: _Boom())
     with pytest.raises(OSError):
-        revenue_forecast._atomic_write_text(target, "data")
+        replace_file_bytes(target, b"data")
     assert not target.exists()
 
 
@@ -105,7 +106,7 @@ def test_c2_registry_failure_exits_without_half_output(tmp_path, monkeypatch, ca
         ["revenue_forecast.py", str(input_file), "--output", str(out_file)],
     )
 
-    import publication_registry
+    from rf_forecast.reporting import publication_registry
 
     def boom_append(entry):  # noqa: ARG001
         raise RegistryError("injected registry failure")

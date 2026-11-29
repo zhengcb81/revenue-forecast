@@ -22,9 +22,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from revenue_core import ForecastInputError  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from research.input_quantities import (  # noqa: E402
+from rf_forecast.engine.revenue_core import ForecastInputError  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.engine.research.input_quantities import (  # noqa: E402
     build_sensitivity_test,
     convert_input_quantity,
     validate_input_quantity_record,
@@ -689,7 +689,7 @@ class HelperContractTests(unittest.TestCase):
 
     @staticmethod
     def _helper():
-        from research.input_quantities import validate_input_quantity_for_parameter
+        from rf_forecast.engine.research.input_quantities import validate_input_quantity_for_parameter
 
         return validate_input_quantity_for_parameter
 

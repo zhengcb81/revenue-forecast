@@ -4,9 +4,9 @@ import json
 import subprocess
 import pytest
 from test_company_wiki_source_reader_v2 import BODY, _ref, _receipt
-from company_wiki_source_reader_v2 import SourceVersionTransportError, open_source_version_v2
-from company_wiki_source_v2 import build_revenue_source_record_from_verified_read
-from company_wiki_source import CompanyWikiSourceError
+from rf_forecast.sources.company_wiki_source_reader_v2 import SourceVersionTransportError, open_source_version_v2
+from rf_forecast.sources.company_wiki_source_v2 import build_revenue_source_record_from_verified_read
+from rf_forecast.sources.company_wiki_source import CompanyWikiSourceError
 
 
 def opened(monkeypatch, tmp_path, kind, year):
@@ -58,7 +58,7 @@ def test_builder_alone_does_not_relax_financial_year(monkeypatch, tmp_path):
 
 
 def test_registered_official_preparation_uses_same_reader_no_ff(monkeypatch, tmp_path):
-    import source_preparation
+    from rf_forecast.sources import source_preparation
     receipt=_receipt()
     receipt["manifest"].update(document_kind="investor_relations",fiscal_year=None,fiscal_period=None,period_end=None)
     config=tmp_path/"catalog.yaml"

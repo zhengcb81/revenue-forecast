@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from revenue_core import ForecastInputError
-from forecast_application import run_forecast
+from rf_forecast.engine.revenue_core import ForecastInputError
+from rf_forecast.reporting.forecast_application import run_forecast
 from test_recognition_bridge import forecast_document
 from test_data_contract import finalize_contract
 
@@ -61,7 +61,7 @@ def test_mixed_rejects_activity_model():
     for scenario in data["segments"][0]["scenarios"].values():
         scenario["model"] = "unit_sales"
     # Validate the accounting boundary before trying incompatible driver IDs.
-    from forecast.segments import validate_recognition_metadata
+    from rf_forecast.engine.forecast.segments import validate_recognition_metadata
     with pytest.raises(ForecastInputError, match="direct_growth/direct_revenue"):
         validate_recognition_metadata(data["segments"][0],
             {s["source_id"]: s for s in data["sources"]},

@@ -29,9 +29,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "tests" / "fixtures" / "du8_comparison"))
 
-from revenue_core import ForecastInputError, canonical_sha256  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from research.target_comparison import (  # noqa: E402
+from rf_forecast.engine.revenue_core import ForecastInputError, canonical_sha256  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.engine.research.target_comparison import (  # noqa: E402
     LEGACY_COMPARISON_ROW_KEYS,
     compare_target_measurement,
 )
@@ -92,7 +92,7 @@ MODELS = {
 
 @pytest.mark.parametrize("name", sorted(MODELS))
 def test_public_entry_round_trip_validates_and_renders(tmp_path, name):
-    from revenue_report import render_markdown, validate_forecast_output
+    from rf_forecast.reporting.revenue_report import render_markdown, validate_forecast_output
 
     data = MODELS[name]()
     out_json, out_md, compute = _run_cli(data, tmp_path, version=f"du8-{name}-v1")
@@ -142,7 +142,7 @@ _TAMPER_CASES = [
 
 @pytest.mark.parametrize("name,field", _TAMPER_CASES)
 def test_tampered_published_comparison_field_is_refused(tmp_path, name, field):
-    from revenue_report import validate_forecast_output
+    from rf_forecast.reporting.revenue_report import validate_forecast_output
 
     data = MODELS[name]()
     result = run_forecast(data)
@@ -177,7 +177,7 @@ def test_tampered_published_comparison_field_is_refused(tmp_path, name, field):
 @pytest.mark.parametrize("name", sorted(MODELS))
 def test_tampered_comparison_is_also_refused_by_input_bound_validation(tmp_path, name):
     """``validate_published_forecast`` re-derives from the input and refuses too."""
-    from revenue_report import validate_published_forecast
+    from rf_forecast.reporting.revenue_report import validate_published_forecast
 
     data = MODELS[name]()
     result = run_forecast(data)
@@ -209,7 +209,7 @@ def _seed_registry(tmp_path: Path):
     append path — the same one the CLI uses. Returns the registry path and the
     exact bytes written, so a later run must leave them untouched.
     """
-    from publication_registry import _append
+    from rf_forecast.reporting.publication_registry import _append
 
     registry = tmp_path / "registry" / "publications.jsonl"
     environment = dict(os.environ)

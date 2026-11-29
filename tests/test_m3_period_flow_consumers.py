@@ -5,9 +5,9 @@ import sys
 from pathlib import Path
 import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from revenue_core import ForecastInputError, canonical_sha256
-from forecast_application import run_forecast
-from revenue_report import render_markdown, validate_published_forecast, validate_legacy_output
+from rf_forecast.engine.revenue_core import ForecastInputError, canonical_sha256
+from rf_forecast.reporting.forecast_application import run_forecast
+from rf_forecast.reporting.revenue_report import render_markdown, validate_published_forecast, validate_legacy_output
 from test_recognition_bridge import forecast_document
 from test_m3_period_flow_contract import add_flow_parameter
 
@@ -63,7 +63,7 @@ def test_report_discloses_partial_year_window_without_annualizing():
     (("2025-01-01", "2025-06-30"), 65, False),
 ])
 def test_parameter_fact_conflict_identity_includes_the_actual_time_window(second_window, second_value, allowed):
-    from revenue_core import validate_document
+    from rf_forecast.engine.revenue_core import validate_document
     data = forecast_document()
     data["schema_version"] = "3.9"
     definition = "Segment A recognized revenue"

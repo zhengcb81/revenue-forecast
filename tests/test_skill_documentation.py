@@ -29,7 +29,7 @@ from pathlib import Path
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SKILL_ROOT / "scripts"))
 
-from revenue_core import FORECAST_SCHEMA_VERSION  # noqa: E402
+from rf_forecast.engine.revenue_core import FORECAST_SCHEMA_VERSION  # noqa: E402
 
 # Match `python scripts/<name>.py <rest of line>` after backslash-continuation
 # lines have been joined into logical lines.

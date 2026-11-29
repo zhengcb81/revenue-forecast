@@ -21,7 +21,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import source_preparation as sp  # noqa: E402
+import rf_forecast.sources.source_preparation as sp  # noqa: E402
 
 REQUEST = {
     "schema_version": "1.1",
@@ -56,8 +56,8 @@ def _v2_handle() -> dict:
 
 def _patch_v2_read(monkeypatch):
     """Patch the verified reader + builder at their module attributes."""
-    import company_wiki_source_reader_v2 as reader_v2
-    import company_wiki_source_v2 as builder_v2
+    import rf_forecast.sources.company_wiki_source_reader_v2 as reader_v2
+    import rf_forecast.sources.company_wiki_source_v2 as builder_v2
 
     captured = {}
 
@@ -95,7 +95,7 @@ def _patch_v2_read(monkeypatch):
 
 
 def _tripwire_legacy(monkeypatch):
-    import company_wiki_source as cws
+    import rf_forecast.sources.company_wiki_source as cws
 
     def _blocked(*args, **kwargs):  # noqa: ARG001
         raise AssertionError(
@@ -293,7 +293,7 @@ def test_cli_default_forwards_catalog_config_and_tolerates_legacy_flag(
 def test_legacy_helper_is_isolated_non_production_fixture_entry(monkeypatch):
     """The legacy envelope parser survives only as an isolated fixture entry
     for historical offline replay; it is not reachable from the default path."""
-    import company_wiki_source as cws
+    import rf_forecast.sources.company_wiki_source as cws
 
     monkeypatch.setattr(cws, "select_artifact_roles", lambda handle: ([], []))
     monkeypatch.setattr(

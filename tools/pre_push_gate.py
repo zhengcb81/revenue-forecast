@@ -126,9 +126,9 @@ def _ci_commands(
     ]
     executor = [] if workers == 1 else ["-p", "xdist.plugin", "-n", str(workers), "--dist", "loadfile"]
     return [
-        ([sys.executable, "-m", "mypy", "scripts/contracts/", "scripts/schema_compatibility.py",
-          "scripts/filing_fetch_client.py", "scripts/trust_anchor.py",
-          "scripts/company_wiki_narrative_contracts.py"], "public contract types"),
+        ([sys.executable, "-m", "mypy", "scripts/rf_forecast/contracts/",
+          "scripts/rf_forecast/sources/filing_fetch_client.py", "scripts/rf_forecast/reporting/trust_anchor.py",
+          "scripts/rf_forecast/sources/company_wiki_narrative_contracts.py"], "public contract types"),
         ([*pytest, "--collect-only", "--s6-evidence", collected], "owner test inventory"),
         ([*pytest, *executor, "--durations=20", "--s6-evidence", executed], "owner offline behavior"),
         ([sys.executable, "-m", "tools.anti_trick_gate_spec", "coverage", "--revision", revision,

@@ -14,7 +14,7 @@ from .fixtures import (
     pub,
     identity,
 )
-from owner_file_lock import OwnerFileLock  # noqa: E402
+from rf_forecast.common.owner_file_lock import OwnerFileLock  # noqa: E402
 
 
 def test_native_stages_and_successful_whole_run_are_distinct(case):

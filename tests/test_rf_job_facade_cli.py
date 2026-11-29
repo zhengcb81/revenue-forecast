@@ -98,7 +98,7 @@ def hosted_runtime(request, tmp_path):
 
 def test_public_job_runs_actual_engine_then_replays_and_refuses_changed_source(tmp_path, hosted_runtime):
     if hosted_runtime != ROOT:
-        installed_facade = scan(hosted_runtime, ("scripts/rf_job_facade.py",))
+        installed_facade = scan(hosted_runtime, ("scripts/rf_forecast/jobs/rf_job_facade.py",))
         assert [issue.signal for issue in installed_facade.findings
                 if issue.rule == "AT-08" and issue.signal.startswith("production-test-double:")] == []
     deployment, body = _deployment(tmp_path)

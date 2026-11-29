@@ -27,7 +27,7 @@ from rf_filing_fixture import write_filing_reply
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from filing_fetch_client import (  # noqa: E402
+from rf_forecast.sources.filing_fetch_client import (  # noqa: E402
     _ClientError,
     load_filing_fetch_root,
     resolve_filing,
@@ -378,7 +378,7 @@ if __name__ == "__main__":
 
 
 def test_schema2_source_candidate_is_unwrapped(tmp_path):
-    import filing_fetch_client as client
+    import rf_forecast.sources.filing_fetch_client as client
     filing = {"status": "source_candidate", "source_ref": {"schema_version": "2.0"},
               "document_kind": "annual_report", "fiscal_year": 2025, "fiscal_period": "FY",
               "resolution_outcome": "reused_existing", "download_events": 0,
@@ -390,7 +390,7 @@ def test_schema2_source_candidate_is_unwrapped(tmp_path):
 
 
 def test_schema2_gap_keeps_provider_reason(tmp_path):
-    import filing_fetch_client as client
+    import rf_forecast.sources.filing_fetch_client as client
     import pytest
     payload = {"schema_version": "2.0", "status": "gap",
                "filing": {"status": "gap", "reason": "provider_unavailable"}}

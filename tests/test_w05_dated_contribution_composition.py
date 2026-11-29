@@ -26,8 +26,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 
-from contracts.evidence import Collector, ForecastInputError, MultiValidationError  # noqa: E402
-from revenue_core import validate_document  # noqa: E402
+from rf_forecast.contracts.evidence import Collector, ForecastInputError, MultiValidationError  # noqa: E402
+from rf_forecast.engine.revenue_core import validate_document  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 from test_w05_dated_contribution_contract import (  # noqa: E402
     DATED_SCHEMA,
@@ -226,7 +226,7 @@ class DatedCompositionTests(unittest.TestCase):
             parameter(data, "closing_equity")["period_start"] = "2026-01-01"
             parameter(data, "closing_equity")["period_end"] = "2026-12-31"
             validate_document(data)
-        from contracts.annual_consumption import validate_annual_consumption
+        from rf_forecast.contracts.annual_consumption import validate_annual_consumption
         stock = {"parameter_id": "closing_stock", "time_basis": "point_in_time",
                  "period": "FY2026", "dimension": "monetary_balance", "value": 800.0}
         consumers = {"schema_version": DATED_SCHEMA, "fiscal_year_end": "12-31",

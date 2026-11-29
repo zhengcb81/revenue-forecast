@@ -13,7 +13,7 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
-import filing_fetch_client as ffc  # noqa: E402
+import rf_forecast.sources.filing_fetch_client as ffc  # noqa: E402
 
 
 def test_invoke_filing_fetch_includes_redacted_stderr_on_non_json_failure(tmp_path, monkeypatch):

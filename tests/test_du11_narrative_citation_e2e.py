@@ -35,12 +35,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from company_wiki_narrative_contracts import (  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_contracts import (  # noqa: E402
     NarrativeTransportError, validate_narrative_response,
 )
-from company_wiki_narrative_reader import read_narrative_context  # noqa: E402
-from fix_hashes import apply_hash_fixes  # noqa: E402
-from source_narrative_context import consume_narrative_input  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_reader import read_narrative_context  # noqa: E402
+from rf_forecast.cli.fix_hashes import apply_hash_fixes  # noqa: E402
+from rf_forecast.sources.source_narrative_context import consume_narrative_input  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 
 WIRE = ROOT / "docs/plans/shared-reading-consumer-2026-10-14/fixtures"

@@ -24,8 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from contracts.evidence import ForecastInputError  # noqa: E402
-from revenue_core import MODEL_SPECS, calculate_model_path  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.engine.revenue_core import MODEL_SPECS, calculate_model_path  # noqa: E402
 from test_models import YEARS, make_parameters  # noqa: E402
 
 

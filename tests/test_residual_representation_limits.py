@@ -4,10 +4,10 @@ import json
 
 import pytest
 
-from filing_upstream_cause import failure_observation, parse_error_document, validated_filing_fetch_failure
-from revenue_backtest import create_snapshot, evaluate_snapshot
-from revenue_core import ForecastInputError, text_sha256
-from forecast_application import run_forecast
+from rf_forecast.sources.filing_upstream_cause import failure_observation, parse_error_document, validated_filing_fetch_failure
+from rf_forecast.reporting.revenue_backtest import create_snapshot, evaluate_snapshot
+from rf_forecast.engine.revenue_core import ForecastInputError, text_sha256
+from rf_forecast.reporting.forecast_application import run_forecast
 from test_backtest import actuals_document
 from test_du67_typed_builder_composition import money_target_document, rebuild_target
 from test_recognition_bridge import forecast_document
@@ -113,7 +113,7 @@ def test_invalid_optional_observation_does_not_erase_primary_failure():
 
 
 def test_availability_proof_has_no_text_length_permission():
-    from contracts.source_clock import validate_availability_evidence, SourceClockError
+    from rf_forecast.contracts.source_clock import validate_availability_evidence, SourceClockError
     from test_source_clock import proof
     value = proof('a' * 64)
     value['evidence_ref'] = 'urn:owner:capture:' + 'a' * 6000

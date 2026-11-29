@@ -26,9 +26,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from tools.legacy import processing_demand  # noqa: E402
-import publication_registry  # noqa: E402
-import revenue_forecast  # noqa: E402
-import source_preparation  # noqa: E402
+from rf_forecast.reporting import publication_registry  # noqa: E402
+from rf_forecast.cli import revenue_forecast  # noqa: E402
+from rf_forecast.sources import source_preparation  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 
 
@@ -164,8 +164,8 @@ def test_c4_demand_contract_matches_wiki_semantics():
 
 def test_c4_prepare_source_keeps_only_the_public_reuse_result(tmp_path, monkeypatch):
     """CWP owns processing; RF returns actual reuse without local shadow jobs."""
-    import company_wiki_source_reader_v2 as reader_v2
-    import company_wiki_source_v2 as builder_v2
+    import rf_forecast.sources.company_wiki_source_reader_v2 as reader_v2
+    import rf_forecast.sources.company_wiki_source_v2 as builder_v2
 
     def fake_run(command, **kwargs):  # noqa: ARG001
         payload = {
@@ -251,7 +251,7 @@ def test_c5_formal_entry_binds_result_and_receipt(tmp_path, monkeypatch):
     result = _fake_result()
     publication_registry.register_publication(result)
     entry = publication_registry._read_entries()[0]
-    from contracts.evidence import canonical_sha256
+    from rf_forecast.contracts.evidence import canonical_sha256
 
     assert entry["result_sha256"] == result["result_sha256"]
     assert entry["receipt_sha256"] == canonical_sha256(result["publication_receipt"])

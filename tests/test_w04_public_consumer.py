@@ -11,10 +11,10 @@ import pytest
 # Import standalone scripts and test fixtures after the explicit path bootstrap.
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from company_wiki_narrative_contracts import (  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_contracts import (  # noqa: E402
     NarrativeTransportError, canonical_bytes,
     validate_narrative_request, validate_narrative_response, validate_reference_response)
-from filing_upstream_cause import failure_observation  # noqa: E402
+from rf_forecast.sources.filing_upstream_cause import failure_observation  # noqa: E402
 from test_company_wiki_narrative_reader import _valid, _resign  # noqa: E402
 
 
@@ -150,7 +150,7 @@ def test_ff_typed_request_sibling_survives_without_changing_six_key_cause():
 
 @pytest.mark.parametrize("kind", ["investor_presentation", "investor_relations", "broker_research"])
 def test_pinned_nonperiod_null_fy_passes_registered_path_without_ff(kind, tmp_path):
-    from source_preparation import prepare_registered_source_result
+    from rf_forecast.sources.source_preparation import prepare_registered_source_result
     from test_company_wiki_source_v2 import _inputs, BODY
     ref, receipt, manifest = _inputs()
     manifest.update(document_kind=kind, fiscal_year=None, fiscal_period=None, period_end=None)
@@ -170,7 +170,7 @@ def test_pinned_nonperiod_null_fy_passes_registered_path_without_ff(kind, tmp_pa
 
 
 def test_unknown_kind_never_becomes_regulatory_filing():
-    from source_preparation import _revenue_source_type
+    from rf_forecast.sources.source_preparation import _revenue_source_type
     with pytest.raises(RuntimeError, match="unsupported_revenue_document_kind"):
         _revenue_source_type({"document_kind": "unknown"})
 
@@ -186,7 +186,7 @@ def _consumption_data(parent):
 
 
 def test_projected_rationale_reaches_derived_ancestor_and_actual_segment_formula(tmp_path):
-    from source_narrative_context import consume_narrative_input
+    from rf_forecast.sources.source_narrative_context import consume_narrative_input
     request, body, raw = projected_wire()
     context = validate_narrative_response(request, body, raw)
     value = context.to_dict()
@@ -217,7 +217,7 @@ def test_projected_rationale_reaches_derived_ancestor_and_actual_segment_formula
 
 
 def test_public_registered_candidate_needs_no_filing_fetch_resolution_fields(tmp_path):
-    from source_preparation import prepare_registered_source_result
+    from rf_forecast.sources.source_preparation import prepare_registered_source_result
     from test_company_wiki_source_v2 import _inputs, _candidate, BODY
     ref, receipt, manifest = _inputs()
     manifest.update(document_kind="broker_research", fiscal_year=None, fiscal_period=None, period_end=None)
@@ -252,8 +252,8 @@ def test_locale_manifest_and_preserved_declared_language_match_worker_family():
     ("latest_forbids_fiscal_year", "fiscal_year"), ("latest_reuse_requires_acquisition_limits", "acquisition_limits"),
     ("acquisition_limits_invalid", "acquisition_limits.max_cost_usd")])
 def test_typed_request_sibling_crosses_both_rf_error_envelopes(reason, path, capsys):
-    import filing_fetch_client as client
-    import source_preparation as prep
+    import rf_forecast.sources.filing_fetch_client as client
+    import rf_forecast.sources.source_preparation as prep
     diagnostic = {"schema_version": "filing-request-diagnostic/1", "reason": reason, "field_path": path}
     cause = {"schema_version": "filing-upstream-cause/1", "operation": "resolve", "code": "unknown",
              "provider_started": False, "usage_complete": None, "retry_scope": "none"}

@@ -87,8 +87,8 @@ def test_unreviewed_receipt_with_verified_raw_bytes_is_consumable(monkeypatch, t
 def test_verified_open_and_forecast_accept_optional_diagnostics(tmp_path, diagnostics):
     from datetime import date
 
-    from company_wiki_source_v2 import build_revenue_source_record_from_original
-    from revenue_core import validate_sources
+    from rf_forecast.sources.company_wiki_source_v2 import build_revenue_source_record_from_original
+    from rf_forecast.engine.revenue_core import validate_sources
 
     receipt = _receipt()
     receipt.pop("review")

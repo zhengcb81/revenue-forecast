@@ -12,9 +12,9 @@ from rf_filing_fixture import write_filing_reply
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
-import filing_fetch_client as client  # noqa: E402
-import source_preparation as prep  # noqa: E402
-from company_wiki_narrative_contracts import validate_narrative_response  # noqa: E402
+import rf_forecast.sources.filing_fetch_client as client  # noqa: E402
+import rf_forecast.sources.source_preparation as prep  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_contracts import validate_narrative_response  # noqa: E402
 
 
 def candidate(year=2026):
@@ -79,14 +79,14 @@ def golden_context():
 
 
 def test_real_span_claim_parameter_formula_dependency_and_metadata_is_not_consumed(tmp_path):
-    from source_narrative_context import consume_narrative_input
+    from rf_forecast.sources.source_narrative_context import consume_narrative_input
     from test_recognition_bridge import forecast_document
-    from forecast_application import run_forecast
+    from rf_forecast.reporting.forecast_application import run_forecast
     request, context = golden_context()
     data = forecast_document()
     source = data["sources"][0]
     source["capture"]["snapshot_sha256"] = request["narrative_ref"]["source_ref"]["content_sha256"]
-    from fix_hashes import apply_hash_fixes
+    from rf_forecast.cli.fix_hashes import apply_hash_fixes
     data["as_of_date"] = request["as_of_date"]
     apply_hash_fixes(data)
     pid = data["segments"][0]["scenarios"]["base"]["driver_parameter_ids"]["revenue"][0]
@@ -113,8 +113,8 @@ def test_real_span_claim_parameter_formula_dependency_and_metadata_is_not_consum
 
 
 def test_mixed_source_and_unavailable_never_fallback(tmp_path):
-    from source_narrative_context import consume_narrative_input
-    from company_wiki_narrative_contracts import NarrativeTransportError
+    from rf_forecast.sources.source_narrative_context import consume_narrative_input
+    from rf_forecast.sources.company_wiki_narrative_contracts import NarrativeTransportError
     request, context = golden_context()
     data = {"sources": [{"source_id": "x", "capture": {"snapshot_sha256": "0" * 64}}]}
     with patch("source_narrative_context.read_narrative_context", return_value=context):
@@ -149,7 +149,7 @@ def test_complete_v2_result_refuses_companion_storage_paths(tmp_path):
 @pytest.mark.parametrize(("name", "year", "period_end"), [("CalendarCo", 2025, "2025-12-31"), ("JanuaryCo", 2026, "2026-01-31")])
 def test_latest_verified_manifest_with_different_financial_calendars(tmp_path, name, year, period_end):
     from test_company_wiki_source_reader_v2 import _ref, _receipt, BODY
-    import company_wiki_source_reader_v2 as reader
+    import rf_forecast.sources.company_wiki_source_reader_v2 as reader
     receipt = _receipt()
     receipt["manifest"].update(display_name=name, fiscal_year=year, fiscal_period="FY", period_end=period_end)
     handle = candidate(year)
@@ -164,7 +164,7 @@ def test_latest_verified_manifest_with_different_financial_calendars(tmp_path, n
 @pytest.mark.parametrize("mutation", ["period", "future"])
 def test_latest_still_rejects_manifest_period_or_publication_conflict(tmp_path, mutation):
     from test_company_wiki_source_reader_v2 import _ref, _receipt, BODY
-    import company_wiki_source_reader_v2 as reader
+    import rf_forecast.sources.company_wiki_source_reader_v2 as reader
     receipt = _receipt()
     if mutation == "period":
         receipt["manifest"]["fiscal_year"] = 2026

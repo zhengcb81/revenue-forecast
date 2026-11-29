@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from test_recognition_bridge import forecast_document  # noqa: E402
-import lint_input  # noqa: E402
+from rf_forecast.cli import lint_input  # noqa: E402
 
 
 class LintTests(unittest.TestCase):

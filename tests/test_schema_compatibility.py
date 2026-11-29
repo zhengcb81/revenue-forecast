@@ -7,8 +7,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from revenue_core import ENGINE_VERSION, FORECAST_SCHEMA_VERSION, OPT_IN_SCHEMA_VERSION  # noqa: E402
-from schema_compatibility import (  # noqa: E402
+from rf_forecast.engine.revenue_core import ENGINE_VERSION, FORECAST_SCHEMA_VERSION, OPT_IN_SCHEMA_VERSION  # noqa: E402
+from rf_forecast.contracts.schema_compatibility import (  # noqa: E402
     require_validating_engine,
     supported_schema_versions,
     validating_engine_allowed,

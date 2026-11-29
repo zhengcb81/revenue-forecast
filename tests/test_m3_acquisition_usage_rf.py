@@ -19,9 +19,9 @@ from rf_subprocess_env import isolated_rf_subprocess_env
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-import filing_fetch_client as client  # noqa: E402
-import filing_upstream_cause as cause  # noqa: E402
-import source_preparation as prep  # noqa: E402
+import rf_forecast.sources.filing_fetch_client as client  # noqa: E402
+import rf_forecast.sources.filing_upstream_cause as cause  # noqa: E402
+import rf_forecast.sources.source_preparation as prep  # noqa: E402
 
 SECRET = "synthetic-m3-secret-no-real-key"
 

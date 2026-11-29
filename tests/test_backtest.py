@@ -9,21 +9,21 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from revenue_backtest import (
+from rf_forecast.reporting.revenue_backtest import (
     create_snapshot,
     evaluate_snapshot,
     validate_snapshot,
     write_new_json,
 )  # noqa: E402
-from revenue_core import (  # noqa: E402
+from rf_forecast.engine.revenue_core import (  # noqa: E402
     ENGINE_VERSION,
     ForecastInputError,
     build_host_receipt,
     canonical_sha256,
     text_sha256,
 )
-from forecast_application import run_forecast  # noqa: E402
-from revenue_report import validate_forecast_output  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_report import validate_forecast_output  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 
 
@@ -280,12 +280,12 @@ class BacktestTests(unittest.TestCase):
         # recompute every hash including the publication receipt's verification
         # context and the snapshot id, and confirm validate_snapshot rejects the
         # forgery through the strong (input-required) path.
-        from revenue_publication import (
+        from rf_forecast.reporting.revenue_publication import (
             VerificationContext,
             build_publication_receipt,
             expected_publication_gates,
         )
-        from revenue_report import validate_published_forecast
+        from rf_forecast.reporting.revenue_report import validate_published_forecast
 
         data = forecast_document()
         parameter_id = data["segments"][0]["scenarios"]["base"]["driver_parameter_ids"][
@@ -349,7 +349,7 @@ class BacktestTests(unittest.TestCase):
         # the input fingerprint; swapping both input and result while anchoring
         # to the legitimate input hash must stay REJECTED even after the shared
         # verify_input_binding refactor (R1.1).
-        from revenue_publication import (
+        from rf_forecast.reporting.revenue_publication import (
             VerificationContext,
             build_publication_receipt,
             expected_publication_gates,

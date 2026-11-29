@@ -29,13 +29,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from contracts.evidence import canonical_sha256  # noqa: E402
-from revenue_forecast import prepare_forecast  # noqa: E402
-from revenue_publication import (  # noqa: E402
+from rf_forecast.contracts.evidence import canonical_sha256  # noqa: E402
+from rf_forecast.cli.revenue_forecast import prepare_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_publication import (  # noqa: E402
     build_publication_receipt,
     validate_publication_receipt,
 )
-from revenue_report import render_markdown  # noqa: E402
+from rf_forecast.reporting.revenue_report import render_markdown  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 
 

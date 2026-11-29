@@ -12,7 +12,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from company_wiki_narrative_contracts import (  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_contracts import (  # noqa: E402
     NarrativeTransportError, validate_narrative_request, validate_narrative_response,
 )
 

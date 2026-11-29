@@ -173,7 +173,7 @@ def support_cell(diagnostics, segment, scenario, year):
 
 
 def diagnose_document(document):
-    from research_support_diagnostics import build_support_diagnostics
+    from rf_forecast.cli.research_support_diagnostics import build_support_diagnostics
 
     return build_support_diagnostics(document, "0" * 64)
 

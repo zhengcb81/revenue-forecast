@@ -9,9 +9,9 @@ from hashlib import sha256
 from pathlib import Path
 
 import pytest
-from owner_atomic_io import native_path, replace_file_bytes
-from rf_job_artifacts import selected_artifacts
-from rf_job_store import JobStore
+from rf_forecast.common.owner_atomic_io import native_path, replace_file_bytes
+from rf_forecast.jobs.rf_job_artifacts import selected_artifacts
+from rf_forecast.jobs.rf_job_store import JobStore
 from test_f4_failure_coverage import (
     SCRIPTS,
     env,
@@ -58,7 +58,7 @@ def test_late_compute_cannot_replace_selected_attempt_or_erase_its_own_history(t
         "from pathlib import Path\n"
         "import sys\n"
         f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
-        "import rf_job_worker, rf_job_cli, rf_job_store\n"
+        "from rf_forecast.jobs import rf_job_worker, rf_job_store\nfrom rf_forecast.cli import rf_job_cli\n"
         f"rf_job_worker._COMPUTE_SCRIPT = Path({str(fixture)!r})\n"
         "raise SystemExit(rf_job_cli.main())\n",
         encoding="utf-8",
@@ -158,7 +158,7 @@ def test_native_stage_diagnostics_are_structured_and_do_not_gate_owner_result(tm
         "from pathlib import Path\n"
         "import sys\n"
         f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
-        "import rf_job_worker, rf_job_cli, rf_job_store\n"
+        "from rf_forecast.jobs import rf_job_worker, rf_job_store\nfrom rf_forecast.cli import rf_job_cli\n"
         f"rf_job_worker._COMPUTE_SCRIPT = Path({str(fixture)!r})\n"
         + (block_logs if sink_blocked else "")
         + "raise SystemExit(rf_job_cli.main())\n",

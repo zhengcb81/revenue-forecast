@@ -12,10 +12,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from report_catalog import CatalogError, ReportCatalog, import_w09  # noqa: E402
-from owner_file_lock import OwnerFileLock  # noqa: E402
-from publication_registry import canonical_sha256  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
+from rf_forecast.catalog.report_catalog import CatalogError, ReportCatalog, import_w09  # noqa: E402
+from rf_forecast.common.owner_file_lock import OwnerFileLock  # noqa: E402
+from rf_forecast.reporting.publication_registry import canonical_sha256  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
 from test_recognition_bridge import forecast_document, add_parameter  # noqa: E402
 from test_data_contract import apply_parameter_contract, finalize_contract  # noqa: E402
 
@@ -327,7 +327,7 @@ def test_caller_receipt_must_match_owner_resolver_response(tmp_path):
 
 
 def test_cli_rejects_unmanaged_env_path_with_pathless_error(tmp_path, monkeypatch, capsys):
-    from report_catalog_cli import main
+    from rf_forecast.cli.report_catalog_cli import main
 
     forbidden = tmp_path / "private" / "catalog.jsonl"
     monkeypatch.setenv("REVENUE_REPORT_CATALOG", str(forbidden))
@@ -472,7 +472,7 @@ def test_catalog_can_append_after_writer_process_exits_under_lock(tmp_path):
         "import os,sys;"
         "from pathlib import Path;"
         "sys.path.insert(0,sys.argv[1]);"
-        "from report_catalog import ReportCatalog;"
+        "from rf_forecast.catalog.report_catalog import ReportCatalog;"
         "c=ReportCatalog(root=Path(sys.argv[2]),catalog_file=Path(sys.argv[3]));"
         "c._add_records_locked=lambda **_: os._exit(9);"
         "c.add_records(runs=[])"
@@ -537,7 +537,7 @@ def test_catalog_write_failure_preserves_previous_publication_and_retries_once(t
 
 
 def test_managed_catalog_history_is_not_an_individual_import_artifact(tmp_path, monkeypatch):
-    import report_catalog_artifacts as catalog_module
+    import rf_forecast.catalog.report_catalog_artifacts as catalog_module
 
     catalog, _, _, run, _, _ = _fixture(tmp_path)
     catalog.add_records(runs=[run])
@@ -554,7 +554,7 @@ def test_managed_catalog_history_is_not_an_individual_import_artifact(tmp_path, 
 
 
 def test_lineage_uses_public_read_port_without_catalog_or_filesystem_access(tmp_path):
-    from report_catalog_lineage import get_calculation_trace
+    from rf_forecast.catalog.report_catalog_lineage import get_calculation_trace
 
     catalog, original, result, run, attempt, report = _fixture(tmp_path)
     catalog.add_records(runs=[run], attempts=[attempt], reports=[report])

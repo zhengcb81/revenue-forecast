@@ -184,7 +184,7 @@ def test_six_refusal_sources_verbatim_identical():
 
 def test_rf_source_ref_requires_a_lowercase_sha256_before_reader_io(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(RF_SCRIPTS))
-    import company_wiki_source_reader_v2 as reader
+    import rf_forecast.sources.company_wiki_source_reader_v2 as reader
 
     source = json.loads((ROOT / "tests" / "fixtures" / "cwp_source_ref_v2.json").read_text(encoding="utf-8"))
     source["content_sha256"] = "A" * 64

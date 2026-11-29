@@ -7,10 +7,10 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from forecast.calc import base_segment_parameter_ids, collect_parameter_roles
-from research.native_dependencies import direct_parameter_cells, segment_roots
-from forecast_application import run_forecast
-from source_narrative_context import _formula_refs, consume_narrative_input
+from rf_forecast.engine.forecast.calc import base_segment_parameter_ids, collect_parameter_roles
+from rf_forecast.engine.research.native_dependencies import direct_parameter_cells, segment_roots
+from rf_forecast.reporting.forecast_application import run_forecast
+from rf_forecast.sources.source_narrative_context import _formula_refs, consume_narrative_input
 from test_data_contract import finalize_contract
 from test_recognition_bridge import add_parameter, forecast_document
 from test_revenue_constraints import _series
@@ -53,7 +53,7 @@ def test_actual_recognition_input_can_consume_a_verified_narrative(kind, tmp_pat
     source = data["sources"][0]
     source["capture"]["snapshot_sha256"] = request["narrative_ref"]["source_ref"]["content_sha256"]
     data["as_of_date"] = request["as_of_date"]
-    from fix_hashes import apply_hash_fixes
+    from rf_forecast.cli.fix_hashes import apply_hash_fixes
     apply_hash_fixes(data)
     before = run_forecast(deepcopy(data), mode="draft")
     binding = {"span_id": context.to_dict()["evidence_spans"][0]["span_id"],
@@ -119,7 +119,7 @@ def test_deep_derived_ancestry_is_bounded_and_preserves_true_driver_use():
 
 
 def test_staged_graph_preserves_dependencies_without_inventing_fiscal_cells():
-    from forecast.dependencies import parameter_uses
+    from rf_forecast.engine.forecast.dependencies import parameter_uses
     data = {"segments": [{"name": "DraftSegment", "scenarios": {"base": {
         "model": "direct_revenue", "driver_parameter_ids": {"revenue": ["bound"]}}}}]}
     index = {"bound": {"kind": "derived_fact", "input_parameter_ids": ["evidence_input"]},
@@ -172,7 +172,7 @@ def test_true_cross_segment_dependency_is_accepted_and_matches_real_shock(kind, 
 
 
 def test_fixed_weight_amount_and_branch_control_dependencies_are_distinct():
-    from forecast.dependencies import effective_segment_dependencies
+    from rf_forecast.engine.forecast.dependencies import effective_segment_dependencies
     data, pid = cross_segment_document("proportional")
     weights = {name: _series(data, name, {s: [0.5, 0.5] for s in ("low", "base", "high")}, "ratio")
                for name in ("Segment A", "Segment B")}
@@ -185,7 +185,7 @@ def test_fixed_weight_amount_and_branch_control_dependencies_are_distinct():
 
 
 def test_lagged_input_and_recognized_output_clocks_are_explicit():
-    from forecast.dependencies import effective_segment_dependencies, segment_parameter_uses
+    from rf_forecast.engine.forecast.dependencies import effective_segment_dependencies, segment_parameter_uses
     data, carry = recognized_document("carry")
     segment = data["segments"][0]
     driver = segment["scenarios"]["base"]["driver_parameter_ids"]["revenue"][0]
@@ -200,7 +200,7 @@ def test_lagged_input_and_recognized_output_clocks_are_explicit():
 
 
 def test_activity_tail_cannot_be_assigned_to_in_horizon_revenue_growth():
-    from contracts.evidence import ForecastInputError
+    from rf_forecast.contracts.evidence import ForecastInputError
     data, _ = recognized_document("carry")
     tail = data["segments"][0]["scenarios"]["base"]["driver_parameter_ids"]["revenue"][-1]
     data["growth_driver_tree"]["drivers"][0]["parameter_ids"] = [tail]
@@ -209,7 +209,7 @@ def test_activity_tail_cannot_be_assigned_to_in_horizon_revenue_growth():
 
 
 def test_elimination_does_not_import_an_unrelated_segments_value_roots():
-    from forecast.dependencies import effective_segment_dependencies
+    from rf_forecast.engine.forecast.dependencies import effective_segment_dependencies
     data = forecast_document()
     adjustments = _series(data, "signed", {s: [-5, -5] for s in ("low", "base", "high")}, "revenue")
     data["revenue_constraints"] = [{"constraint_id": "signed", "type": "elimination",

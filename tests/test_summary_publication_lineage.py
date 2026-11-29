@@ -4,9 +4,9 @@ from copy import deepcopy
 import pytest
 
 from test_narrative_summary_usage import example, choose, consume
-from forecast_application import run_forecast
-from revenue_report import render_markdown, _num, validate_published_forecast
-from revenue_backtest import create_snapshot
+from rf_forecast.reporting.forecast_application import run_forecast
+from rf_forecast.reporting.revenue_report import render_markdown, _num, validate_published_forecast
+from rf_forecast.reporting.revenue_backtest import create_snapshot
 
 
 @pytest.mark.parametrize("kind", ["raw", "projected", "assessed", "standalone"])
@@ -76,7 +76,7 @@ def test_nonzero_small_value_never_renders_as_zero(value):
     ],
 )
 def test_persisted_scope_source_and_native_dependency_tampering_is_rejected(fault):
-    from revenue_core import validate_document
+    from rf_forecast.engine.revenue_core import validate_document
 
     request, context, data, binding, summary = example()
     updated, _ = consume(request, context, data, [choose(binding, summary)])
@@ -138,7 +138,7 @@ def test_parameter_report_displays_its_actual_unit():
 
 @pytest.mark.parametrize("fault", ["present_null", "parameter_unlinked"])
 def test_adoption_requires_present_proof_and_parameter_backlink(fault):
-    from revenue_core import validate_document
+    from rf_forecast.engine.revenue_core import validate_document
 
     request, context, data, binding, summary = example()
     updated, _ = consume(request, context, data, [choose(binding, summary)])
@@ -162,10 +162,10 @@ def test_adoption_requires_present_proof_and_parameter_backlink(fault):
     "fault", ["parent_sha", "projection_id", "pointer", "byte_range"]
 )
 def test_projected_provenance_reuses_parent_pointer_and_byte_contract(fault):
-    from contracts.evidence import canonical_sha256
-    from company_wiki_narrative_contracts import SPAN_PREFIX
-    from narrative_citation_context import resolve_span, citation_dependency
-    from revenue_core import validate_document
+    from rf_forecast.contracts.evidence import canonical_sha256
+    from rf_forecast.sources.company_wiki_narrative_contracts import SPAN_PREFIX
+    from rf_forecast.sources.narrative_citation_context import resolve_span, citation_dependency
+    from rf_forecast.engine.revenue_core import validate_document
 
     request, context, data, binding, summary = example("projected")
     updated, _ = consume(request, context, data, [choose(binding, summary)])

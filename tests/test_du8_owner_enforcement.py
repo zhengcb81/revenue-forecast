@@ -42,11 +42,11 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(0, str(ROOT / "tests" / "fixtures" / "du8_comparison"))
 
-from revenue_core import ForecastInputError, canonical_sha256  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from revenue_report import validate_forecast_output, validate_published_forecast  # noqa: E402
-import revenue_report  # noqa: E402
-from research import target_comparison  # noqa: E402
+from rf_forecast.engine.revenue_core import ForecastInputError, canonical_sha256  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_report import validate_forecast_output, validate_published_forecast  # noqa: E402
+from rf_forecast.reporting import revenue_report  # noqa: E402
+from rf_forecast.engine.research import target_comparison  # noqa: E402
 from models import legacy_annual_model, legacy_approximately_model  # noqa: E402
 
 
@@ -62,7 +62,7 @@ def _reseal(result: dict) -> dict:
     out = copy.deepcopy(result)
     receipt = out.get("publication_receipt")
     if isinstance(receipt, dict):
-        from revenue_publication import _payload_sha256, _receipt_sha256
+        from rf_forecast.reporting.revenue_publication import _payload_sha256, _receipt_sha256
 
         receipt.pop("receipt_sha256", None)
         receipt.pop("validated_payload_sha256", None)
@@ -78,7 +78,7 @@ class _OwnerSpy:
     """Patch every namespace that imported the owner, and count the calls.
 
     The report and the producer each bind the name at import time
-    (``from research.target_comparison import compare_target_measurement``), so
+    (``from rf_forecast.engine.research.target_comparison import compare_target_measurement``), so
     patching only the defining module would not intercept them. All namespaces
     that hold a reference are patched.
     """

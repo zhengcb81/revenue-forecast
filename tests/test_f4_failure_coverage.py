@@ -9,7 +9,7 @@ import sys
 import pytest
 
 from test_rf_job_facade_cli import _deployment, _request
-from owner_atomic_io import native_path
+from rf_forecast.common.owner_atomic_io import native_path
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 

@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from revenue_core import ForecastInputError, canonical_sha256, validate_document  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from revenue_report import validate_published_forecast  # noqa: E402
+from rf_forecast.engine.revenue_core import ForecastInputError, canonical_sha256, validate_document  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_report import validate_published_forecast  # noqa: E402
 from test_data_contract import finalize_contract  # noqa: E402
 from test_recognition_bridge import add_parameter, forecast_document  # noqa: E402
 
@@ -163,7 +163,7 @@ def test_shocked_descendant_obeys_stock_flow_and_formal_base_obeys_ordering():
     finalize_contract(data)
     with pytest.raises(ForecastInputError, match="stock-flow balance"):
         run_forecast(data)
-    from forecast.calc import refresh_derived_descendants
+    from rf_forecast.engine.forecast.calc import refresh_derived_descendants
 
     # One-variable sensitivity is a conditional diagnostic and may exceed the
     # original scenario bracket. Formal authored Base still must be ordered.
@@ -210,7 +210,7 @@ def test_constraint_ancestor_refreshes_cap_and_low_only_constraint_is_ineligible
 
 
 def test_completeness_gate_includes_consumed_assumption_ancestors():
-    from forecast.calc import scenario_forecast_parameter_ids
+    from rf_forecast.engine.forecast.calc import scenario_forecast_parameter_ids
 
     data, root, _ = h2_document()
     params = index(data)

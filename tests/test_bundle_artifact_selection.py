@@ -21,7 +21,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-from company_wiki_source import (  # noqa: E402
+from rf_forecast.sources.company_wiki_source import (  # noqa: E402
     CompanyWikiSourceError,
     build_revenue_source_record,
     select_reusable_artifacts,
@@ -167,7 +167,7 @@ def test_non_dict_artifact_entry_skipped(tmp_path):
 
 def test_build_record_iso_date_rejects_noncanonical(tmp_path):
     """_iso_date non-canonical form raises (line 80-81 coverage)."""
-    from company_wiki_source import CompanyWikiSourceError as E
+    from rf_forecast.sources.company_wiki_source import CompanyWikiSourceError as E
 
     handle = _bundle_handle()
     with pytest.raises(E):
@@ -183,7 +183,7 @@ def test_build_record_iso_date_rejects_noncanonical(tmp_path):
 
 def test_build_record_error_branches(tmp_path):
     """Cover build_revenue_source_record fail-closed branches."""
-    from company_wiki_source import CompanyWikiSourceError as E
+    from rf_forecast.sources.company_wiki_source import CompanyWikiSourceError as E
     import hashlib
 
     body = b"%PDF-1.4 fake"
@@ -252,7 +252,7 @@ def test_revenue_forecast_cli_version_and_input_error(tmp_path, monkeypatch):
 
     repo = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(repo / "scripts"))
-    import revenue_forecast as rf
+    import rf_forecast.cli.revenue_forecast as rf
 
     # --version branch
     monkeypatch.setattr(sys, "argv", ["revenue_forecast", "--version"])

@@ -21,23 +21,23 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from asset_ownership import (  # noqa: E402
+from rf_forecast.common.asset_ownership import (  # noqa: E402
     apply_ownership_share,
     effective_group_share,
 )
-from commercial_terms import (  # noqa: E402
+from rf_forecast.engine.commercial_terms import (  # noqa: E402
     calculate_net_revenue,
     validate_commercial_terms,
 )
-from internal_flow import (  # noqa: E402
+from rf_forecast.engine.internal_flow import (  # noqa: E402
     eliminate_internal_revenue,
     validate_internal_flow,
 )
-from mine_year_operation import (  # noqa: E402
+from rf_forecast.engine.mine_year_operation import (  # noqa: E402
     derive_saleable_volume,
     validate_mine_year_operation,
 )
-from reconciliation import (  # noqa: E402
+from rf_forecast.engine.reconciliation import (  # noqa: E402
     gap_report,
     reconcile_layer,
 )

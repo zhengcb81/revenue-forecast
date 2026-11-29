@@ -35,8 +35,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from model_extensions import EXTENSION_OPENING_BALANCES, build_extension_specs  # noqa: E402
-from model_registry import MODEL_REGISTRY, ModelRegistryError, ModelSpec, build_registry  # noqa: E402
+from rf_forecast.engine.model_extensions import EXTENSION_OPENING_BALANCES, build_extension_specs  # noqa: E402
+from rf_forecast.engine.model_registry import MODEL_REGISTRY, ModelRegistryError, ModelSpec, build_registry  # noqa: E402
 
 # The eight archetypes added by this batch.  This is the card pack's identity list,
 # not a value read back from the registry under test.

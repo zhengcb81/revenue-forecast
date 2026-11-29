@@ -21,8 +21,8 @@ def _build_env(tmp_path: Path, *, accounting_basis: str = "IFRS",
               left_coordinates: list[dict[str, Any]] | None = None,
               right_coordinates: list[dict[str, Any]] | None = None,
               long_excerpt: str | None = None) -> dict[str, Any]:
-    from report_catalog_scope_binding import ScopeBindingStore, build_scope_binding
-    from report_catalog_subject_resolver import FrozenSubjectResolver, validate_subject_snapshot
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeBindingStore, build_scope_binding
+    from rf_forecast.catalog.report_catalog_subject_resolver import FrozenSubjectResolver, validate_subject_snapshot
 
     def calendar(year: int) -> tuple[str | None, str | None]:
         if not explicit_dates:

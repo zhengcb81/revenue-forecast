@@ -10,14 +10,14 @@ sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests")]
 
 import pytest  # noqa: E402
 
-from contracts.evidence import (  # noqa: E402
+from rf_forecast.contracts.evidence import (  # noqa: E402
     Collector,
     collect_mode,
     ForecastInputError,
     valid_source_url,
 )
-from contracts.document import validate_sources  # noqa: E402
-from company_wiki_source import CompanyWikiSourceError  # noqa: E402
+from rf_forecast.contracts.document import validate_sources  # noqa: E402
+from rf_forecast.sources.company_wiki_source import CompanyWikiSourceError  # noqa: E402
 from test_company_wiki_source_v2 import _inputs, _build, SOURCE  # noqa: E402
 
 AS_OF = date(2026, 9, 27)
@@ -233,7 +233,7 @@ def test_mutated_original_contract_is_rejected(change, tmp_path):
         record["capture"]["host_receipt"][key] = "unrelated"
     # Re-hash only caller-owned receipts to distinguish broken binding from a
     # trivial stale self-hash. This does not pretend to authenticate CWP.
-    from contracts.evidence import canonical_sha256
+    from rf_forecast.contracts.evidence import canonical_sha256
 
     host = record["capture"]["host_receipt"]
     host["receipt_sha256"] = canonical_sha256(

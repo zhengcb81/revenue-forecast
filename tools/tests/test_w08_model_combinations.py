@@ -292,7 +292,7 @@ def test_same_currency_scaling_is_exact_and_not_a_wrong_scale(engine):
 def test_unwritten_unit_is_unknown_not_a_guessed_rate(engine):
     """HKD is a written unit name but still never FX-guessed into USD, and a
     genuinely unwritten spelling stays an unknown unit, never a guessed alias."""
-    from contracts.evidence import ForecastInputError
+    from rf_forecast.contracts.evidence import ForecastInputError
 
     with pytest.raises(ForecastInputError, match="incompatible unit conversion"):
         engine.convert_input_quantity_strict(
@@ -306,7 +306,7 @@ def test_unwritten_unit_is_unknown_not_a_guessed_rate(engine):
 
 
 def test_cross_currency_never_auto_converts(engine):
-    from contracts.evidence import ForecastInputError
+    from rf_forecast.contracts.evidence import ForecastInputError
 
     with pytest.raises(ForecastInputError, match="incompatible unit conversion"):
         engine.convert_input_quantity_strict(
@@ -348,7 +348,7 @@ def test_cross_fy_two_quarter_bridge_is_a_real_hand_identity(quality_input):
 
 
 def test_invalid_fiscal_year_end_is_refused_not_windowed(engine):
-    from contracts.evidence import ForecastInputError
+    from rf_forecast.contracts.evidence import ForecastInputError
 
     data, _observe = CB._build_quality_wrong_fye()
     with pytest.raises(ForecastInputError, match="fiscal_year_end"):
@@ -356,7 +356,7 @@ def test_invalid_fiscal_year_end_is_refused_not_windowed(engine):
 
 
 def test_missing_quarter_is_never_zero_filled(engine):
-    from revenue_core import ForecastInputError
+    from rf_forecast.engine.revenue_core import ForecastInputError
 
     data, _ = CB._build_quality_zero_filled()
     derived = next(
@@ -368,7 +368,7 @@ def test_missing_quarter_is_never_zero_filled(engine):
 
 
 def test_same_flow_added_twice_is_detectable(engine):
-    from revenue_core import ForecastInputError
+    from rf_forecast.engine.revenue_core import ForecastInputError
 
     data, _ = CB._build_quality_double_count()
     derived = next(
@@ -462,7 +462,7 @@ def test_gross_minus_one_elimination_is_the_net_identity():
 
 def test_elimination_must_be_non_positive(runtime):
     """A positive 'elimination' is the double-count pattern the engine refuses."""
-    from contracts.evidence import ForecastInputError
+    from rf_forecast.contracts.evidence import ForecastInputError
 
     data, _observe = CB._build_net_of_cannibalization()
     for p in data["parameters"]:
@@ -507,7 +507,7 @@ def test_cumulative_counter_never_relabels_as_annual():
 
 def test_unobserved_actual_wape_is_null_not_zero():
     """No observations => WAPE is null; reporting 0 would be a fabricated skill."""
-    from revenue_backtest import _summarize_records
+    from rf_forecast.reporting.revenue_backtest import _summarize_records
 
     summary = _summarize_records([])
     assert summary["observations"] == 0

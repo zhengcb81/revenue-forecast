@@ -131,7 +131,7 @@ def main() -> int:
     # ---- STEP 3: output is a strong-validated formal artifact ----
     sys.path.insert(0, str(REPO / "scripts"))
     try:
-        from revenue_report import validate_published_forecast  # noqa: E402
+        from rf_forecast.reporting.revenue_report import validate_published_forecast  # noqa: E402
         validate_published_forecast(r, data)
         _report("  ok   STEP 3: output strong-validated (publication receipt recomputed)")
     except Exception as exc:

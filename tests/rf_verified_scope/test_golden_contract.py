@@ -9,7 +9,7 @@ from rf_verified_scope import fixtures as fx
 
 
 def compare(env):
-    from report_catalog_verified_compare import compare_verified_scope
+    from rf_forecast.catalog.report_catalog_verified_compare import compare_verified_scope
 
     return compare_verified_scope(env["request"], catalog=env["catalog"],
                                   subject_resolver=env["resolver"], store=env["store"])
@@ -47,8 +47,8 @@ def test_golden_scope_binds_every_public_dimension(build_env, tmp_path, accounti
 
 
 def test_binding_id_reproduces_full_public_dto_without_hidden_clock(build_env, tmp_path):
-    from contracts.evidence import canonical_sha256
-    from report_catalog_scope_binding import validate_scope_binding
+    from rf_forecast.contracts.evidence import canonical_sha256
+    from rf_forecast.catalog.report_catalog_scope_binding import validate_scope_binding
 
     env = build_env(tmp_path)
     binding = validate_scope_binding(env["left"], catalog=env["catalog"],

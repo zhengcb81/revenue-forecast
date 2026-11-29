@@ -12,12 +12,12 @@ import pytest
 from b34_publication.fixtures import (
     doc, freeze_frame, native_events, raw_json, write,
 )
-from contracts.evidence import build_host_receipt
-from publication_registry import canonical_sha256
-from report_catalog import CatalogError
-from report_catalog_research_attempt import _Observation
-from report_catalog_research_publication import publication_layout
-from report_catalog_research_publication_sources import (
+from rf_forecast.contracts.evidence import build_host_receipt
+from rf_forecast.reporting.publication_registry import canonical_sha256
+from rf_forecast.catalog.report_catalog import CatalogError
+from rf_forecast.catalog.report_catalog_research_attempt import _Observation
+from rf_forecast.catalog.report_catalog_research_publication import publication_layout
+from rf_forecast.catalog.report_catalog_research_publication_sources import (
     EVENT_KIND, NATIVE_MODULES, SCHEMA, retained_response, validate_source_evidence,
     validator_program,
 )
@@ -204,37 +204,61 @@ def test_body_reader_uses_exact_source_and_response(case):
     assert rejected.value.code == "research_publication_invalid"
 
 
+def _freeze_read_port(case, args, seal):
+    from rf_forecast.catalog.report_catalog_artifacts import CatalogArtifactStore
+
+    root = case["root"]
+    report = {"report_id": "rf-retained", "run_id": args["run"].name, "company": {}}
+    seal_file = root / "retained-source-seal.json"
+    write(seal_file, {**seal, **report, "schema_version": "rf-research-publication-admission/1",
+                      "company": {"entity_id": None, "listing_id": None, "analysis_subject_id": None}})
+    reference = CatalogArtifactStore(root).bind(seal_file)
+    entry = {"schema_version": "rf-report-catalog/1", "prev_line_sha256": None,
+             "runs": [{"run_id": report["run_id"], "source_evidence": reference,
+                       "artifact_revision": reference["bytes_sha256"]}], "attempts": [], "reports": []}
+    journal = root / "retained-catalog.jsonl"
+    line = {**entry, "line_sha256": canonical_sha256(entry)}
+    journal.write_text(json.dumps(line, separators=(",", ":")) + "\n", encoding="utf-8")
+    return report, journal
+
+
 def test_sealed_source_cold_read_does_not_load_publication_admission(case):
     args = prepared(case)
     recovery = validate_source_evidence(**args)
     source = args["source_input"]["sources"][3]
     seal = {"source_recovery": recovery, "input_observations": args["obs"].manifest()}
+    report, journal = _freeze_read_port(case, args, seal)
     program = """
 import json
 from pathlib import Path
 import sys
-from types import SimpleNamespace
 
 sys.path.insert(0, sys.argv[1])
-from report_catalog_lineage import Sources
+
+class BlockAdmission:
+    def find_spec(self, name, *_args):
+        if name in {
+            "rf_forecast.catalog.report_catalog",
+            "rf_forecast.catalog.report_catalog_research_publication",
+            "rf_forecast.catalog.report_catalog_research_publication_sources",
+            "rf_forecast.catalog.report_catalog_research_attempt",
+        }:
+            raise ImportError("cold native read loaded publication admission: " + name)
+
+sys.meta_path.insert(0, BlockAdmission())
+from rf_forecast.catalog.report_catalog_artifacts import CatalogArtifactStore
+from rf_forecast.catalog.report_catalog_journal import CatalogJournal
+from rf_forecast.catalog.report_catalog_filesystem import FilesystemCatalogRepository
 
 spec = json.load(sys.stdin)
-reader = Sources.__new__(Sources)
-reader.catalog = SimpleNamespace(root=Path(spec["root"]))
-reader.report = {"run_id": spec["run_id"]}
-reader.bodies = {}
-reader.publication_seal = lambda: spec["seal"]
-body = reader._captured_body(spec["source"])
-assert body == b"Complete synthetic official result 2"
-assert reader.bodies == {spec["source"]["source_id"]: body}
-for module in ("report_catalog", "report_catalog_research_publication",
-               "report_catalog_research_publication_sources", "report_catalog_research_attempt"):
-    assert module not in sys.modules, f"cold source read loaded publication admission: {module}"
+root = Path(spec["root"])
+reader = FilesystemCatalogRepository(root, CatalogArtifactStore(root), CatalogJournal(Path(spec["journal"])))
+assert reader.read_retained_source(spec["report"], spec["source"]) == b"Complete synthetic official result 2"
 """
     result = subprocess.run(
         [sys.executable, "-I", "-B", "-c", program, str(ROOT / "scripts")],
-        cwd=case["root"], input=json.dumps({"root": str(case["root"]), "run_id": args["run"].name,
-                                            "seal": seal, "source": source}),
+        cwd=case["root"], input=json.dumps({"root": str(case["root"]), "journal": str(journal),
+                                            "report": report, "source": source}),
         capture_output=True, encoding="utf-8", timeout=20, check=False,
     )
     assert result.returncode == 0, result.stderr
@@ -242,8 +266,9 @@ for module in ("report_catalog", "report_catalog_research_publication",
 
 @pytest.mark.parametrize("mutation", [None, "sealed_hash", "missing_observation", "foreign_source", "transport_changed"])
 def test_lineage_reads_only_source_selected_sealed_bytes(case, mutation):
-    from types import SimpleNamespace
-    from report_catalog_lineage import Sources
+    from rf_forecast.catalog.report_catalog_artifacts import CatalogArtifactStore
+    from rf_forecast.catalog.report_catalog_journal import CatalogJournal
+    from rf_forecast.catalog.report_catalog_filesystem import FilesystemCatalogRepository
 
     args = prepared(case)
     recovery = validate_source_evidence(**args)
@@ -260,15 +285,12 @@ def test_lineage_reads_only_source_selected_sealed_bytes(case, mutation):
         source["source_id"] = "foreign"
     elif mutation == "transport_changed":
         path.write_bytes(path.read_bytes() + b" ")
-    reader = Sources.__new__(Sources)
-    reader.catalog = SimpleNamespace(root=case["root"])
-    reader.report = {"run_id": args["run"].name}
-    reader.bodies = {}
-    reader.publication_seal = lambda: seal
+    report, journal = _freeze_read_port(case, args, seal)
+    root = case["root"]
+    reader = FilesystemCatalogRepository(root, CatalogArtifactStore(root), CatalogJournal(journal))
     if mutation is None:
-        assert reader._captured_body(source) == b"Complete synthetic official result 2"
-        assert reader.bodies[source["source_id"]] == b"Complete synthetic official result 2"
-        assert reader._captured_body(args["source_input"]["sources"][0]) is None
+        assert reader.read_retained_source(report, source) == b"Complete synthetic official result 2"
+        assert reader.read_retained_source(report, args["source_input"]["sources"][0]) is None
     else:
         with pytest.raises(CatalogError):
-            reader._captured_body(source)
+            reader.read_retained_source(report, source)

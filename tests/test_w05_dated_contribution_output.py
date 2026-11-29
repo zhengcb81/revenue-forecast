@@ -28,15 +28,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 
-from contracts.evidence import ForecastInputError  # noqa: E402
-from revenue_core import ENGINE_VERSION, SKILL_VERSION, canonical_sha256, validate_document  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from revenue_report import (  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.engine.revenue_core import ENGINE_VERSION, SKILL_VERSION, canonical_sha256, validate_document  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_report import (  # noqa: E402
     render_markdown,
     validate_forecast_output,
     validate_published_forecast,
 )
-from schema_compatibility import (  # noqa: E402
+from rf_forecast.contracts.schema_compatibility import (  # noqa: E402
     SCHEMA_EMIT_ENGINES,
     require_validating_engine,
     validating_engine_allowed,
@@ -205,7 +205,7 @@ class DatedContributionForecastTests(unittest.TestCase):
         import os
         import tempfile
 
-        from revenue_backtest import create_snapshot, validate_snapshot
+        from rf_forecast.reporting.revenue_backtest import create_snapshot, validate_snapshot
 
         data = schema_3_10_document()
         add_window_parameter(

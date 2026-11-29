@@ -16,10 +16,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from rf_job_worker import AttemptOutcome  # noqa: E402
-from rf_job_contract import JobFacadeError  # noqa: E402
-from rf_job_deployment import Deployment  # noqa: E402
-from rf_job_facade import JobFacade  # noqa: E402
+from rf_forecast.jobs.rf_job_worker import AttemptOutcome  # noqa: E402
+from rf_forecast.jobs.rf_job_contract import JobFacadeError  # noqa: E402
+from rf_forecast.jobs.rf_job_deployment import Deployment  # noqa: E402
+from rf_forecast.jobs.rf_job_facade import JobFacade  # noqa: E402
 
 from doubles.rf_job_runner import FakeStageRunner, SimulatedProcessDeath  # noqa: E402
 from test_rf_job_facade import (  # noqa: E402
@@ -155,7 +155,7 @@ def test_cost_not_applicable_before_any_attempt(tmp_path):
 
 
 def test_deployment_rejects_negative_cost_limit(tmp_path):
-    from rf_job_deployment import Deployment as _D
+    from rf_forecast.jobs.rf_job_deployment import Deployment as _D
     bad = {
         "schema_version": "rf-job-deployment/1",
         "python": sys.executable,

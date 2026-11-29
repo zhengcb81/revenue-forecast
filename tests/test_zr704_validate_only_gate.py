@@ -26,7 +26,7 @@ from rf_subprocess_env import isolated_rf_subprocess_env
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import publication_registry  # noqa: E402
+from rf_forecast.reporting import publication_registry  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 
 
@@ -113,7 +113,7 @@ def test_c4_preexisting_registry_unchanged(tmp_path, monkeypatch):
     reg_path = tmp_path / "publications.jsonl"
     monkeypatch.setenv("REVENUE_PUBLICATION_REGISTRY", str(reg_path))
     # seed a real entry (draft mode avoids auto-registration)
-    from revenue_forecast import prepare_forecast
+    from rf_forecast.cli.revenue_forecast import prepare_forecast
     result = prepare_forecast(forecast_document(), mode="draft")
     publication_registry.register_publication(result, note="pre-seed")
     entries_before = publication_registry._read_entries()

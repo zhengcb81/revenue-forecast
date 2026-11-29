@@ -15,19 +15,19 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from contracts.evidence import (  # noqa: E402
+from rf_forecast.contracts.evidence import (  # noqa: E402
     ForecastInputError,
     build_host_receipt,
     validate_host_receipt,
 )
-import revenue_attestation  # noqa: E402
-from revenue_attestation import (  # noqa: E402
+from rf_forecast.reporting import revenue_attestation  # noqa: E402
+from rf_forecast.reporting.revenue_attestation import (  # noqa: E402
     attestation_capability,
     attestation_last_failure,
     request_publication_attestation,
 )
-from revenue_core import canonical_sha256  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
+from rf_forecast.engine.revenue_core import canonical_sha256  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 
 
@@ -191,7 +191,7 @@ class AttestationTests(unittest.TestCase):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import (
             Ed25519PrivateKey,
         )
-        from revenue_publication import (
+        from rf_forecast.reporting.revenue_publication import (
             PUBLICATION_ATTESTATION_ALGORITHM,
             PUBLICATION_ATTESTATION_SCHEMA_VERSION,
             validate_publication_attestation,

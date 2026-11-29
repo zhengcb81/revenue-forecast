@@ -26,14 +26,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from company_wiki_narrative_contracts import (  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_contracts import (  # noqa: E402
     NarrativeTransportError, _context_from_verified, canonical_bytes, validate_narrative_response,
 )
-from company_wiki_narrative_reader import read_narrative_context  # noqa: E402
-from fix_hashes import apply_hash_fixes  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from revenue_core import validate_document  # noqa: E402
-from source_narrative_context import consume_narrative_input  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_reader import read_narrative_context  # noqa: E402
+from rf_forecast.cli.fix_hashes import apply_hash_fixes  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.engine.revenue_core import validate_document  # noqa: E402
+from rf_forecast.sources.source_narrative_context import consume_narrative_input  # noqa: E402
 from test_company_wiki_source_reader_v2 import _ref  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 
@@ -449,7 +449,7 @@ def test_d4_projected_context_handover_checks_the_issuer_constraint():
 
 def _verified_source(document):
     """In-process verified read; the full-chain test replaces it with a real prepare."""
-    from company_wiki_source_v2 import build_revenue_source_record_from_verified_read
+    from rf_forecast.sources.company_wiki_source_v2 import build_revenue_source_record_from_verified_read
     from test_company_wiki_source_reader_v2 import BODY, _receipt
 
     raw_receipt = _receipt()
@@ -531,7 +531,7 @@ def test_d4_build_auditable_case_forwards_the_narrative_reader_port(tmp_path):
 
 def test_d4_prepared_source_reaches_adoption_through_replaceable_ports(tmp_path, monkeypatch):
     """The card's pass criterion: prepare, real consume, RF validation, report."""
-    from source_preparation import prepare_registered_source_result
+    from rf_forecast.sources.source_preparation import prepare_registered_source_result
     from test_company_wiki_source_v2 import _candidate
     from test_company_wiki_source_reader_v2 import BODY, _receipt
     from test_research_evidence_roles import calibrated_document
@@ -622,7 +622,7 @@ def test_d4_run_narrative_consumption_e2e_forwards_the_narrative_reader_port(tmp
 # ---------------------------------------------------------------------------
 
 def test_d4_default_reader_route_is_unchanged_when_no_port_is_given(tmp_path):
-    from company_wiki_narrative_reader import _command
+    from rf_forecast.sources.company_wiki_narrative_reader import _command
 
     request, _command_line, _wire_dir, config, value = _port(tmp_path)
     assert _command(config, "read", None)[1:4] == [

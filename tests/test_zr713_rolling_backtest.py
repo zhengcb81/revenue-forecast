@@ -20,9 +20,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from contracts.evidence import ForecastInputError  # noqa: E402
-from revenue_backtest import create_snapshot  # noqa: E402
-from rolling_backtest import (  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.reporting.revenue_backtest import create_snapshot  # noqa: E402
+from rf_forecast.engine.rolling_backtest import (  # noqa: E402
     LEVELS,
     MIN_WINDOWS,
     run_rolling_backtest,

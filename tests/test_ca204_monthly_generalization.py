@@ -41,15 +41,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from asset_ownership import effective_group_share  # noqa: E402
-from commercial_terms import calculate_net_revenue, validate_commercial_terms  # noqa: E402
-from mine_year_operation import (  # noqa: E402
+from rf_forecast.common.asset_ownership import effective_group_share  # noqa: E402
+from rf_forecast.engine.commercial_terms import calculate_net_revenue, validate_commercial_terms  # noqa: E402
+from rf_forecast.engine.mine_year_operation import (  # noqa: E402
     derive_saleable_volume,
     validate_mine_year_operation,
 )
-from reconciliation import reconcile_layer  # noqa: E402
-from revenue_backtest import create_snapshot, validate_snapshot  # noqa: E402
-from revenue_forecast import prepare_forecast  # noqa: E402
+from rf_forecast.engine.reconciliation import reconcile_layer  # noqa: E402
+from rf_forecast.reporting.revenue_backtest import create_snapshot, validate_snapshot  # noqa: E402
+from rf_forecast.cli.revenue_forecast import prepare_forecast  # noqa: E402
 from test_models import YEARS, make_parameters  # noqa: E402
 from rf_model_fixtures import _zijin_document  # noqa: E402
 
@@ -161,7 +161,7 @@ def test_c4_non_mining_models_run_through_engine():
     assert all(v > 0 for v in path.values())
     # pure model-level check: direct_growth + unit_sales still compute
     params, ids = make_parameters("direct_growth", {"growth_rate": [0.1, 0.1]})
-    from revenue_core import calculate_model_path  # noqa: PLC0415
+    from rf_forecast.engine.revenue_core import calculate_model_path  # noqa: PLC0415
 
     result = calculate_model_path("direct_growth", 100, ids, params, YEARS, "base")
     assert list(result["annual_revenue"].values()) == pytest.approx([110.0, 121.0])
@@ -205,7 +205,7 @@ def test_c6_snapshot_replay_and_backtest_assets(tmp_path, monkeypatch):
     two = create_snapshot(json.loads(json.dumps(document)), "ca204-monthly-v1")
     assert one["snapshot_id"] == two["snapshot_id"]
     # confidence policy assets exist (ZR-712 contract lives in production)
-    from confidence_policy import (  # noqa: F401, PLC0415
+    from rf_forecast.contracts.confidence_policy import (  # noqa: F401, PLC0415
         detect_gaming_mutations,
         recompute_rating,
         validate_confidence_policy,

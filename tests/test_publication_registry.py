@@ -13,15 +13,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from publication_registry import (  # noqa: E402
+from rf_forecast.reporting.publication_registry import (  # noqa: E402
     RegistryError,
     audit,
     is_registered,
     lookup,
     register_publication,
 )
-from revenue_core import canonical_sha256  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
+from rf_forecast.engine.revenue_core import canonical_sha256  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 
 

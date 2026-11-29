@@ -14,10 +14,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from owner_file_lock import OwnerFileLock  # noqa: E402
-from rf_job_worker import AttemptOutcome  # noqa: E402
-from rf_job_contract import JobFacadeError  # noqa: E402
-from rf_job_view import _allowed_actions  # noqa: E402
+from rf_forecast.common.owner_file_lock import OwnerFileLock  # noqa: E402
+from rf_forecast.jobs.rf_job_worker import AttemptOutcome  # noqa: E402
+from rf_forecast.jobs.rf_job_contract import JobFacadeError  # noqa: E402
+from rf_forecast.jobs.rf_job_view import _allowed_actions  # noqa: E402
 
 from test_rf_job_facade import _facade, _request  # noqa: E402
 

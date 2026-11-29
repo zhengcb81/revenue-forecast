@@ -7,8 +7,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from contracts.evidence import valid_source_url  # noqa: E402
-from company_wiki_source_v2 import build_revenue_source_record_from_verified_read  # noqa: E402
+from rf_forecast.contracts.evidence import valid_source_url  # noqa: E402
+from rf_forecast.sources.company_wiki_source_v2 import build_revenue_source_record_from_verified_read  # noqa: E402
 from test_company_wiki_source_v2 import BODY, _inputs, _candidate  # noqa: E402
 
 

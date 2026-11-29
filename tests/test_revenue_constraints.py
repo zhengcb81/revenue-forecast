@@ -8,9 +8,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from revenue_core import ForecastInputError  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from revenue_report import validate_forecast_output  # noqa: E402
+from rf_forecast.engine.revenue_core import ForecastInputError  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_report import validate_forecast_output  # noqa: E402
 from test_recognition_bridge import add_parameter, forecast_document  # noqa: E402
 
 

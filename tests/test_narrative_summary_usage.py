@@ -9,13 +9,13 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests")]
-from company_wiki_narrative_contracts import (  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_contracts import (  # noqa: E402
     NarrativeContext,
     validate_narrative_response,
 )  # noqa: E402
-from contracts.evidence import canonical_sha256  # noqa: E402
-from fix_hashes import apply_hash_fixes  # noqa: E402
-from source_narrative_context import consume_narrative_input, narrative_read_receipt  # noqa: E402
+from rf_forecast.contracts.evidence import canonical_sha256  # noqa: E402
+from rf_forecast.cli.fix_hashes import apply_hash_fixes  # noqa: E402
+from rf_forecast.sources.source_narrative_context import consume_narrative_input, narrative_read_receipt  # noqa: E402
 from test_du11_narrative_citation_wire import wire, span_id  # noqa: E402
 from test_du11_narrative_citation_projection import view_wire  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402

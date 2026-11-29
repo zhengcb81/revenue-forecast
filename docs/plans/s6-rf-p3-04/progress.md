@@ -36,3 +36,12 @@
 Ruff 已通过。带 pythonw 名称的初次宽套件遇到原发布和身份合同要求可信解释器名 python，另有测试捆绑已迁移的旧模块。先把这些测试接到各自实际 owner，使用私有控制台中的原生 python.exe 复验同版。仅在原 XML 及范围确认后生成可接收版本。P3-04 继续 OPEN。
 
 原生 Windows 定向 13 项全通过。准确证据为 C:/Temp/s6a/rf-p304-proof/owners-native-focused.xml；同名 JSON 保留私有控制台证据。覆盖两种认领故障、实际强停、F4 冷读、目录薄协议、锁与原发布校验。宽套件达到 480 秒本机限制，Linux 复验分组及 wheel 验收继续独立推进。
+
+### 独立运行包验证
+
+- cfb7e734 定向 Windows 13 项通过。固定提交通过 `git archive` 在 Linux 本地文件系统复验，12 项通过，1 个 Windows 专属项跳过。Windows 和 Linux XML 分别为 C:/Temp/s6a/rf-p304-proof/owners-native-focused.xml 与 owners-linux-ext4.xml。原生产 Git 钩子均通过。
+- 盘点表明该提交真实脚本 SCC 为 0，生产测试替身为 0。包搬迁在 C:/Temp/s6a/rf-p304-pkg 的独立分支进行，原候选保持洁净。源码起点无标准 wheel，证据 `wheel-red.json`。
+- 初版标准 wheel 在独立原生 Windows venv 验证通过，`native-wheel.json` 记录 5 个命令和 13 次实际调用。正式预测校验、来源复用、三阶段原号、冷读及算费输出均通过。真实本地来源入口只派发一次，费用 0。最终版需结合后续改动重建并绑当前版本。
+- 在包结构完成后，附件止血复验 `package-final-focus.xml` 记录 25 项通过，包括旧技能安装、F4 原作业、原子写和 B01/B02。
+
+准确存储冷读及原反伪解耦和复杂度断言 9 项全绿，证据 C:/Temp/s6a/rf-p304-proof/final-rf-source-cold-fixed.xml。原生 Windows 全收集成功，4180 项，文件 package-collection-final.txt。已确认 ROOT 还需独审和托管 CI。

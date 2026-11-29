@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from revenue_core import (  # noqa: E402
+from rf_forecast.engine.revenue_core import (  # noqa: E402
     SUPPORTED_FORECAST_SCHEMA_VERSIONS,
     validate_document,
 )
@@ -27,17 +27,17 @@ def _input_required_fields(schema_version: str) -> set[str]:
     """Collect the input fields validate_document requires for a schema version."""
     data = forecast_document()
     data["schema_version"] = schema_version
-    from contracts.evidence import require  # noqa: F401 - collector injection
+    from rf_forecast.contracts.evidence import require  # noqa: F401 - collector injection
 
     # Use a Collector to gather every gate message in one pass.
-    from revenue_core import Collector
+    from rf_forecast.engine.revenue_core import Collector
 
     try:
         validate_document(data, collector=Collector())
         return set(data)  # fully valid
     except Exception:
         # Collector mode surfaces missing-field messages; parse required keys.
-        from contracts.evidence import _COLLECTOR
+        from rf_forecast.contracts.evidence import _COLLECTOR
 
         collected = _COLLECTOR.get()
         messages = []

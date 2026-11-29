@@ -25,16 +25,16 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import report_catalog_cli as catalog_cli  # noqa: E402
-import report_catalog_compare_cli as compare_cli  # noqa: E402
-from owner_file_lock import OwnerFileLock  # noqa: E402
-from publication_registry import canonical_sha256  # noqa: E402
-from report_catalog import ReportCatalog  # noqa: E402
-from report_catalog_deployment import (DeploymentError, MANAGED_CATALOG_DIRECTORY,  # noqa: E402
+import rf_forecast.cli.report_catalog_cli as catalog_cli  # noqa: E402
+import rf_forecast.cli.report_catalog_compare_cli as compare_cli  # noqa: E402
+from rf_forecast.common.owner_file_lock import OwnerFileLock  # noqa: E402
+from rf_forecast.reporting.publication_registry import canonical_sha256  # noqa: E402
+from rf_forecast.catalog.report_catalog import ReportCatalog  # noqa: E402
+from rf_forecast.catalog.report_catalog_deployment import (DeploymentError, MANAGED_CATALOG_DIRECTORY,  # noqa: E402
                                        READ_ONLY_COMMANDS, WRITE_COMMANDS,
                                        build_catalog, managed_catalog_directory,
                                        resolve_owner_root, split_owner_root)
-from forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
 from test_data_contract import apply_parameter_contract, finalize_contract  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 

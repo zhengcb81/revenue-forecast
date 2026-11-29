@@ -22,11 +22,11 @@ RF_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RF_ROOT / "scripts"))
 sys.path.insert(0, str(RF_ROOT / "tests"))
 
-from revenue_core import canonical_sha256, text_sha256  # noqa: E402
-from contracts.evidence import build_host_receipt  # noqa: E402
-from research.input_evidence import bind_parameter_evidence  # noqa: E402
-from research.input_quantities import build_sensitivity_test  # noqa: E402
-from research.input_targets import build_management_target  # noqa: E402
+from rf_forecast.engine.revenue_core import canonical_sha256, text_sha256  # noqa: E402
+from rf_forecast.contracts.evidence import build_host_receipt  # noqa: E402
+from rf_forecast.engine.research.input_evidence import bind_parameter_evidence  # noqa: E402
+from rf_forecast.engine.research.input_quantities import build_sensitivity_test  # noqa: E402
+from rf_forecast.engine.research.input_targets import build_management_target  # noqa: E402
 from test_evidence_input_lineage import build_narrative_fixture  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 
@@ -397,7 +397,7 @@ class InputSemanticsE2ETests(unittest.TestCase):
         parameter = next(
             p for p in data["parameters"] if p["parameter_id"] == "a_growth_2026_base"
         )
-        from revenue_core import ForecastInputError
+        from rf_forecast.engine.revenue_core import ForecastInputError
 
         with self.assertRaisesRegex(
             ForecastInputError, "source_availability_unknown"

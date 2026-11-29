@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from revenue_core import ForecastInputError, text_sha256, validate_document  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
+from rf_forecast.engine.revenue_core import ForecastInputError, text_sha256, validate_document  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 
 

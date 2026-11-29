@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "revenue-forecast"
+version = "0.1.0"
+description = "Owner runtime for evidence-linked revenue forecasts"
+requires-python = ">=3.11"
+dependencies = ["cryptography", "PyYAML", "requests"]
+
+[project.scripts]
+rf-forecast = "rf_forecast.cli.revenue_forecast:console_entry"
+rf-prepare = "rf_forecast.sources.source_preparation:console_entry"
+rf-job = "rf_forecast.cli.rf_job_cli:console_entry"
+rf-catalog = "rf_forecast.cli.report_catalog_cli:console_entry"
+rf-feedback = "rf_forecast.observability.rf_job_feedback:console_entry"
+
+[tool.setuptools]
+package-dir = {"" = "scripts"}
+
+[tool.setuptools.packages.find]
+where = ["scripts"]
+include = ["rf_forecast*"]

@@ -16,8 +16,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from rf_job_contract import JobFacadeError  # noqa: E402
-from rf_job_facade import JobFacade  # noqa: E402
+from rf_forecast.jobs.rf_job_contract import JobFacadeError  # noqa: E402
+from rf_forecast.jobs.rf_job_facade import JobFacade  # noqa: E402
 
 from doubles.rf_job_runner import FakeStageRunner, SimulatedProcessDeath  # noqa: E402
 from test_rf_job_facade import _deployment, _facade, _request  # noqa: E402
@@ -151,7 +151,7 @@ def test_resume_of_succeeded_job_is_refused(tmp_path):
 
 
 def test_compute_timeout_is_recorded_as_interrupted(tmp_path):
-    from rf_job_worker import AttemptOutcome
+    from rf_forecast.jobs.rf_job_worker import AttemptOutcome
 
     behavior = {
         "compute": lambda stage, command: AttemptOutcome(

@@ -22,7 +22,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from confidence_policy import (  # noqa: E402
+from rf_forecast.contracts.confidence_policy import (  # noqa: E402
     CONFIDENCE_POLICY_VERSION,
     DEFAULT_RATING_CAPS,
     DEFAULT_WEIGHTS,
@@ -30,7 +30,7 @@ from confidence_policy import (  # noqa: E402
     recompute_rating,
     validate_confidence_policy,
 )
-from contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
 
 
 def _record(backtest_id: str, year: int = 2026, value: float = 160.0, **extra) -> dict:

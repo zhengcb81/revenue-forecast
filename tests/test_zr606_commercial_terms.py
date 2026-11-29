@@ -20,13 +20,13 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from commercial_terms import (  # noqa: E402
+from rf_forecast.engine.commercial_terms import (  # noqa: E402
     CommercialTerm,
     CommercialTerms,
     calculate_net_revenue,
     validate_commercial_terms,
 )
-from contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
 
 BASE_TERMS = {
     "price": {"value": 5.0, "source": "LME index", "assumption": "analyst", "period": "FY2026"},

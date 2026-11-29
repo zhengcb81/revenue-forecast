@@ -24,13 +24,13 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from contracts.constants import (  # noqa: E402
+from rf_forecast.contracts.constants import (  # noqa: E402
     FORECAST_SCHEMA_VERSION,
     SUPPORTED_FORECAST_SCHEMA_VERSIONS,
 )
-from generate_input_template import build_template  # noqa: E402
-from revenue_forecast import prepare_forecast  # noqa: E402
-from schema_compatibility import SCHEMA_EMIT_ENGINES  # noqa: E402
+from rf_forecast.cli.generate_input_template import build_template  # noqa: E402
+from rf_forecast.cli.revenue_forecast import prepare_forecast  # noqa: E402
+from rf_forecast.contracts.schema_compatibility import SCHEMA_EMIT_ENGINES  # noqa: E402
 
 
 # ---------------------------------------------------------------------------

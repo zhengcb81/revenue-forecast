@@ -6,7 +6,7 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from research.authoring_projection import reconcile_authoring_explanations
+from rf_forecast.engine.research.authoring_projection import reconcile_authoring_explanations
 
 
 def neutral_document(role="history_base"):

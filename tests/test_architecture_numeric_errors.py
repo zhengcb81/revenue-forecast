@@ -3,8 +3,8 @@ import pytest
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from contracts.evidence import ForecastInputError, finite_number
-from forecast.calc import evaluate_derived_formula
+from rf_forecast.contracts.evidence import ForecastInputError, finite_number
+from rf_forecast.engine.forecast.calc import evaluate_derived_formula
 
 
 def test_integer_overflow_is_reported_as_nonfinite_input():
@@ -31,7 +31,7 @@ def test_valid_signed_and_large_real_arithmetic_is_preserved(formula, inputs, ex
 
 def test_scenario_order_accepts_only_machine_roundoff_without_changing_values():
     import math
-    from contracts.evidence import scenario_ordered
+    from rf_forecast.contracts.evidence import scenario_ordered
     base = 103.125
     low = math.nextafter(base, math.inf)
     assert scenario_ordered(low, base, base)

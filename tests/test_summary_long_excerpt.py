@@ -8,10 +8,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'scripts'), str(ROOT / 'tests')]
-from company_wiki_narrative_contracts import SPAN_PREFIX, validate_narrative_response  # noqa: E402
-from contracts.evidence import canonical_sha256, text_sha256  # noqa: E402
-from fix_hashes import apply_hash_fixes  # noqa: E402
-from revenue_core import validate_document  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_contracts import SPAN_PREFIX, validate_narrative_response  # noqa: E402
+from rf_forecast.contracts.evidence import canonical_sha256, text_sha256  # noqa: E402
+from rf_forecast.cli.fix_hashes import apply_hash_fixes  # noqa: E402
+from rf_forecast.engine.revenue_core import validate_document  # noqa: E402
 from test_company_wiki_narrative_reader import _valid, _resign  # noqa: E402
 from test_narrative_summary_usage import PARAMETER, choose, consume  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402

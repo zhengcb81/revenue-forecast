@@ -32,13 +32,13 @@ from b34_release.test_research_identity import (  # noqa:E402
     ENT,
     LISTING,
 )
-from contracts.evidence import build_host_receipt, canonical_sha256  # noqa:E402
-from report_catalog import ReportCatalog  # noqa:E402
+from rf_forecast.contracts.evidence import build_host_receipt, canonical_sha256  # noqa:E402
+from rf_forecast.catalog.report_catalog import ReportCatalog  # noqa:E402
 from test_recognition_bridge import forecast_document  # noqa:E402
-from forecast_application import run_forecast  # noqa:E402
-from revenue_backtest import create_snapshot  # noqa:E402
-from revenue_report import render_markdown  # noqa:E402
-import report_catalog_research_publication as pub  # noqa:E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa:E402
+from rf_forecast.reporting.revenue_backtest import create_snapshot  # noqa:E402
+from rf_forecast.reporting.revenue_report import render_markdown  # noqa:E402
+import rf_forecast.catalog.report_catalog_research_publication as pub  # noqa:E402
 
 RECOVERY = "e" * 32
 VALIDATE = "1" * 32

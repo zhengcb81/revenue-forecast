@@ -15,11 +15,11 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from company_wiki_source import CompanyWikiSourceError  # noqa: E402
-from company_wiki_source_v2 import (  # noqa: E402
+from rf_forecast.sources.company_wiki_source import CompanyWikiSourceError  # noqa: E402
+from rf_forecast.sources.company_wiki_source_v2 import (  # noqa: E402
     build_revenue_source_record_from_verified_read,
 )
-from revenue_core import validate_sources  # noqa: E402
+from rf_forecast.engine.revenue_core import validate_sources  # noqa: E402
 
 
 BODY = b"%PDF-1.4\npathless revenue source\x00\xff\n"

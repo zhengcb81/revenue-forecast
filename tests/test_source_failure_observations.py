@@ -13,7 +13,7 @@ from rf_subprocess_env import isolated_rf_subprocess_env
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-import source_preparation as prep  # noqa: E402
+import rf_forecast.sources.source_preparation as prep  # noqa: E402
 
 SECRET = "synthetic-w08-secret-no-real-key"
 
@@ -194,7 +194,7 @@ def test_public_client_projects_candidates_as_dtos_not_arbitrary_nested_bodies(t
     ("primary_identity_unresolved", "primary_identity_unresolved"), ("fiscal_period_unresolved", "fiscal_period_unresolved"),
     ("api_key_synthetic_w08_secret", None)])
 def test_native_reader_refusal_retains_finite_reason_and_prior_counts(tmp_path, monkeypatch, reason, expected):
-    import company_wiki_source_reader_v2 as reader
+    import rf_forecast.sources.company_wiki_source_reader_v2 as reader
     config = tmp_path / "catalog.yaml"
     config.write_text("schema_version: '1.0'\n", encoding="utf-8")
     value = {"schema_version": "2.0", "status": "source_candidate", "filing": {"status": "source_candidate"}, "calls": 2, "downloads": 0}
@@ -243,7 +243,7 @@ def test_optional_native_reason_uses_same_finite_projection_across_cli_boundarie
 
 @pytest.mark.parametrize("field", ["schema_version", "status", "reason"])
 def test_malformed_native_refusal_keeps_safe_typed_failure(field):
-    import company_wiki_source_reader_v2 as reader
+    import rf_forecast.sources.company_wiki_source_reader_v2 as reader
     document = {"schema_version": "2.1", "status": "unavailable", "reason": "no_verified_location"}
     document[field] = [SECRET]
     with pytest.raises(reader.SourceVersionTransportError) as caught:

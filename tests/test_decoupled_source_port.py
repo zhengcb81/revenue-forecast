@@ -8,8 +8,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-import company_wiki_source_reader_v2 as reader  # noqa: E402
-import source_preparation as prepare  # noqa: E402
+import rf_forecast.sources.company_wiki_source_reader_v2 as reader  # noqa: E402
+import rf_forecast.sources.source_preparation as prepare  # noqa: E402
 from test_company_wiki_source_reader_v2 import BODY, _ref, _receipt  # noqa: E402
 
 
@@ -67,8 +67,8 @@ def test_extension_cannot_hide_bad_core_bytes(monkeypatch, tmp_path):
 
 
 def test_full_preparation_forwards_both_public_ports(monkeypatch, tmp_path):
-    import company_wiki_narrative_reader as narrative
-    import source_narrative_context
+    import rf_forecast.sources.company_wiki_narrative_reader as narrative
+    from rf_forecast.sources import source_narrative_context
     candidate = {"source_ref": _ref()}
     seen = {}
     monkeypatch.setattr(prepare, "_run_filing_fetch", lambda *a: {"status": "ready"})

@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from company_wiki_source import select_reusable_artifacts  # noqa: E402
+from rf_forecast.sources.company_wiki_source import select_reusable_artifacts  # noqa: E402
 
 
 def _handle(roles: dict) -> dict:

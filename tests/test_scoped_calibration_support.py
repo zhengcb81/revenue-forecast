@@ -13,8 +13,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from revenue_core import validate_document  # noqa: E402
-from research.evidence_roles import analyze_operating_research  # noqa: E402
+from rf_forecast.engine.revenue_core import validate_document  # noqa: E402
+from rf_forecast.engine.research.evidence_roles import analyze_operating_research  # noqa: E402
 from test_research_evidence_roles import calibrated_document  # noqa: E402
 
 
@@ -110,9 +110,9 @@ def test_stress_and_unverified_statuses_unchanged_by_binding_rules():
 
 
 def test_tampered_diagnostic_cannot_bypass_strong_recompute():
-    from forecast_application import run_forecast
-    from revenue_core import ForecastInputError
-    from revenue_report import validate_published_forecast
+    from rf_forecast.reporting.forecast_application import run_forecast
+    from rf_forecast.engine.revenue_core import ForecastInputError
+    from rf_forecast.reporting.revenue_report import validate_published_forecast
     d = calibrated_document()
     for o in conversion_observations(d):
         o["scope"] = "Unrelated Business Line"
@@ -211,7 +211,7 @@ def target_period_bridge_document():
 
 
 def test_explicit_native_target_period_bridge_keeps_historical_provenance():
-    from forecast_application import run_forecast
+    from rf_forecast.reporting.forecast_application import run_forecast
     d = target_period_bridge_document()
     diag = analyze(d)
     cal = diag["calibrations"][0]
@@ -225,7 +225,7 @@ def test_explicit_native_target_period_bridge_keeps_historical_provenance():
 
 
 def test_applicability_diagnostic_does_not_change_arithmetic_or_legacy_optional_behavior():
-    from forecast_application import run_forecast
+    from rf_forecast.reporting.forecast_application import run_forecast
     valid = calibrated_document()
     bad = calibrated_document()
     synchronized_conversion_period(bad, "FY2031")

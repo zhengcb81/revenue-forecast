@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
-from revenue_core import ForecastInputError, validate_document, text_sha256
-from forecast_application import run_forecast
-from revenue_report import validate_published_forecast, render_markdown
+from rf_forecast.engine.revenue_core import ForecastInputError, validate_document, text_sha256
+from rf_forecast.reporting.forecast_application import run_forecast
+from rf_forecast.reporting.revenue_report import validate_published_forecast, render_markdown
 from test_recognition_bridge import forecast_document, add_parameter
 
 
@@ -102,7 +102,7 @@ def test_inventory_included_items_do_not_become_additional_revenue():
 
 
 def test_template_does_not_default_future_evidence_to_mechanism():
-    import generate_input_template as gen
+    import rf_forecast.cli.generate_input_template as gen
     d=gen.build_template("X",2025,[2026,2027],"USD","million",["Core"])
     pids={p["parameter_id"] for p in d["parameters"] if p["kind"]=="analyst_assumption"}
     claims=[c for c in d["evidence_claims"] if c["target_id"] in pids]
@@ -173,7 +173,7 @@ def test_calibration_does_not_substitute_current_year_for_observed_reference_per
 
 @pytest.mark.parametrize("entity",["Aster","恒微"])
 def test_dated_quarter_delay_reuses_native_formula_and_shared_constraint(entity):
-    from research.timing_bridge import build_quarter_delay_bridge
+    from rf_forecast.engine.research.timing_bridge import build_quarter_delay_bridge
     from test_data_contract import finalize_contract
     from test_revenue_constraints import _series
     d=forecast_document()
@@ -219,7 +219,7 @@ def test_dated_quarter_delay_reuses_native_formula_and_shared_constraint(entity)
 
 def test_actual_case_assembly_cli_then_native_validate_compute_snapshot(tmp_path):
     import subprocess
-    from company_wiki_source_v2 import build_revenue_source_record_from_verified_read
+    from rf_forecast.sources.company_wiki_source_v2 import build_revenue_source_record_from_verified_read
     from test_company_wiki_source_reader_v2 import BODY, _ref, _receipt
     d=calibrated_document()
     raw_receipt=_receipt()

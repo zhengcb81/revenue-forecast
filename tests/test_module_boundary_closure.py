@@ -18,13 +18,14 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
+PACKAGE = SCRIPTS / "rf_forecast"
 sys.path.insert(0, str(SCRIPTS))
 
 CANARY = "scripts/processed_artifact_canary.py"
 
 
 def _installable() -> set[str]:
-    from installation_manifest import installable_files
+    from rf_forecast.common.installation_manifest import installable_files
 
     return {path.relative_to(ROOT).as_posix() for path in installable_files(ROOT)}
 
@@ -33,7 +34,7 @@ def test_canary_is_retired_from_distribution_but_retained_as_history():
     installable = _installable()
     assert CANARY not in installable
     assert (ROOT / CANARY).is_file(), "historical review material must stay in the repository"
-    from installation_manifest import manifest
+    from rf_forecast.common.installation_manifest import manifest
 
     assert CANARY not in manifest(ROOT)
 
@@ -71,14 +72,14 @@ def test_no_runtime_module_references_the_retired_canary():
 
 
 def test_report_consumes_leaf_modules_not_the_core_aggregate():
-    tree = ast.parse((SCRIPTS / "revenue_report.py").read_text(encoding="utf-8"))
+    tree = ast.parse((PACKAGE / "reporting/revenue_report.py").read_text(encoding="utf-8"))
     core_imports = [node for node in ast.walk(tree)
-                    if isinstance(node, ast.ImportFrom) and node.module == "revenue_core"]
+                    if isinstance(node, ast.ImportFrom) and node.module == "rf_forecast.engine.revenue_core"]
     assert core_imports == []
     child = subprocess.run(
         [sys.executable, "-S", "-B", "-X", "utf8", "-c",
-         "import sys; sys.path.insert(0, r'%s'); import revenue_report; "
-         "print('core_loaded', 'revenue_core' in sys.modules)" % SCRIPTS],
+         "import sys; sys.path.insert(0, r'%s'); from rf_forecast.reporting import revenue_report; "
+         "print('core_loaded', 'rf_forecast.engine.revenue_core' in sys.modules)" % SCRIPTS],
         cwd=ROOT, capture_output=True, text=True, timeout=60)
     assert child.returncode == 0, child.stderr
     assert "core_loaded False" in child.stdout
@@ -86,14 +87,14 @@ def test_report_consumes_leaf_modules_not_the_core_aggregate():
 
 def test_engine_and_application_depend_on_the_correct_owners():
     def imported_by(name):
-        tree = ast.parse((SCRIPTS / name).read_text(encoding="utf-8"))
+        tree = ast.parse((PACKAGE / name).read_text(encoding="utf-8"))
         imports = {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
         imports |= {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
                     for alias in node.names}
-        return imports
+        return {name.rsplit(".", 1)[-1] for name in imports if name}
 
-    core = imported_by("revenue_core.py")
-    app = imported_by("forecast_application.py")
+    core = imported_by("engine/revenue_core.py")
+    app = imported_by("reporting/forecast_application.py")
     publication = {"revenue_report", "revenue_publication", "publication_registry", "revenue_attestation"}
     assert not (core & publication)
     assert "revenue_report" not in app
@@ -101,9 +102,9 @@ def test_engine_and_application_depend_on_the_correct_owners():
 
 
 def test_core_reexports_the_moved_leaf_symbols_for_compatibility():
-    import revenue_core
-    from contracts.constants import ENGINE_VERSION, SKILL_VERSION
-    from contracts.workflow_receipt import build_workflow_compliance_receipt
+    from rf_forecast.engine import revenue_core
+    from rf_forecast.contracts.constants import ENGINE_VERSION, SKILL_VERSION
+    from rf_forecast.contracts.workflow_receipt import build_workflow_compliance_receipt
 
     assert revenue_core.ENGINE_VERSION == ENGINE_VERSION == SKILL_VERSION
     assert revenue_core.SKILL_VERSION == SKILL_VERSION
@@ -112,7 +113,7 @@ def test_core_reexports_the_moved_leaf_symbols_for_compatibility():
 
 @pytest.mark.parametrize("version", ["v1", "v2"])
 def test_historical_publication_profile_paths_are_relative_and_versioned(version):
-    from report_catalog_research_publication import publication_layout
+    from rf_forecast.catalog.report_catalog_research_publication import publication_layout
 
     layout = publication_layout(version)
     for key in ("input", "forecast", "markdown", "snapshot", "closure", "review"):
@@ -129,7 +130,7 @@ def test_historical_publication_profile_paths_are_relative_and_versioned(version
 def test_default_publication_profile_is_v1_and_relative():
     import inspect
 
-    from report_catalog_research_publication import import_research_publication, publication_layout
+    from rf_forecast.catalog.report_catalog_research_publication import import_research_publication, publication_layout
 
     default = inspect.signature(import_research_publication).parameters["publication_version"].default
     assert default == "v1"
@@ -141,24 +142,24 @@ def test_default_publication_profile_is_v1_and_relative():
 
 
 def test_historical_publication_owner_imports_no_cwp_or_database():
-    source = (SCRIPTS / "report_catalog_research_publication.py").read_text(encoding="utf-8")
+    source = (PACKAGE / "catalog/report_catalog_research_publication.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     modules = {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
     modules |= {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
                 for alias in node.names}
     assert not any(name and ("sqlite" in name or "company_wiki" in name) for name in modules)
-    from report_catalog import CatalogError
-    from report_catalog_research_publication import publication_layout
+    from rf_forecast.catalog.report_catalog import CatalogError
+    from rf_forecast.catalog.report_catalog_research_publication import publication_layout
 
     with pytest.raises(CatalogError):
         publication_layout("v0")
 
 
 def test_owner_catalog_and_job_state_use_json_not_a_database(tmp_path):
-    from report_catalog import ReportCatalog
+    from rf_forecast.catalog.report_catalog import ReportCatalog
 
-    for name in ("report_catalog.py", "report_catalog_rf_job_import.py", "rf_job_facade.py"):
-        tree = ast.parse((SCRIPTS / name).read_text(encoding="utf-8"))
+    for name in ("catalog/report_catalog.py", "catalog/report_catalog_rf_job_import.py", "jobs/rf_job_facade.py"):
+        tree = ast.parse((PACKAGE / name).read_text(encoding="utf-8"))
         imports = {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
         imports |= {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
                     for alias in node.names}
@@ -171,8 +172,8 @@ def test_owner_catalog_and_job_state_use_json_not_a_database(tmp_path):
 def test_installable_closure_excludes_repo_control_planes():
     installable = _installable()
     assert "SKILL.md" in installable
-    assert "scripts/revenue_report.py" in installable
-    assert "scripts/report_catalog.py" in installable
+    assert "scripts/rf_forecast/reporting/revenue_report.py" in installable
+    assert "scripts/rf_forecast/catalog/report_catalog.py" in installable
     assert "scripts/report_catalog_verified_compare_cli.py" in installable
     for prefix in ("tests/", "tools/", "assurance/", "audit_review/", ".github/"):
         assert not any(item.startswith(prefix) for item in installable), prefix
@@ -193,10 +194,10 @@ def test_canonical_installer_runs_in_a_temporary_empty_cwd(tmp_path):
     assert len(target["written"]) == len(result["selected"])
     install_root = Path(target["target"])
     assert install_root == destination / "revenue-forecast"
-    for relative in ("SKILL.md", "scripts/revenue_report.py", "scripts/source_preparation.py",
+    for relative in ("SKILL.md", "scripts/rf_forecast/reporting/revenue_report.py", "scripts/source_preparation.py",
                      "scripts/financial_statement_source.py",
-                     "scripts/report_catalog.py", "scripts/rf_job_facade.py",
-                     "scripts/contracts/workflow_receipt.py",
+                     "scripts/rf_forecast/catalog/report_catalog.py", "scripts/rf_forecast/jobs/rf_job_facade.py",
+                     "scripts/rf_forecast/contracts/workflow_receipt.py",
                      "scripts/report_catalog_verified_compare_cli.py"):
         assert (install_root / relative).is_file(), relative
     assert not (install_root / CANARY).exists()
@@ -215,8 +216,8 @@ def test_canonical_installer_runs_in_a_temporary_empty_cwd(tmp_path):
     report_script = (
         "import sys; "
         f"sys.path.insert(0, {str(install_root / 'scripts')!r}); "
-        "import revenue_report; "
-        "print('core_loaded', 'revenue_core' in sys.modules)"
+        "from rf_forecast.reporting import revenue_report; "
+        "print('core_loaded', 'rf_forecast.engine.revenue_core' in sys.modules)"
     )
     imported = subprocess.run([sys.executable, "-S", "-B", "-X", "utf8", "-c", report_script],
                               cwd=tmp_path, capture_output=True, text=True, timeout=120,
@@ -226,8 +227,10 @@ def test_canonical_installer_runs_in_a_temporary_empty_cwd(tmp_path):
     entry_script = (
         "import sys; "
         f"sys.path.insert(0, {str(install_root / 'scripts')!r}); "
-        "import financial_statement_source, report_catalog, source_preparation; "
-        "import report_catalog_verified_compare_cli; "
+        "from rf_forecast.cli import financial_statement_source; "
+        "from rf_forecast.catalog import report_catalog; "
+        "from rf_forecast.sources import source_preparation; "
+        "from rf_forecast.cli import report_catalog_verified_compare_cli; "
         "print('entries_ok')"
     )
     entries = subprocess.run([sys.executable, "-S", "-B", "-X", "utf8", "-c", entry_script],
@@ -302,7 +305,7 @@ def _run_public_source_entry(tmp_path: Path, *, fail: bool) -> dict:
         "import importlib.util, json, sys\n"
         f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
         "from pathlib import Path\n"
-        "import source_preparation as prep\n"
+        "from rf_forecast.sources import source_preparation as prep\n"
         f"candidate = json.loads({json.dumps(candidate)!r})\n"
         "spec = {'cwp_spec': importlib.util.find_spec('company_wiki') is None,\n"
         "        'ff_spec': importlib.util.find_spec('filing_fetch') is None}\n"

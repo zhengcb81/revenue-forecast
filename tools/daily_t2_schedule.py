@@ -26,7 +26,7 @@ else:
     from daily_t2_runner import DEFAULT_CONFIG, DEFAULT_REPORT_ROOT
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-from rf_assurance_history import AssuranceRun, get_run, path_reference, show_run, write_json  # noqa: E402
+from rf_forecast.observability.rf_assurance_history import AssuranceRun, get_run, path_reference, show_run, write_json  # noqa: E402
 
 RUNNER = PROJECT_ROOT / "tools" / "daily_t2_runner.py"
 DEFAULT_LEDGER = PROJECT_ROOT / "assurance" / "runs" / "daily_manifest.json"

@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from company_wiki_narrative_contracts import NarrativeTransportError, validate_narrative_response
+from rf_forecast.sources.company_wiki_narrative_contracts import NarrativeTransportError, validate_narrative_response
 from test_company_wiki_narrative_reader import GOLDEN, _resign
 
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"

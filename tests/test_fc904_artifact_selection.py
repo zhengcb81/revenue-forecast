@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import pytest  # noqa: E402
 
-from company_wiki_source import (  # noqa: E402
+from rf_forecast.sources.company_wiki_source import (  # noqa: E402
     CompanyWikiSourceError,
     select_artifact_roles,
 )
@@ -257,8 +257,8 @@ def test_prepare_source_receipt_sourced_from_bundle(monkeypatch, tmp_path):
     envelope bundle — and the unsourced 'selected_artifacts' key is GONE."""
     # P5-RF: legacy-envelope receipt contract now replays through the
     # isolated non-production legacy helper (prepare_source's default is v2).
-    from source_preparation import _prepare_legacy_source
-    import company_wiki_source as cws
+    from rf_forecast.sources.source_preparation import _prepare_legacy_source
+    import rf_forecast.sources.company_wiki_source as cws
 
     bundle = _bundle(
         valid={
@@ -310,8 +310,8 @@ def test_prepare_source_receipt_sourced_from_bundle(monkeypatch, tmp_path):
 def test_prepare_source_unavailable_envelope_all_produced(monkeypatch):
     """bundle_status=unavailable -> artifact_read=[] and every role needs
     production (honest, not faked)."""
-    from source_preparation import _prepare_legacy_source
-    import company_wiki_source as cws
+    from rf_forecast.sources.source_preparation import _prepare_legacy_source
+    import rf_forecast.sources.company_wiki_source as cws
 
     envelope = {
         "envelope_schema_version": "1.0",

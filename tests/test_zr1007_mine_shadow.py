@@ -35,15 +35,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from contracts.evidence import ForecastInputError  # noqa: E402
-from mine_year_operation import (  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.engine.mine_year_operation import (  # noqa: E402
     derive_saleable_volume,
     to_resource_model_drivers,
     validate_mine_year_operation,
 )
-from reconciliation import gap_report, reconcile_layer  # noqa: E402
-from revenue_core import calculate_model_path  # noqa: E402
-from rolling_backtest import run_rolling_backtest  # noqa: E402
+from rf_forecast.engine.reconciliation import gap_report, reconcile_layer  # noqa: E402
+from rf_forecast.engine.revenue_core import calculate_model_path  # noqa: E402
+from rf_forecast.engine.rolling_backtest import run_rolling_backtest  # noqa: E402
 from test_models import YEARS, make_parameters  # noqa: E402
 from test_zr713_rolling_backtest import _window  # noqa: E402
 
@@ -236,7 +236,7 @@ def test_c4_future_actual_leak_fails_closed():
 
 
 def test_c5_shadow_computation_writes_nothing(monkeypatch):
-    import publication_registry
+    from rf_forecast.reporting import publication_registry
 
     def _boom(*args, **kwargs):
         raise AssertionError("shadow computation must not write the registry")
@@ -250,7 +250,7 @@ def test_c5_shadow_computation_writes_nothing(monkeypatch):
 def test_c5_production_forecast_untouched(monkeypatch):
     """Shadow + legacy path computation does not call run_forecast, so the
     production forecast output is unchanged (no side effect)."""
-    import forecast_application
+    from rf_forecast.reporting import forecast_application
 
     original = forecast_application.run_forecast
     called = {"n": 0}

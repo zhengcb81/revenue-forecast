@@ -8,7 +8,7 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from publication_registry import audit, register_publication  # noqa: E402
+from rf_forecast.reporting.publication_registry import audit, register_publication  # noqa: E402
 
 
 @pytest.fixture

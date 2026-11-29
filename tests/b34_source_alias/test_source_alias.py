@@ -17,14 +17,14 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from report_catalog import CatalogError, ReportCatalog, import_w09  # noqa: E402
-from owner_file_lock import OwnerFileLock  # noqa: E402
-from report_catalog_identity_resolver import (  # noqa: E402
+from rf_forecast.catalog.report_catalog import CatalogError, ReportCatalog, import_w09  # noqa: E402
+from rf_forecast.common.owner_file_lock import OwnerFileLock  # noqa: E402
+from rf_forecast.catalog.report_catalog_identity_resolver import (  # noqa: E402
     BridgeConfig,
     IdentityBridgeError,
     resolve_identity,
 )
-import report_catalog_source_alias as alias  # noqa: E402
+import rf_forecast.catalog.report_catalog_source_alias as alias  # noqa: E402
 
 ENT = "ENT_1b2a4d3e-0000-4a1b-8c2d-000000000001"
 SEC = "SEC_2c3b5e4f-0000-4b2c-9d3e-000000000001"
@@ -636,7 +636,7 @@ def test_trusted_append_guard_runs_after_validation_and_under_lock(
     lock_path = catalog.file.with_name(catalog.file.name + ".lock")
     staged = {}
     original_validate = catalog.verify_report_evidence
-    from report_catalog_journal import CatalogJournal
+    from rf_forecast.catalog.report_catalog_journal import CatalogJournal
 
     original_entries = CatalogJournal.registered_entries
 

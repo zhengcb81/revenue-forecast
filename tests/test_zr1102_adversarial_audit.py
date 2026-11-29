@@ -53,10 +53,10 @@ SCRIPTS = ROOT / "scripts"
 def test_c1_core_entrypoints_reachable():
     """The documented production entrypoints exist and are importable."""
     sys.path.insert(0, str(SCRIPTS))
-    from revenue_forecast import prepare_forecast  # noqa: F401, PLC0415
-    from forecast_application import run_forecast  # noqa: F401, PLC0415
-    from source_preparation import prepare_source  # noqa: F401, PLC0415
-    from publication_registry import register_publication  # noqa: F401, PLC0415
+    from rf_forecast.cli.revenue_forecast import prepare_forecast  # noqa: F401, PLC0415
+    from rf_forecast.reporting.forecast_application import run_forecast  # noqa: F401, PLC0415
+    from rf_forecast.sources.source_preparation import prepare_source  # noqa: F401, PLC0415
+    from rf_forecast.reporting.publication_registry import register_publication  # noqa: F401, PLC0415
 
 
 def test_c1_no_orphaned_script_without_main():

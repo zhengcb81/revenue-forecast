@@ -14,11 +14,11 @@ import sys  # noqa: E402
 
 sys.path.insert(0, str(SKILL_ROOT / "scripts"))
 
-from company_wiki_source import (  # noqa: E402
+from rf_forecast.sources.company_wiki_source import (  # noqa: E402
     CompanyWikiSourceError,
     build_revenue_source_record,
 )
-from revenue_core import validate_sources  # noqa: E402
+from rf_forecast.engine.revenue_core import validate_sources  # noqa: E402
 
 
 class RevenueSourceRecordTests(unittest.TestCase):

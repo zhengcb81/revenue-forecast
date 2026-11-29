@@ -15,7 +15,7 @@ IDENTITY_CLI = ROOT / "scripts" / "report_catalog_identity_cli.py"
 
 
 def run_cli(monkeypatch, capsys, env, argv, *, stdin: bytes = b""):
-    import report_catalog_verified_compare_cli as cli
+    import rf_forecast.cli.report_catalog_verified_compare_cli as cli
 
     monkeypatch.setattr(cli, "build_catalog", lambda _root: env["catalog"])
     monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(stdin)))
@@ -81,7 +81,7 @@ def test_cli_get_bindings_compare_and_append(build_env, tmp_path, monkeypatch, c
 def test_cli_append_binding_accepts_full_owner_scale_evidence(build_env, tmp_path,
                                                               monkeypatch, capsys):
     """A 600-period evidence document is far above the compare request bound."""
-    from report_catalog_scope_binding import ScopeBindingStore
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeBindingStore
 
     years = tuple(range(1900, 2500))
     env = build_env(tmp_path, years=years)
@@ -143,7 +143,7 @@ def test_read_only_cli_creates_no_data_root(build_env, tmp_path, monkeypatch, ca
     env = build_env(tmp_path)
     fixture = tmp_path / "subjects.json"
     fx.write_subject_fixture(fixture, fx.subject_snapshot())
-    from report_catalog_scope_binding import ScopeBindingStore
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeBindingStore
 
     empty = ScopeBindingStore(tmp_path / "never-created")
     env["store"] = empty

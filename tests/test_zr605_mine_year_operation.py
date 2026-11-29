@@ -20,14 +20,14 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from contracts.evidence import ForecastInputError  # noqa: E402
-from mine_year_operation import (  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.engine.mine_year_operation import (  # noqa: E402
     MineYearOperation,
     derive_saleable_volume,
     to_resource_model_drivers,
     validate_mine_year_operation,
 )
-from revenue_core import calculate_model_path  # noqa: E402
+from rf_forecast.engine.revenue_core import calculate_model_path  # noqa: E402
 
 VALID_OP = {
     "volume": 1000.0,

@@ -18,7 +18,7 @@ def build(build_env, tmp_path, **changes):
 
 
 def test_missing_source_snapshot_is_a_named_absence(build_env, tmp_path):
-    from report_catalog_scope_binding import ScopeContractError, build_scope_binding
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeContractError, build_scope_binding
 
     rows = fx.witnesses()
     rows[0] = fx.witness("reporting_entity", snapshot_id="SNAP-NOT-REGISTERED")
@@ -31,7 +31,7 @@ def test_missing_source_snapshot_is_a_named_absence(build_env, tmp_path):
 
 
 def test_absent_required_source_role_is_a_named_absence(build_env, tmp_path):
-    from report_catalog_scope_binding import ScopeContractError, build_scope_binding
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeContractError, build_scope_binding
 
     rows = [row for row in fx.witnesses() if row["role"] != "fiscal_calendar"]
     with pytest.raises(ScopeContractError) as error:
@@ -42,7 +42,7 @@ def test_absent_required_source_role_is_a_named_absence(build_env, tmp_path):
 
 
 def test_duplicate_source_witness_is_refused(build_env, tmp_path):
-    from report_catalog_scope_binding import ScopeContractError, build_scope_binding
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeContractError, build_scope_binding
 
     rows = fx.witnesses() + [fx.witness("revenue_perimeter")]
     with pytest.raises(ScopeContractError) as error:
@@ -53,7 +53,7 @@ def test_duplicate_source_witness_is_refused(build_env, tmp_path):
 
 
 def test_witness_that_is_not_in_its_exact_captured_source_is_refused(build_env, tmp_path):
-    from report_catalog_scope_binding import ScopeContractError, build_scope_binding
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeContractError, build_scope_binding
 
     rows = fx.witnesses()
     rows[0] = fx.witness("reporting_entity", excerpt="A quoted sentence never captured.")
@@ -65,8 +65,8 @@ def test_witness_that_is_not_in_its_exact_captured_source_is_refused(build_env, 
 
 
 def test_identity_mismatch_between_report_and_verified_subject_is_refused(build_env, tmp_path):
-    from report_catalog_scope_binding import ScopeContractError, build_scope_binding
-    from report_catalog_subject_resolver import FrozenSubjectResolver, validate_subject_snapshot
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeContractError, build_scope_binding
+    from rf_forecast.catalog.report_catalog_subject_resolver import FrozenSubjectResolver, validate_subject_snapshot
 
     env = build_env(tmp_path)
     payload = fx.evidence("R-OLD", analysis_subject_id="SUBJ-OTHER")
@@ -91,7 +91,7 @@ def test_period_mismatch_marks_both_sides_uncovered(build_env, tmp_path):
 
 
 def test_conflicting_scope_for_the_same_report_coordinate_is_refused(build_env, tmp_path):
-    from report_catalog_scope_binding import ScopeContractError, build_scope_binding
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeContractError, build_scope_binding
 
     env = build_env(tmp_path, accounting_basis="IFRS")
     conflicting = build_scope_binding(
@@ -113,7 +113,7 @@ def test_idempotent_append_returns_the_same_binding(build_env, tmp_path):
 
 
 def test_tampered_binding_is_stale_when_checked_against_public_readers(build_env, tmp_path):
-    from report_catalog_scope_binding import ScopeContractError, validate_scope_binding
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeContractError, validate_scope_binding
 
     env = build_env(tmp_path)
     tampered = dict(env["left"], accounting_basis="CAS")
@@ -124,11 +124,11 @@ def test_tampered_binding_is_stale_when_checked_against_public_readers(build_env
 
 
 def test_wrong_report_binding_is_refused_without_fallback(build_env, tmp_path):
-    from report_catalog_scope_binding import ScopeContractError
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeContractError
 
     env = build_env(tmp_path)
     request = dict(env["request"], left_binding_id=env["right"]["binding_id"])
-    from report_catalog_verified_compare import compare_verified_scope
+    from rf_forecast.catalog.report_catalog_verified_compare import compare_verified_scope
     with pytest.raises(ScopeContractError) as error:
         compare_verified_scope(request, catalog=env["catalog"],
                                subject_resolver=env["resolver"], store=env["store"])
@@ -136,8 +136,8 @@ def test_wrong_report_binding_is_refused_without_fallback(build_env, tmp_path):
 
 
 def test_unavailable_scope_view_creates_no_owner_state(tmp_path):
-    from report_catalog_scope_binding import ScopeBindingStore, list_scope_bindings
-    from report_catalog_subject_resolver import FrozenSubjectResolver, validate_subject_snapshot
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeBindingStore, list_scope_bindings
+    from rf_forecast.catalog.report_catalog_subject_resolver import FrozenSubjectResolver, validate_subject_snapshot
 
     catalog = fx.PublicOnlyCatalog(fx.side("R-OLD"))
     store = ScopeBindingStore(tmp_path / "fresh-owner-data")
@@ -155,7 +155,7 @@ def test_unavailable_scope_view_creates_no_owner_state(tmp_path):
     "source_witnesses", "verified_at",
 ])
 def test_every_explicit_scope_field_is_required(build_env, tmp_path, field):
-    from report_catalog_scope_binding import ScopeContractError, build_scope_binding
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeContractError, build_scope_binding
 
     env = build_env(tmp_path)
     payload = fx.evidence("R-OLD", source_witnesses=env["left"]["source_witnesses"])
@@ -167,7 +167,7 @@ def test_every_explicit_scope_field_is_required(build_env, tmp_path, field):
 
 
 def test_fy_period_end_must_match_the_declared_calendar(build_env, tmp_path):
-    from report_catalog_scope_binding import ScopeContractError, build_scope_binding
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeContractError, build_scope_binding
 
     payload = fx.evidence(
         "R-OLD", fiscal_year_end="06-30",
@@ -189,7 +189,7 @@ def test_fy_coordinate_without_dates_is_explicit_fy_granularity(build_env, tmp_p
 
 
 def test_report_anchor_mismatch_is_refused_before_any_write(build_env, tmp_path):
-    from report_catalog_scope_binding import ScopeContractError, build_scope_binding
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeContractError, build_scope_binding
 
     env = build_env(tmp_path)
     payload = fx.evidence("R-OLD", source_witnesses=env["left"]["source_witnesses"])
@@ -202,7 +202,7 @@ def test_report_anchor_mismatch_is_refused_before_any_write(build_env, tmp_path)
 
 
 def test_scope_store_truncated_line_is_named(build_env, tmp_path):
-    from report_catalog_scope_binding import ScopeContractError
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeContractError
 
     env = build_env(tmp_path)
     raw = env["store"].path.read_bytes()
@@ -213,7 +213,7 @@ def test_scope_store_truncated_line_is_named(build_env, tmp_path):
 
 
 def test_scope_store_forged_line_hash_is_named(build_env, tmp_path):
-    from report_catalog_scope_binding import ScopeContractError
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeContractError
 
     env = build_env(tmp_path)
     lines = env["store"].path.read_text(encoding="utf-8").splitlines()
@@ -227,7 +227,7 @@ def test_scope_store_forged_line_hash_is_named(build_env, tmp_path):
 
 
 def test_scope_store_never_uses_the_catalog_owner_directory(tmp_path):
-    from report_catalog_scope_binding import ScopeBindingStore
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeBindingStore
 
     store = ScopeBindingStore(tmp_path)
     assert store.path.relative_to(tmp_path).as_posix() == (
@@ -236,8 +236,8 @@ def test_scope_store_never_uses_the_catalog_owner_directory(tmp_path):
 
 
 def test_busy_scope_store_is_refused(build_env, tmp_path):
-    from owner_file_lock import OwnerFileLock
-    from report_catalog_scope_binding import ScopeContractError
+    from rf_forecast.common.owner_file_lock import OwnerFileLock
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeContractError
 
     env = build_env(tmp_path)
     lock = OwnerFileLock(env["store"].path.with_name(env["store"].path.name + ".lock"))
@@ -251,8 +251,8 @@ def test_busy_scope_store_is_refused(build_env, tmp_path):
 
 
 def test_resolver_snapshot_must_match_the_exact_report_identity(build_env, tmp_path):
-    from report_catalog_scope_binding import ScopeContractError, build_scope_binding
-    from report_catalog_subject_resolver import validate_subject_snapshot
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeContractError, build_scope_binding
+    from rf_forecast.catalog.report_catalog_subject_resolver import validate_subject_snapshot
 
     class WrongResolver:
         def resolve(self, query):
@@ -267,7 +267,7 @@ def test_resolver_snapshot_must_match_the_exact_report_identity(build_env, tmp_p
 
 
 def test_invalid_accounting_basis_or_calendar_is_not_defaulted(build_env, tmp_path):
-    from report_catalog_scope_binding import ScopeContractError, build_scope_binding
+    from rf_forecast.catalog.report_catalog_scope_binding import ScopeContractError, build_scope_binding
 
     env = build_env(tmp_path)
     for mutation, code in (({"accounting_basis": "unknown"}, "scope_evidence_invalid"),

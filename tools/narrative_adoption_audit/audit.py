@@ -33,12 +33,12 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
-from company_wiki_narrative_contracts import (  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_contracts import (  # noqa: E402
     validate_narrative_response,
 )
-from contracts.evidence import canonical_sha256  # noqa: E402
-from contracts.evidence import text_sha256  # noqa: E402
-from forecast.dependencies import parameter_formula_refs  # noqa: E402
+from rf_forecast.contracts.evidence import canonical_sha256  # noqa: E402
+from rf_forecast.contracts.evidence import text_sha256  # noqa: E402
+from rf_forecast.engine.forecast.dependencies import parameter_formula_refs  # noqa: E402
 
 REPORT_SCHEMA = "rf-narrative-adoption-report/1"
 CONSUMPTION_SCHEMAS = {

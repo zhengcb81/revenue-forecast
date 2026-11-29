@@ -32,9 +32,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from revenue_core import ForecastInputError, canonical_sha256  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from revenue_report import validate_published_forecast  # noqa: E402
+from rf_forecast.engine.revenue_core import ForecastInputError, canonical_sha256  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_report import validate_published_forecast  # noqa: E402
 from test_management_targets import add_target  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 
@@ -185,7 +185,7 @@ class LegacyHandAnchorTests(unittest.TestCase):
 
 class SingleOwnerAgreementTests(unittest.TestCase):
     def test_legacy_emitted_row_matches_the_single_owner(self) -> None:
-        from research.target_comparison import compare_legacy_target_measurement
+        from rf_forecast.engine.research.target_comparison import compare_legacy_target_measurement
 
         data = legacy_document(target_value=0.5, comparison="approximately", ratio=0.981)
         result = run_forecast(data)
@@ -237,7 +237,7 @@ class SingleOwnerAgreementTests(unittest.TestCase):
             validate_published_forecast(tampered, data)
 
     def test_producer_and_report_share_one_decision_function(self) -> None:
-        from research import target_comparison
+        from rf_forecast.engine.research import target_comparison
 
         source = (SCRIPTS / "research" / "target_comparison.py").read_text(encoding="utf-8")
         self.assertIn("def compare_legacy_target_measurement", source)

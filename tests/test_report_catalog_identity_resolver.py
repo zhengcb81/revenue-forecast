@@ -19,9 +19,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-import report_catalog_cli  # noqa: E402
-from report_catalog import ReportCatalog, import_w09  # noqa: E402
-from report_catalog_identity_resolver import (  # noqa: E402
+from rf_forecast.cli import report_catalog_cli  # noqa: E402
+from rf_forecast.catalog.report_catalog import ReportCatalog, import_w09  # noqa: E402
+from rf_forecast.catalog.report_catalog_identity_resolver import (  # noqa: E402
     BRIDGE_SCHEMA_VERSION,
     BridgeConfig,
     IdentityBridgeError,
@@ -352,7 +352,7 @@ def test_malformed_entity_id_never_launches_the_bridge(tmp_path):
         return original_run(argv, **kwargs)
 
     _, config = _write_fake_bridge(tmp_path)
-    import report_catalog_identity_resolver as resolver_module
+    import rf_forecast.catalog.report_catalog_identity_resolver as resolver_module
 
     original_run = resolver_module.subprocess.run
     resolver_module.subprocess.run = spy
@@ -483,7 +483,7 @@ def test_evidence_mismatch_between_two_lookups_refuses(tmp_path):
 
 def test_admin_cli_import_w09_wiring_with_synthetic_identity(tmp_path, capsys):
     """Synthetic resolved identity + real frozen W09 bytes + injected temp catalog."""
-    import report_catalog_identity_cli as identity_cli
+    import rf_forecast.cli.report_catalog_identity_cli as identity_cli
 
     _, config = _write_fake_bridge(tmp_path)
     config_path = _write_config_file(tmp_path, cli=config.cli)
@@ -506,7 +506,7 @@ def test_admin_cli_import_w09_wiring_with_synthetic_identity(tmp_path, capsys):
 
 
 def test_admin_cli_resolve_prints_evidence_only(tmp_path, capsys):
-    import report_catalog_identity_cli as identity_cli
+    import rf_forecast.cli.report_catalog_identity_cli as identity_cli
 
     _, config = _write_fake_bridge(tmp_path)
     config_path = _write_config_file(tmp_path, cli=config.cli)
@@ -517,7 +517,7 @@ def test_admin_cli_resolve_prints_evidence_only(tmp_path, capsys):
 
 
 def test_admin_cli_import_w09_without_config_fails_closed(tmp_path, capsys, monkeypatch):
-    import report_catalog_identity_cli as identity_cli
+    import rf_forecast.cli.report_catalog_identity_cli as identity_cli
 
     monkeypatch.delenv("RF_IDENTITY_BRIDGE_CONFIG", raising=False)
     code = identity_cli.main(["import-w09", "--entity-id", ENT])

@@ -11,10 +11,10 @@ from unittest.mock import patch
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-import filing_fetch_client as client
-import source_preparation as prep
-from filing_upstream_cause import failure_observation
-from contracts.source_clock import (
+import rf_forecast.sources.filing_fetch_client as client
+import rf_forecast.sources.source_preparation as prep
+from rf_forecast.sources.filing_upstream_cause import failure_observation
+from rf_forecast.contracts.source_clock import (
     qualify_source_information,
     SourceClockError,
     source_information_eligibility,
@@ -229,8 +229,8 @@ def test_malformed_companion_field_types_stay_safe(field, value):
 
 def test_current_basis_through_public_reader_and_source_record(tmp_path, monkeypatch):
     from test_company_wiki_source_reader_v2 import _ref, _receipt, BODY
-    import company_wiki_source_reader_v2 as reader
-    from company_wiki_source_v2 import build_revenue_source_record_from_verified_read
+    import rf_forecast.sources.company_wiki_source_reader_v2 as reader
+    from rf_forecast.sources.company_wiki_source_v2 import build_revenue_source_record_from_verified_read
     from test_company_wiki_source_v2 import _candidate
 
     receipt = _receipt()
@@ -347,7 +347,7 @@ def test_undispatched_provider_still_follows_published_ff_token_syntax(provider)
 
 
 def test_local_budget_reason_does_not_remove_provider_budget_receipt_compatibility():
-    from filing_upstream_cause import validated_acquisition_failure
+    from rf_forecast.sources.filing_upstream_cause import validated_acquisition_failure
 
     receipt = {
         "schema_version": "acquisition-failure/1",

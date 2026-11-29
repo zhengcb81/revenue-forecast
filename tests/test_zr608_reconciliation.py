@@ -18,8 +18,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from contracts.evidence import ForecastInputError  # noqa: E402
-from reconciliation import (  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.engine.reconciliation import (  # noqa: E402
     fallback_segment_listing,
     gap_report,
     reconcile_layer,

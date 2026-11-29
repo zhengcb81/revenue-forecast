@@ -426,7 +426,7 @@ def _run_actual_scope(spec, engine, res):
 
 def _run_actual_coverage(spec, engine, res):
     from test_backtest import actuals_document
-    from revenue_core import ForecastInputError
+    from rf_forecast.engine.revenue_core import ForecastInputError
 
     data, _ = spec.build()
     actuals = actuals_document()

@@ -10,8 +10,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import source_preparation as sp  # noqa: E402
-from source_preparation import (  # noqa: E402
+import rf_forecast.sources.source_preparation as sp  # noqa: E402
+from rf_forecast.sources.source_preparation import (  # noqa: E402
     _v2_resolution_events,
     _validate_v2_candidate,
     prepare_source,
@@ -36,7 +36,7 @@ def test_process_red01_entry_exists_and_is_cli():
 def test_process_red01_uses_real_subprocess_chain(monkeypatch, tmp_path):
     """PROCESS-RED-01: a real subprocess must be spawned — monkeypatching
     the client import away must break the entry."""
-    import scripts.filing_fetch_client as client
+    import rf_forecast.sources.filing_fetch_client as client
 
     called = {"n": 0}
 
@@ -141,8 +141,8 @@ def _src_ref_handle(**overrides):
 
 def _patch_v2_read(monkeypatch):
     """Patch the verified reader/builder for unit-level v2 default tests."""
-    import company_wiki_source_reader_v2 as reader_v2
-    import company_wiki_source_v2 as builder_v2
+    import rf_forecast.sources.company_wiki_source_reader_v2 as reader_v2
+    import rf_forecast.sources.company_wiki_source_v2 as builder_v2
 
     def fake_open(**kwargs):  # noqa: ARG001
         return (
@@ -177,8 +177,8 @@ def _catalog_config(tmp_path):
 def _legacy_record(monkeypatch, envelope):
     """P5-RF: legacy-envelope contract replays through the isolated
     non-production legacy helper (the prepare_source default is v2)."""
-    from source_preparation import _prepare_legacy_source
-    import company_wiki_source as cws
+    from rf_forecast.sources.source_preparation import _prepare_legacy_source
+    import rf_forecast.sources.company_wiki_source as cws
 
     payload = _fake_payload(envelope)
     monkeypatch.setattr(
@@ -295,7 +295,7 @@ def test_env11_missing_envelope_fails_closed(monkeypatch):
     from events/journal, never inferred from the result)."""
     payload = _fake_payload(None)
     import pytest as _pytest
-    from source_preparation import _prepare_legacy_source
+    from rf_forecast.sources.source_preparation import _prepare_legacy_source
 
     with _pytest.raises(RuntimeError, match="resolution envelope missing"):
         _prepare_legacy_source(test_legcy_src_ref_request, payload)
@@ -419,7 +419,7 @@ def test_source_ref_v2_candidate_rejects_nested_storage_path_before_read():
 
 
 def test_annual_optional_period_defaults_to_canonical_fy():
-    import source_preparation as prep
+    import rf_forecast.sources.source_preparation as prep
     import pytest
     request = {"document_kind": "annual_report", "fiscal_year": 2025}
     handle = {"source_ref": {}, "document_kind": "annual_report",

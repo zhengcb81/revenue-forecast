@@ -15,17 +15,17 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from publication_registry import canonical_sha256  # noqa: E402
-from report_catalog import CatalogError, ReportCatalog  # noqa: E402
-from report_catalog_rf_job_import import (  # noqa: E402
+from rf_forecast.reporting.publication_registry import canonical_sha256  # noqa: E402
+from rf_forecast.catalog.report_catalog import CatalogError, ReportCatalog  # noqa: E402
+from rf_forecast.catalog.report_catalog_rf_job_import import (  # noqa: E402
     import_rf_job, make_stockwiki_resolvers, validate_source_export,
 )
-from revenue_report import render_markdown  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_report import render_markdown  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
-import report_catalog_identity_cli as identity_cli  # noqa: E402
-import report_catalog_identity_resolver as identity_bridge  # noqa: E402
-import report_catalog_source_alias as source_alias  # noqa: E402
+import rf_forecast.cli.report_catalog_identity_cli as identity_cli  # noqa: E402
+import rf_forecast.catalog.report_catalog_identity_resolver as identity_bridge  # noqa: E402
+import rf_forecast.catalog.report_catalog_source_alias as source_alias  # noqa: E402
 
 
 ENTITY_ID = "ENT_11111111-1111-4111-8111-111111111111"
@@ -518,7 +518,7 @@ def _append_publication(metadata, **changes):
 
 
 def test_interim_source_can_supplement_annual_base_and_publish_frozen_snapshot(tmp_path):
-    from revenue_backtest import create_snapshot
+    from rf_forecast.reporting.revenue_backtest import create_snapshot
 
     root, metadata = _job_fixture(tmp_path, with_interim=True)
     _append_publication(metadata)
@@ -701,7 +701,7 @@ def test_final_source_check_uses_stable_source_scope(tmp_path, field, value):
     ("unknown_package_shape", "issuer_proof_invalid"),
 ))
 def test_issuer_proof_core_scope_and_receipt_must_still_match(variant, expected_code):
-    from report_catalog_rf_job_import import _validate_issuer_proof
+    from rf_forecast.catalog.report_catalog_rf_job_import import _validate_issuer_proof
 
     query = {"entity_id": ENTITY_ID, "listing_id": LISTING_ID, "as_of": "2026-07-12T23:59:59Z"}
     proof = _proof(query)
@@ -770,7 +770,7 @@ def test_interim_filing_must_still_match_the_requested_period(tmp_path):
 
 
 def test_other_forecast_snapshot_cannot_bind_to_successful_job(tmp_path):
-    from revenue_backtest import create_snapshot
+    from rf_forecast.reporting.revenue_backtest import create_snapshot
 
     root, metadata = _job_fixture(tmp_path, with_interim=True)
     other = create_snapshot(metadata["input"], "another-snapshot-version")

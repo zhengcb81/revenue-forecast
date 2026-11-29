@@ -9,8 +9,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-import report_catalog_research_attempt as admission  # noqa:E402
-from report_catalog import CatalogError, ReportCatalog  # noqa:E402
+import rf_forecast.catalog.report_catalog_research_attempt as admission  # noqa:E402
+from rf_forecast.catalog.report_catalog import CatalogError, ReportCatalog  # noqa:E402
 
 ENT = "ENT_1b2a4d3e-0000-4a1b-8c2d-000000000001"
 LISTING = "LST_2c3b5e4f-0000-4b2c-9d3e-000000000001"
@@ -635,7 +635,7 @@ def test_existing_catalog_prefix_is_preserved(tmp_path):
 
 
 def test_cli_requires_owner_root_before_config_lookup(tmp_path, monkeypatch, capsys):
-    import report_catalog_identity_cli as cli
+    import rf_forecast.cli.report_catalog_identity_cli as cli
 
     monkeypatch.setattr(
         cli,
@@ -699,7 +699,7 @@ def test_management_lock_released_after_actual_child_kill(tmp_path):
 
 
 def test_partial_seal_publish_never_claims_final_name(tmp_path, monkeypatch):
-    import report_catalog_research_seal as seal_store
+    import rf_forecast.catalog.report_catalog_research_seal as seal_store
 
     body = b'{"complete":"sealed facts"}\n'
     evidence = tmp_path / "evidence"

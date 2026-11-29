@@ -4,9 +4,9 @@ import copy
 import unittest
 from test_w16_revenue_basis import _basis, _record_for_year, _add_component_claims
 from test_recognition_bridge import forecast_document
-from revenue_core import ForecastInputError, validate_document
-from revenue_backtest import _benchmark_diagnostics
-from research.revenue_basis import basis_comparable
+from rf_forecast.engine.revenue_core import ForecastInputError, validate_document
+from rf_forecast.reporting.revenue_backtest import _benchmark_diagnostics
+from rf_forecast.engine.research.revenue_basis import basis_comparable
 
 from test_w16_revenue_basis import supported_basis
 

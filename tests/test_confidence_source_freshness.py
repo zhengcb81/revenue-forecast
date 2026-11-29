@@ -9,9 +9,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests")]
-from analysis import confidence as model  # noqa: E402
-from contracts.document import validate_sources  # noqa: E402
-from contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.engine.analysis import confidence as model  # noqa: E402
+from rf_forecast.contracts.document import validate_sources  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
 
 
 def scoring_case(roles=("exact_value", "rationale_support")):
@@ -161,9 +161,9 @@ def test_invalid_revision_is_not_default_or_legacy(version):
 
 @pytest.mark.parametrize("marked", [False, True])
 def test_formal_strong_replay_dispatches_old_revision_and_rejects_tamper(marked, monkeypatch):
-    import revenue_core
-    from forecast_application import run_forecast
-    from revenue_report import validate_published_forecast
+    from rf_forecast.engine import revenue_core
+    from rf_forecast.reporting.forecast_application import run_forecast
+    from rf_forecast.reporting.revenue_report import validate_published_forecast
     from test_recognition_bridge import forecast_document
     data = forecast_document()
     def historical_calculation(*args):
@@ -184,8 +184,8 @@ def test_formal_strong_replay_dispatches_old_revision_and_rejects_tamper(marked,
 
 @pytest.mark.parametrize("version", [None, "invented", [], {}])
 def test_formal_strong_replay_rejects_invalid_revision(version):
-    from forecast_application import run_forecast
-    from revenue_report import validate_published_forecast
+    from rf_forecast.reporting.forecast_application import run_forecast
+    from rf_forecast.reporting.revenue_report import validate_published_forecast
     from test_recognition_bridge import forecast_document
     data = forecast_document()
     result = run_forecast(data)

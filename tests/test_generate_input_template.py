@@ -11,9 +11,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-import generate_input_template as gen  # noqa: E402
-import lint_input  # noqa: E402
-from lint_input import CAPTURE_REQUIRED, TOP_LEVEL_REQUIRED  # noqa: E402
+import rf_forecast.cli.generate_input_template as gen  # noqa: E402
+from rf_forecast.cli import lint_input  # noqa: E402
+from rf_forecast.cli.lint_input import CAPTURE_REQUIRED, TOP_LEVEL_REQUIRED  # noqa: E402
 
 HEX64 = re.compile(r"[0-9a-f]{64}")
 STRUCTURAL = {"top_level_shape", "capture_shape", "claim_shape", "parameter_shape", "reference"}
@@ -21,8 +21,8 @@ STRUCTURAL = {"top_level_shape", "capture_shape", "claim_shape", "parameter_shap
 
 class TemplateTests(unittest.TestCase):
     def test_selected_models_have_dimension_correct_driver_paths_and_opening_anchors(self) -> None:
-        from model_extensions import EXTENSION_OPENING_BALANCES
-        from model_registry import MODEL_REGISTRY
+        from rf_forecast.engine.model_extensions import EXTENSION_OPENING_BALANCES
+        from rf_forecast.engine.model_registry import MODEL_REGISTRY
 
         for model, spec in MODEL_REGISTRY.items():
             with self.subTest(model=model):

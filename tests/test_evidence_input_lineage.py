@@ -19,10 +19,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from revenue_core import ForecastInputError, canonical_sha256, text_sha256  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from contracts.evidence import build_host_receipt  # noqa: E402
-from company_wiki_narrative_contracts import (  # noqa: E402
+from rf_forecast.engine.revenue_core import ForecastInputError, canonical_sha256, text_sha256  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.contracts.evidence import build_host_receipt  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_contracts import (  # noqa: E402
     SPAN_PREFIX, canonical_bytes, validate_narrative_response,
 )
 from test_recognition_bridge import forecast_document  # noqa: E402
@@ -266,7 +266,7 @@ def _classic_binding(**overrides) -> dict:
 
 class BindParameterEvidenceTests(unittest.TestCase):
     def setUp(self) -> None:
-        from research.input_evidence import bind_parameter_evidence
+        from rf_forecast.engine.research.input_evidence import bind_parameter_evidence
 
         self.bind = bind_parameter_evidence
         self.data = forecast_document()
@@ -600,7 +600,7 @@ class CounterevidenceMixingTests(unittest.TestCase):
 
 class NarrativeBindingTests(unittest.TestCase):
     def setUp(self) -> None:
-        from research.input_evidence import bind_parameter_evidence
+        from rf_forecast.engine.research.input_evidence import bind_parameter_evidence
 
         self.bind = bind_parameter_evidence
         self.data = forecast_document()

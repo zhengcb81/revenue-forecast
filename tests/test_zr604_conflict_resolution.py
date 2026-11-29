@@ -24,9 +24,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from contracts.constants import ASSERTION_STATUSES, RESOLUTION_STATUSES  # noqa: E402
-from contracts.document import validate_document  # noqa: E402
-from contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.contracts.constants import ASSERTION_STATUSES, RESOLUTION_STATUSES  # noqa: E402
+from rf_forecast.contracts.document import validate_document  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
 from test_data_contract import finalize_contract, valid_document  # noqa: E402
 
 
@@ -175,8 +175,8 @@ def _scope_document() -> dict:
 
 
 def test_identical_definition_in_distinct_native_segments_is_not_a_conflict():
-    from forecast_application import run_forecast
-    from revenue_report import validate_published_forecast
+    from rf_forecast.reporting.forecast_application import run_forecast
+    from rf_forecast.reporting.revenue_report import validate_published_forecast
 
     data = _scope_document()
     result = run_forecast(data)
@@ -224,7 +224,7 @@ def test_shared_or_unused_conflict_is_not_proven_independent(shared):
 
 
 def test_implicit_base_consumption_keeps_shared_observations_in_conflict():
-    from forecast_application import run_forecast
+    from rf_forecast.reporting.forecast_application import run_forecast
     from test_recognition_bridge import add_parameter, forecast_document
 
     data = forecast_document()

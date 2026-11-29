@@ -9,8 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from model_extensions import EXTENSION_OPENING_BALANCES, build_extension_specs  # noqa: E402
-from model_registry import ModelRegistryError, ModelSpec, build_registry  # noqa: E402
+from rf_forecast.engine.model_extensions import EXTENSION_OPENING_BALANCES, build_extension_specs  # noqa: E402
+from rf_forecast.engine.model_registry import ModelRegistryError, ModelSpec, build_registry  # noqa: E402
 
 
 YEARS = [2026, 2027]

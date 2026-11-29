@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from revenue_core import (  # noqa: E402
+from rf_forecast.engine.revenue_core import (  # noqa: E402
     Collector,
     ForecastInputError,
     MultiValidationError,

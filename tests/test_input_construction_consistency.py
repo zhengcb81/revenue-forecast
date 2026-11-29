@@ -23,7 +23,7 @@ import sys  # noqa: E402
 
 sys.path.insert(0, str(SKILL_ROOT / "scripts"))
 
-import revenue_core  # noqa: E402
+from rf_forecast.engine import revenue_core  # noqa: E402
 
 
 _DOC = (SKILL_ROOT / "references" / "input-construction.md").read_text(encoding="utf-8")

@@ -16,9 +16,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from revenue_core import ForecastInputError, canonical_sha256  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from revenue_publication import (  # noqa: E402
+from rf_forecast.engine.revenue_core import ForecastInputError, canonical_sha256  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_publication import (  # noqa: E402
     build_publication_receipt,
     validate_publication_receipt,
 )
@@ -37,7 +37,7 @@ class ReceiptAttackTests(unittest.TestCase):
         # A VerificationContext copied from a legit run with fabricated
         # gate_ids can produce an unattested receipt — but the final validator
         # recomputes the gates from the result and must reject the mismatch.
-        from revenue_report import validate_published_forecast
+        from rf_forecast.reporting.revenue_report import validate_published_forecast
 
         result = run_forecast(forecast_document())
         legit_context = validate_published_forecast(

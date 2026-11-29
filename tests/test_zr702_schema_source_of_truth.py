@@ -25,12 +25,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-import lint_input  # noqa: E402
-import schema_fields  # noqa: E402
-from contracts.evidence import ForecastInputError  # noqa: E402
-from generate_input_template import build_template  # noqa: E402
-from revenue_core import validate_document  # noqa: E402
-from revenue_forecast import prepare_forecast  # noqa: E402
+from rf_forecast.cli import lint_input  # noqa: E402
+from rf_forecast.contracts import schema_fields  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.cli.generate_input_template import build_template  # noqa: E402
+from rf_forecast.engine.revenue_core import validate_document  # noqa: E402
+from rf_forecast.cli.revenue_forecast import prepare_forecast  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 
 

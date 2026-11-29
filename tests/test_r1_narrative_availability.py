@@ -13,10 +13,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from company_wiki_narrative_contracts import (  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_contracts import (  # noqa: E402
     NarrativeTransportError, canonical_bytes, validate_narrative_response,
 )
-from company_wiki_narrative_reader import read_narrative_context  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_reader import read_narrative_context  # noqa: E402
 from test_company_wiki_narrative_reader import _resign, _valid  # noqa: E402
 from test_narrative_source_preparation_transport import _fake  # noqa: E402
 from test_w04_public_consumer import projected_wire  # noqa: E402
@@ -233,7 +233,7 @@ def test_real_rf_reader_process_keeps_complete_availability_receipt(tmp_path):
 
 
 def test_public_preparation_output_retains_proof_only_inside_read_receipt(monkeypatch, tmp_path):
-    import narrative_source_preparation as cli
+    import rf_forecast.cli.narrative_source_preparation as cli
     request, body, receipt = _wire(proof=_valid_proof())
     context = validate_narrative_response(request, body, receipt)
     output, errors = io.BytesIO(), io.BytesIO()

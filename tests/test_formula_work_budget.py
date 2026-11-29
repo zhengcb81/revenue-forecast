@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from forecast import calc as arithmetic
+from rf_forecast.engine.forecast import calc as arithmetic
 ENTRY = "evaluate_derived_formula"
 
 

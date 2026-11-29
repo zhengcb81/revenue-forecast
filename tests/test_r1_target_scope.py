@@ -9,11 +9,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from revenue_core import ForecastInputError  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from revenue_report import render_markdown, validate_published_forecast  # noqa: E402
-from research.native_dependencies import scope_components  # noqa: E402
-from research.target_measurement import compare_target_measurement, normalize_target_bounds  # noqa: E402
+from rf_forecast.engine.revenue_core import ForecastInputError  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_report import render_markdown, validate_published_forecast  # noqa: E402
+from rf_forecast.engine.research.native_dependencies import scope_components  # noqa: E402
+from rf_forecast.engine.research.target_measurement import compare_target_measurement, normalize_target_bounds  # noqa: E402
 from test_data_contract import finalize_contract  # noqa: E402
 from test_independent_targets import benchmark_document  # noqa: E402
 from test_target_measurement_comparison import yoy_document, quarter_document  # noqa: E402
@@ -209,7 +209,7 @@ def test_group_does_not_bypass_existing_money_or_fx_validation(field, value, rea
 
 
 def test_group_cannot_count_one_native_base_again_under_another_member_name():
-    from research.target_scope import resolve_scope_segments
+    from rf_forecast.engine.research.target_scope import resolve_scope_segments
     data = {"segments": [{"name": "Parent", "base_revenue_parameter_id": "same_flow"},
                          {"name": "Child alias", "base_revenue_parameter_id": "same_flow"}]}
     with pytest.raises(ForecastInputError, match="segment_group_overlapping_base"):
@@ -217,7 +217,7 @@ def test_group_cannot_count_one_native_base_again_under_another_member_name():
 
 
 def test_custom_scope_stays_unresolved_and_old_non_typed_shape_is_not_guessed():
-    from research.target_scope import resolve_scope_segments
+    from rf_forecast.engine.research.target_scope import resolve_scope_segments
     data = group_document()
     target = data["management_targets"][0]
     target.update(scope={"type": "custom", "name": "Segment A"}, treatment="unmodeled_data_gap",

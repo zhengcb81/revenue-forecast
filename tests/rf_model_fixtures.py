@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from commercial_terms import calculate_net_revenue, validate_commercial_terms
-from mine_year_operation import derive_saleable_volume, validate_mine_year_operation
+from rf_forecast.engine.commercial_terms import calculate_net_revenue, validate_commercial_terms
+from rf_forecast.engine.mine_year_operation import derive_saleable_volume, validate_mine_year_operation
 from test_data_contract import apply_parameter_contract, finalize_contract, research_coverage
 
 

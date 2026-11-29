@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from model_registry import (  # noqa: E402
+from rf_forecast.engine.model_registry import (  # noqa: E402
     MODEL_REGISTRY,
     ModelRegistryError,
     calculate_registered_model,

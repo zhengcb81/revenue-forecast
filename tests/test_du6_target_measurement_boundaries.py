@@ -32,9 +32,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from revenue_core import ForecastInputError  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from research.target_measurement import (  # noqa: E402
+from rf_forecast.engine.revenue_core import ForecastInputError  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.engine.research.target_measurement import (  # noqa: E402
     compare_target_measurement,
     normalize_target_bounds,
 )
@@ -253,7 +253,7 @@ class SharedMoneyDescriptionTests(unittest.TestCase):
 
     @staticmethod
     def _shared():
-        from research.input_quantities import (
+        from rf_forecast.engine.research.input_quantities import (
             money_currency,
             money_scale_factor,
             same_money_currency,
@@ -294,7 +294,7 @@ class SharedMoneyDescriptionTests(unittest.TestCase):
 
     def test_du5_unknown_spelling_rule_is_unchanged(self) -> None:
         """Adding target scale aliases must not make a bare 万元 guessable."""
-        from research.input_quantities import convert_input_quantity
+        from rf_forecast.engine.research.input_quantities import convert_input_quantity
 
         for spelling in ("万元", "wan", "wan_yuan", "亿", "yi", "百万", "trillion"):
             with self.subTest(spelling=spelling):
@@ -789,7 +789,7 @@ class TypedBuilderTests(unittest.TestCase):
         return kwargs
 
     def _build(self, **overrides):
-        from research.input_targets import build_management_target
+        from rf_forecast.engine.research.input_targets import build_management_target
 
         kwargs = self._kwargs(**overrides)
         statement = kwargs.pop("statement")

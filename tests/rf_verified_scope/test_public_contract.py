@@ -31,8 +31,8 @@ def test_b2_public_scope_entrypoints_are_available():
 
 
 def test_public_subject_dto_is_explicit_and_reproducible():
-    from contracts.evidence import canonical_sha256
-    from report_catalog_subject_resolver import validate_subject_snapshot
+    from rf_forecast.contracts.evidence import canonical_sha256
+    from rf_forecast.catalog.report_catalog_subject_resolver import validate_subject_snapshot
 
     snapshot = validate_subject_snapshot(fx.subject_snapshot())
     public = snapshot.to_public_dict()
@@ -52,7 +52,7 @@ def test_public_subject_dto_is_explicit_and_reproducible():
     ({"memberships": [{"entity_id": "ENT-9", "role": "primary_issuer"}]}, "subject_snapshot_invalid"),
 ])
 def test_public_subject_dto_refuses_unknown_or_forged_authority(mutation, code):
-    from report_catalog_subject_resolver import ScopeContractError, validate_subject_snapshot
+    from rf_forecast.catalog.report_catalog_subject_resolver import ScopeContractError, validate_subject_snapshot
 
     value = dict(fx.subject_snapshot(), **mutation)
     with pytest.raises(ScopeContractError) as error:
@@ -61,7 +61,7 @@ def test_public_subject_dto_refuses_unknown_or_forged_authority(mutation, code):
 
 
 def test_frozen_subject_resolver_uses_only_public_fixture(tmp_path):
-    from report_catalog_subject_resolver import (
+    from rf_forecast.catalog.report_catalog_subject_resolver import (
         FrozenSubjectResolver, ScopeContractError, SubjectQuery,
     )
 

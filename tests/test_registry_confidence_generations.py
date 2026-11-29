@@ -9,9 +9,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests")]
-import publication_registry as registry  # noqa: E402
-from analysis.confidence import calculate_confidence  # noqa: E402
-from contracts.evidence import canonical_sha256  # noqa: E402
+import rf_forecast.reporting.publication_registry as registry  # noqa: E402
+from rf_forecast.engine.analysis.confidence import calculate_confidence  # noqa: E402
+from rf_forecast.contracts.evidence import canonical_sha256  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -28,9 +28,9 @@ def result(revision="source-evidence/2", result_sha="b" * 64):
 
 
 def test_actual_same_input_old_and_new_native_outputs_are_distinct_generations(monkeypatch):
-    import revenue_core
-    from forecast_application import run_forecast
-    from revenue_report import validate_published_forecast
+    from rf_forecast.engine import revenue_core
+    from rf_forecast.reporting.forecast_application import run_forecast
+    from rf_forecast.reporting.revenue_report import validate_published_forecast
     from test_recognition_bridge import forecast_document
     data = forecast_document()
     with monkeypatch.context() as local:

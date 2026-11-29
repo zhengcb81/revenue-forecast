@@ -23,13 +23,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from contracts.evidence import ForecastInputError  # noqa: E402
-from mixed_recognition import (  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.engine.mixed_recognition import (  # noqa: E402
     validate_commodity_matrix,
     validate_mixed_recognition,
     validate_presentation_consistency,
 )
-from contracts.constants import PRESENTATIONS, RECOGNITION_MODES  # noqa: E402
+from rf_forecast.contracts.constants import PRESENTATIONS, RECOGNITION_MODES  # noqa: E402
 
 VALID_RECOGNITION = {
     "mode": "modeled_as_recognized",

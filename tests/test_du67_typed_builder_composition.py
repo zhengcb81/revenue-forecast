@@ -8,10 +8,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests")]
-from research.input_targets import build_management_target  # noqa: E402
-from research.target_measurement import meets_target, normalize_target_bounds  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from revenue_report import validate_published_forecast  # noqa: E402
+from rf_forecast.engine.research.input_targets import build_management_target  # noqa: E402
+from rf_forecast.engine.research.target_measurement import meets_target, normalize_target_bounds  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_report import validate_published_forecast  # noqa: E402
 from test_target_measurement_comparison import quarter_document  # noqa: E402
 from test_du6_target_measurement_boundaries import (  # noqa: E402
     growth_document,

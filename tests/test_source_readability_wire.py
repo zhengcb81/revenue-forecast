@@ -6,13 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from company_wiki_narrative_contracts import (
+from rf_forecast.sources.company_wiki_narrative_contracts import (
     NarrativeTransportError,
     _selection_diagnostic,
 )
 from test_reading_support_use import public_context
 from test_shared_reading_narrative_contract import changed, _upgrade_to_v3
-from company_wiki_narrative_contracts import validate_narrative_response
+from rf_forecast.sources.company_wiki_narrative_contracts import validate_narrative_response
 
 
 def diagnostic(code="source_grammar_unavailable"):
@@ -145,7 +145,7 @@ def test_source_readability_observation_validates_truthful_shape_without_size_qu
     ("case", "complete"), [("complete", True), ("deferred", False)]
 )
 def test_actual_cwp_handler_golden_passes_rf_reading_subcontract(case, complete):
-    from company_wiki_narrative_contracts import _reading_context
+    from rf_forecast.sources.company_wiki_narrative_contracts import _reading_context
 
     golden = json.loads(
         (

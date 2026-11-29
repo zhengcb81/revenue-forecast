@@ -4,9 +4,9 @@ import json
 
 import pytest
 
-from company_wiki_narrative_contracts import NarrativeTransportError, validate_narrative_response
-from contracts.evidence import ForecastInputError
-from narrative_citation_context import NarrativeCitationError, citation_trace, resolve_span
+from rf_forecast.sources.company_wiki_narrative_contracts import NarrativeTransportError, validate_narrative_response
+from rf_forecast.contracts.evidence import ForecastInputError
+from rf_forecast.sources.narrative_citation_context import NarrativeCitationError, citation_trace, resolve_span
 from test_du11_narrative_citation_consumption import binding, consume, entry_two
 from test_du11_narrative_citation_wire import resign, span_id, validated, wire
 from test_shared_reading_narrative_contract import _proof_row, _unit_id, _upgrade_to_v3, projected_context

@@ -43,7 +43,7 @@ from pathlib import Path, PurePosixPath
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from installation_manifest import (  # noqa: E402
+from rf_forecast.common.installation_manifest import (  # noqa: E402
     IGNORED_PARTS as IGNORED_PARTS,
     ROOT_DIRECTORIES as ROOT_DIRECTORIES,
     ROOT_FILES as ROOT_FILES,

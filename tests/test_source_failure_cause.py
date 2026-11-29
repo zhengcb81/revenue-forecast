@@ -9,7 +9,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-import filing_fetch_client as client  # noqa: E402
+import rf_forecast.sources.filing_fetch_client as client  # noqa: E402
 
 
 def cause(code="adapter_timeout", started=True, complete=False):

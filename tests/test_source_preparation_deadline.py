@@ -10,9 +10,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from company_wiki_narrative_contracts import NarrativeTransportError  # noqa: E402
-from company_wiki_narrative_reader import read_narrative_context  # noqa: E402
-import source_preparation as prep  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_contracts import NarrativeTransportError  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_reader import read_narrative_context  # noqa: E402
+import rf_forecast.sources.source_preparation as prep  # noqa: E402
 
 
 def setup_chain(monkeypatch, tmp_path, ticks):

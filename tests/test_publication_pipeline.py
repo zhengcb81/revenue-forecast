@@ -28,9 +28,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from revenue_core import ForecastInputError, build_forecast_draft, canonical_sha256  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from revenue_report import render_markdown, validate_forecast_output  # noqa: E402
+from rf_forecast.engine.revenue_core import ForecastInputError, build_forecast_draft, canonical_sha256  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_report import render_markdown, validate_forecast_output  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 
 
@@ -311,7 +311,7 @@ class PublicationPipelineTests(unittest.TestCase):
         # (the subprocess-only pattern left revenue_forecast.py at ~0%).
         from unittest.mock import patch
 
-        from revenue_forecast import main
+        from rf_forecast.cli.revenue_forecast import main
 
         data = forecast_document()
         with tempfile.TemporaryDirectory() as directory:
@@ -343,7 +343,7 @@ class PublicationPipelineTests(unittest.TestCase):
     def test_cli_validate_only_prints_valid(self) -> None:
         from unittest.mock import patch
 
-        from revenue_forecast import main
+        from rf_forecast.cli.revenue_forecast import main
 
         data = forecast_document()
         with tempfile.TemporaryDirectory() as directory:

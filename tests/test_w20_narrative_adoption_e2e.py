@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from fix_hashes import apply_hash_fixes  # noqa: E402
+from rf_forecast.cli.fix_hashes import apply_hash_fixes  # noqa: E402
 from test_du11_narrative_citation_wire import wire  # noqa: E402
 
 FIXTURE_INPUT = ROOT / "tests/fixtures/scoped_calibration_support/valid_calibrated.json"

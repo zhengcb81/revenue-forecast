@@ -10,8 +10,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests")]
-from forecast_application import run_forecast  # noqa: E402
-from revenue_report import validate_published_forecast  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_report import validate_published_forecast  # noqa: E402
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'source_quote_confidence'
 
@@ -58,10 +58,10 @@ def test_real_same_source_adoption_cannot_change_current_score_or_economics(tmp_
 
 @pytest.mark.parametrize("unknown_publication", [False, True])
 def test_registered_original_rows_do_not_fabricate_missing_url_or_date(tmp_path, monkeypatch, unknown_publication):
-    from fix_hashes import apply_hash_fixes
+    from rf_forecast.cli.fix_hashes import apply_hash_fixes
     from test_recognition_bridge import forecast_document
     from test_source_provenance import AS_OF, local_record
-    from revenue_report import render_markdown
+    from rf_forecast.reporting.revenue_report import render_markdown
 
     monkeypatch.setenv('REVENUE_PUBLICATION_REGISTRY', str(tmp_path / 'publications.jsonl'))
     source = local_record(unknown=unknown_publication)
@@ -92,7 +92,7 @@ def test_registered_original_rows_do_not_fabricate_missing_url_or_date(tmp_path,
 
 
 def test_known_source_http_link_remains_in_markdown():
-    from revenue_report import render_markdown
+    from rf_forecast.reporting.revenue_report import render_markdown
     stored = _stored('baseline')
     source = next(source for source in stored['sources'] if source['url'] is not None)
     report = render_markdown(stored)

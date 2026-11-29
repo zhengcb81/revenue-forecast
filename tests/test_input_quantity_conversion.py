@@ -20,8 +20,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from revenue_core import ForecastInputError  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
+from rf_forecast.engine.revenue_core import ForecastInputError  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
 from test_golden_behavior_lock import model_document  # noqa: E402
 
 
@@ -29,7 +29,7 @@ class ConvertInputQuantityTests(unittest.TestCase):
     """Unit-algebra oracle: convert_input_quantity(value, *, input_unit, engine_unit)."""
 
     def test_percentage_point_to_ratio_fraction(self) -> None:
-        from research.input_quantities import convert_input_quantity
+        from rf_forecast.engine.research.input_quantities import convert_input_quantity
 
         record = convert_input_quantity(5, input_unit="pp", engine_unit="ratio")
         self.assertEqual(record["value"], 5)
@@ -41,19 +41,19 @@ class ConvertInputQuantityTests(unittest.TestCase):
         self.assertIn("pp", record["conversion"])
 
     def test_percent_to_ratio_fraction(self) -> None:
-        from research.input_quantities import convert_input_quantity
+        from rf_forecast.engine.research.input_quantities import convert_input_quantity
 
         record = convert_input_quantity(5, input_unit="percent", engine_unit="ratio")
         self.assertAlmostEqual(record["engine_value"], 0.05, places=12)
 
     def test_basis_point_to_ratio_fraction(self) -> None:
-        from research.input_quantities import convert_input_quantity
+        from rf_forecast.engine.research.input_quantities import convert_input_quantity
 
         record = convert_input_quantity(50, input_unit="bp", engine_unit="ratio")
         self.assertAlmostEqual(record["engine_value"], 0.005, places=12)
 
     def test_zero_and_negative_shares_convert_by_the_same_algebra(self) -> None:
-        from research.input_quantities import convert_input_quantity
+        from rf_forecast.engine.research.input_quantities import convert_input_quantity
 
         self.assertEqual(convert_input_quantity(0, input_unit="pp", engine_unit="ratio")["engine_value"], 0.0)
         self.assertAlmostEqual(
@@ -64,21 +64,21 @@ class ConvertInputQuantityTests(unittest.TestCase):
 
     def test_ratio_five_keeps_its_real_semantics(self) -> None:
         """ratio=5.0 is a 500% factor; it must not be silently read as 5 percent."""
-        from research.input_quantities import convert_input_quantity
+        from rf_forecast.engine.research.input_quantities import convert_input_quantity
 
         record = convert_input_quantity(5.0, input_unit="ratio", engine_unit="ratio")
         self.assertEqual(record["engine_value"], 5.0)
         self.assertIn("identity", record["conversion"].lower())
 
     def test_unit_aliases_and_whitespace_are_normalized(self) -> None:
-        from research.input_quantities import convert_input_quantity
+        from rf_forecast.engine.research.input_quantities import convert_input_quantity
 
         for alias in ("percentage_point", "percentage_points", " PP ", "Pct", "%"):
             record = convert_input_quantity(5, input_unit=alias, engine_unit="ratio")
             self.assertAlmostEqual(record["engine_value"], 0.05, places=12)
 
     def test_cross_share_units(self) -> None:
-        from research.input_quantities import convert_input_quantity
+        from rf_forecast.engine.research.input_quantities import convert_input_quantity
 
         self.assertAlmostEqual(
             convert_input_quantity(5, input_unit="pp", engine_unit="basis_point")["engine_value"],
@@ -92,7 +92,7 @@ class ConvertInputQuantityTests(unittest.TestCase):
         )
 
     def test_money_scale_conversion_is_explicit_not_currency_conversion(self) -> None:
-        from research.input_quantities import convert_input_quantity
+        from rf_forecast.engine.research.input_quantities import convert_input_quantity
 
         record = convert_input_quantity(5000, input_unit="usd_thousand", engine_unit="usd_million")
         self.assertAlmostEqual(record["engine_value"], 5.0, places=12)
@@ -107,20 +107,20 @@ class ConvertInputQuantityTests(unittest.TestCase):
         )
 
     def test_count_scale_conversion(self) -> None:
-        from research.input_quantities import convert_input_quantity
+        from rf_forecast.engine.research.input_quantities import convert_input_quantity
 
         record = convert_input_quantity(3, input_unit="thousand_units", engine_unit="units")
         self.assertAlmostEqual(record["engine_value"], 3000.0, places=9)
 
     def test_rejects_bool_nan_inf_and_non_numeric(self) -> None:
-        from research.input_quantities import convert_input_quantity
+        from rf_forecast.engine.research.input_quantities import convert_input_quantity
 
         for bad in (True, False, float("nan"), float("inf"), float("-inf"), "5", None):
             with self.assertRaises(ForecastInputError):
                 convert_input_quantity(bad, input_unit="pp", engine_unit="ratio")
 
     def test_rejects_unknown_units(self) -> None:
-        from research.input_quantities import convert_input_quantity
+        from rf_forecast.engine.research.input_quantities import convert_input_quantity
 
         for bad_unit in ("magic", "points", "", "percent-ish"):
             with self.assertRaises(ForecastInputError):
@@ -130,7 +130,7 @@ class ConvertInputQuantityTests(unittest.TestCase):
 
     def test_rejects_incompatible_unit_families(self) -> None:
         """Absolute money/count quantities must never be silently mixed with percent."""
-        from research.input_quantities import convert_input_quantity
+        from rf_forecast.engine.research.input_quantities import convert_input_quantity
 
         incompatible = [
             ("pp", "usd_million"),
@@ -145,7 +145,7 @@ class ConvertInputQuantityTests(unittest.TestCase):
                 convert_input_quantity(5, input_unit=input_unit, engine_unit=engine_unit)
 
     def test_rejects_cross_currency_conversions_without_a_rate(self) -> None:
-        from research.input_quantities import convert_input_quantity
+        from rf_forecast.engine.research.input_quantities import convert_input_quantity
 
         with self.assertRaises(ForecastInputError):
             convert_input_quantity(5, input_unit="usd_million", engine_unit="rmb_million")
@@ -155,7 +155,7 @@ class OldNewUnitCompatibilityTests(unittest.TestCase):
     """DU5 vocabulary additions keep the old unit names and records intact."""
 
     def test_old_canonical_money_names_are_unchanged(self) -> None:
-        from research.input_quantities import convert_input_quantity
+        from rf_forecast.engine.research.input_quantities import convert_input_quantity
 
         # The pre-DU5 canonical names stay canonical and recompute identically.
         for value, input_unit, engine_unit, expected in (
@@ -170,7 +170,7 @@ class OldNewUnitCompatibilityTests(unittest.TestCase):
             self.assertEqual(record["engine_unit"], engine_unit)
 
     def test_cny_spellings_are_the_same_currency_as_the_old_rmb_names(self) -> None:
-        from research.input_quantities import convert_input_quantity
+        from rf_forecast.engine.research.input_quantities import convert_input_quantity
 
         self.assertAlmostEqual(
             convert_input_quantity(7.25, input_unit="cny_100m", engine_unit="cny_million")["engine_value"],
@@ -184,7 +184,7 @@ class OldNewUnitCompatibilityTests(unittest.TestCase):
         )
 
     def test_new_money_units_follow_the_same_family_rules_as_the_old_ones(self) -> None:
-        from research.input_quantities import convert_input_quantity
+        from rf_forecast.engine.research.input_quantities import convert_input_quantity
 
         self.assertAlmostEqual(
             convert_input_quantity(7.25, input_unit="hkd_100m", engine_unit="hkd_million")["engine_value"],
@@ -201,7 +201,7 @@ class OldNewUnitCompatibilityTests(unittest.TestCase):
                 convert_input_quantity(5, input_unit=input_unit, engine_unit=engine_unit)
 
     def test_unknown_spellings_stay_unknown_next_to_the_new_vocabulary(self) -> None:
-        from research.input_quantities import convert_input_quantity
+        from rf_forecast.engine.research.input_quantities import convert_input_quantity
 
         for bad_unit in ("wan_yuan", "万元", "hkd_mega", "usd_hkd_million"):
             with self.assertRaises(ForecastInputError):
@@ -212,7 +212,7 @@ class BuildSensitivityTestTests(unittest.TestCase):
     """build_sensitivity_test chooses the engine shock_type from unit + semantics."""
 
     def test_percentage_point_is_additive_fraction(self) -> None:
-        from research.input_quantities import build_sensitivity_test
+        from rf_forecast.engine.research.input_quantities import build_sensitivity_test
 
         test = build_sensitivity_test(
             parameter_id="growth", value=5, input_unit="pp", shock_semantics="additive"
@@ -225,7 +225,7 @@ class BuildSensitivityTestTests(unittest.TestCase):
         self.assertAlmostEqual(test["input_quantity"]["engine_value"], 0.05, places=12)
 
     def test_percent_is_multiplicative(self) -> None:
-        from research.input_quantities import build_sensitivity_test
+        from rf_forecast.engine.research.input_quantities import build_sensitivity_test
 
         test = build_sensitivity_test(
             parameter_id="growth", value=5, input_unit="percent", shock_semantics="multiplicative"
@@ -234,7 +234,7 @@ class BuildSensitivityTestTests(unittest.TestCase):
         self.assertAlmostEqual(test["shock_value"], 0.05, places=12)
 
     def test_basis_point_stays_in_engine_bp_units(self) -> None:
-        from research.input_quantities import build_sensitivity_test
+        from rf_forecast.engine.research.input_quantities import build_sensitivity_test
 
         test = build_sensitivity_test(
             parameter_id="margin", value=50, input_unit="bp", shock_semantics="additive"
@@ -243,7 +243,7 @@ class BuildSensitivityTestTests(unittest.TestCase):
         self.assertAlmostEqual(test["shock_value"], 50.0, places=9)
 
     def test_absolute_units_map_to_absolute_shock(self) -> None:
-        from research.input_quantities import build_sensitivity_test
+        from rf_forecast.engine.research.input_quantities import build_sensitivity_test
 
         test = build_sensitivity_test(
             parameter_id="price", value=2, input_unit="usd_million", shock_semantics="absolute"
@@ -253,7 +253,7 @@ class BuildSensitivityTestTests(unittest.TestCase):
 
     def test_semantic_mismatch_between_unit_and_shock_is_rejected(self) -> None:
         """5 percent is NOT 5 percentage points; the wrong pairing must fail loudly."""
-        from research.input_quantities import build_sensitivity_test
+        from rf_forecast.engine.research.input_quantities import build_sensitivity_test
 
         with self.assertRaises(ForecastInputError):
             build_sensitivity_test(
@@ -273,7 +273,7 @@ class BuildSensitivityTestTests(unittest.TestCase):
             )
 
     def test_nonpositive_and_malformed_shocks_are_rejected(self) -> None:
-        from research.input_quantities import build_sensitivity_test
+        from rf_forecast.engine.research.input_quantities import build_sensitivity_test
 
         for bad_value in (0, -5):
             with self.assertRaises(ForecastInputError):
@@ -291,7 +291,7 @@ class FormalSensitivityPathTests(unittest.TestCase):
     """The converted shock must flow through the real engine sensitivity path."""
 
     def test_pp_shock_on_ratio_driver_requests_fraction_values(self) -> None:
-        from research.input_quantities import build_sensitivity_test
+        from rf_forecast.engine.research.input_quantities import build_sensitivity_test
 
         data = model_document("capacity")
         # capacity_utilization driver: base utilization = 0.8 (golden fixture).
@@ -327,7 +327,7 @@ class FormalSensitivityPathTests(unittest.TestCase):
         self.assertTrue(sensitivity["clamped"]["down"] or sensitivity["clamped"]["up"])
 
     def test_stored_input_quantity_record_is_recomputed_by_the_engine(self) -> None:
-        from research.input_quantities import build_sensitivity_test
+        from rf_forecast.engine.research.input_quantities import build_sensitivity_test
 
         data = model_document("capacity")
         test = build_sensitivity_test(
@@ -341,7 +341,7 @@ class FormalSensitivityPathTests(unittest.TestCase):
             run_forecast(data)
 
     def test_sensitivity_output_carries_the_conversion_lineage(self) -> None:
-        from research.input_quantities import build_sensitivity_test
+        from rf_forecast.engine.research.input_quantities import build_sensitivity_test
 
         data = model_document("capacity")
         test = build_sensitivity_test(

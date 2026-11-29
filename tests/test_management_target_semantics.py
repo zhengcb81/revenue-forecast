@@ -16,8 +16,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from revenue_core import ForecastInputError, text_sha256  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
+from rf_forecast.engine.revenue_core import ForecastInputError, text_sha256  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402
 
 
@@ -36,7 +36,7 @@ def _attach(data: dict, built: dict) -> dict:
 
 class BuildManagementTargetTests(unittest.TestCase):
     def setUp(self) -> None:
-        from research.input_targets import build_management_target
+        from rf_forecast.engine.research.input_targets import build_management_target
 
         self.build = build_management_target
         self.data = forecast_document()
@@ -435,7 +435,7 @@ class BuildManagementTargetTests(unittest.TestCase):
 
 class QuarterlyLedgerEngineTests(unittest.TestCase):
     def test_ledger_with_quarterly_target_counts_it_unmodeled(self) -> None:
-        from research.input_targets import build_management_target
+        from rf_forecast.engine.research.input_targets import build_management_target
 
         data = forecast_document()
         built = build_management_target(

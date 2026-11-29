@@ -28,12 +28,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 
-from contracts.evidence import ForecastInputError  # noqa: E402
-from contracts.period_flow import (  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.contracts.period_flow import (  # noqa: E402
     period_flow_months,
     validate_period_flow_fields,
 )
-from revenue_core import text_sha256, validate_document  # noqa: E402
+from rf_forecast.engine.revenue_core import text_sha256, validate_document  # noqa: E402
 from test_data_contract import apply_parameter_contract  # noqa: E402
 from test_m3_period_flow_contract import add_flow_parameter  # noqa: E402
 from test_recognition_bridge import forecast_document  # noqa: E402

@@ -18,8 +18,8 @@ import sys
 scripts = Path(os.environ["RF_FEEDBACK_TEST_SCRIPTS"])
 sys.path.insert(0, str(scripts))
 
-from rf_feedback_outbox import publish
-from rf_local_diagnostics import state_dir
+from rf_forecast.observability.rf_feedback_outbox import publish
+from rf_forecast.observability.rf_local_diagnostics import state_dir
 
 
 def test_emit(tmp_path, monkeypatch):

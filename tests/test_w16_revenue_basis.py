@@ -16,11 +16,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from revenue_core import ForecastInputError, canonical_sha256, validate_document  # noqa: E402
-from forecast_application import run_forecast  # noqa: E402
-from revenue_report import render_markdown  # noqa: E402
-from research.input_quantities import convert_input_quantity  # noqa: E402
-from research.revenue_basis import (  # noqa: E402
+from rf_forecast.engine.revenue_core import ForecastInputError, canonical_sha256, validate_document  # noqa: E402
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_report import render_markdown  # noqa: E402
+from rf_forecast.engine.research.input_quantities import convert_input_quantity  # noqa: E402
+from rf_forecast.engine.research.revenue_basis import (  # noqa: E402
     ANNUAL_PERIOD_KIND,
     REVENUE_BASIS_SCHEMA_VERSION,
     basis_comparable,

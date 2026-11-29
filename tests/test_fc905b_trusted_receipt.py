@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import pytest  # noqa: E402
 
-from company_wiki_source import CompanyWikiSourceError, select_artifact_roles  # noqa: E402
+from rf_forecast.sources.company_wiki_source import CompanyWikiSourceError, select_artifact_roles  # noqa: E402
 
 
 def _envelope(**overrides) -> dict:
@@ -49,8 +49,8 @@ def _envelope(**overrides) -> dict:
 def _run(monkeypatch, envelope, *, record_extra=None):
     # P5-RF: the legacy-envelope receipt contract replays through the
     # isolated non-production legacy helper (prepare_source's default is v2).
-    from source_preparation import _prepare_legacy_source
-    import company_wiki_source as cws
+    from rf_forecast.sources.source_preparation import _prepare_legacy_source
+    import rf_forecast.sources.company_wiki_source as cws
 
     payload = {"request_id": "r1", "resolution_envelope": envelope}
 

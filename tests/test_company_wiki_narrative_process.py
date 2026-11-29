@@ -14,8 +14,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from company_wiki_narrative_contracts import NarrativeTransportError  # noqa: E402
-from company_wiki_narrative_process import run_bounded  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_contracts import NarrativeTransportError  # noqa: E402
+from rf_forecast.sources.company_wiki_narrative_process import run_bounded  # noqa: E402
 
 
 def test_bounded_runner_reads_stdin_and_both_pipes():
@@ -98,7 +98,7 @@ def test_deadline_and_tree_cleanup_cover_exited_wrapper_with_live_pipe_holders(t
 def test_startup_fault_reaps_suspended_or_partially_started_process(tmp_path, monkeypatch, fault):
     if fault == "second_thread" and sys.platform != "win32":
         pytest.skip("POSIX pipes are nonblocking and have no background thread startup")
-    import company_wiki_narrative_process as process_module
+    import rf_forecast.sources.company_wiki_narrative_process as process_module
     baseline = {thread.ident for thread in live_threads()}
     processes = []
     real_start = process_module._start
@@ -152,7 +152,7 @@ def test_detached_pipe_holder_cannot_hang_local_reader_host(tmp_path):
         "import sys,json,threading,time\n"
         + "sys.path.insert(0," + repr(str(ROOT / "scripts")) + ")\n"
         + "import company_wiki_narrative_process as port\n"
-        + "from company_wiki_narrative_contracts import NarrativeTransportError\n"
+        + "from rf_forecast.sources.company_wiki_narrative_contracts import NarrativeTransportError\n"
         + "created=[]; original=port._start\n"
         + "def record(*args):\n p=original(*args);created.append(p);return p\n"
         + "port._start=record;started=time.monotonic()\n"

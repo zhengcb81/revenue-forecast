@@ -16,11 +16,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-import company_wiki_source_reader_v2 as reader  # noqa: E402
-from company_wiki_source import CompanyWikiSourceError  # noqa: E402
-from company_wiki_source_v2 import build_revenue_source_record_from_verified_read  # noqa: E402
-from contracts.document import validate_evidence_claims, validate_sources  # noqa: E402
-from contracts.evidence import ForecastInputError, build_host_receipt, canonical_sha256, text_sha256  # noqa: E402
+import rf_forecast.sources.company_wiki_source_reader_v2 as reader  # noqa: E402
+from rf_forecast.sources.company_wiki_source import CompanyWikiSourceError  # noqa: E402
+from rf_forecast.sources.company_wiki_source_v2 import build_revenue_source_record_from_verified_read  # noqa: E402
+from rf_forecast.contracts.document import validate_evidence_claims, validate_sources  # noqa: E402
+from rf_forecast.contracts.evidence import ForecastInputError, build_host_receipt, canonical_sha256, text_sha256  # noqa: E402
 from test_company_wiki_source_v2 import BODY, _inputs, _candidate  # noqa: E402
 from test_company_wiki_source_reader_v2 import _receipt as transport_receipt, _ref as transport_ref, BODY as TRANSPORT_BODY  # noqa: E402
 
@@ -127,10 +127,10 @@ def test_T05_actual_claim_verification_can_be_after_information_day():
 
 
 def test_T06_auto_narrative_claim_uses_actual_check_UTC_day(monkeypatch, tmp_path):
-    import source_narrative_context as consumption
+    import rf_forecast.sources.source_narrative_context as consumption
     from test_evidence_input_lineage import build_narrative_fixture
     from test_recognition_bridge import forecast_document
-    from fix_hashes import apply_hash_fixes
+    from rf_forecast.cli.fix_hashes import apply_hash_fixes
     text = "Management expects recurring customer demand to support the next quarter."
     value = build_narrative_fixture(text, [text], read_at=NOW)
     data = forecast_document()
@@ -247,7 +247,7 @@ def test_T15_receipt_22_requires_explicit_capability_and_exact_fields(monkeypatc
 
 
 def test_T16_frozen_input_and_old_runtime_pair_are_not_rewritten():
-    from schema_compatibility import validating_engine_allowed
+    from rf_forecast.contracts.schema_compatibility import validating_engine_allowed
     src = source()
     document = {"sources": [src]}
     before = json.dumps(document, sort_keys=True).encode()
@@ -271,7 +271,7 @@ def test_T17_actual_UTC_day_does_not_follow_original_event_day():
 
 
 def test_T18_shared_source_preparation_covers_markets_formats(monkeypatch, tmp_path):
-    import source_preparation as prep
+    import rf_forecast.sources.source_preparation as prep
     receipt = transport_receipt()
     receipt["read_at"] = NOW
     receipt["manifest"]["retrieved_at"] = None
@@ -299,7 +299,7 @@ def test_T18_shared_source_preparation_covers_markets_formats(monkeypatch, tmp_p
 
 
 def test_declared_22_capability_reaches_one_reader_invocation(monkeypatch, tmp_path):
-    import source_preparation as prep
+    import rf_forecast.sources.source_preparation as prep
     receipt = transport_receipt()
     receipt["schema_version"] = "2.2"
     receipt["read_at"] = NOW
@@ -324,7 +324,7 @@ def test_declared_22_capability_reaches_one_reader_invocation(monkeypatch, tmp_p
 
 
 def test_bad_capability_refused_before_filing_fetch(monkeypatch, tmp_path):
-    import source_preparation as prep
+    import rf_forecast.sources.source_preparation as prep
     config = tmp_path / "catalog.yaml"
     config.write_text("{}", encoding="utf-8")
     calls = []

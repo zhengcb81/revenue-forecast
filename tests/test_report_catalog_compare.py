@@ -15,9 +15,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from report_catalog import CatalogError, ReportCatalog  # noqa: E402
-from report_catalog_compare import CompareError, compare_reports  # noqa: E402
-import report_catalog_compare_cli as cli  # noqa: E402
+from rf_forecast.catalog.report_catalog import CatalogError, ReportCatalog  # noqa: E402
+from rf_forecast.catalog.report_catalog_compare import CompareError, compare_reports  # noqa: E402
+import rf_forecast.cli.report_catalog_compare_cli as cli  # noqa: E402
 
 
 def number(year: int, value: str, *, scenario: str = "base", **changes: Any) -> dict[str, Any]:
@@ -497,7 +497,7 @@ def test_public_cli_subprocess_transport_smoke(tmp_path):
 
 
 def test_cli_success_envelope_keeps_comparison_fields_exact(monkeypatch, capsys):
-    import report_catalog_compare as compare_module
+    import rf_forecast.catalog.report_catalog_compare as compare_module
 
     fake = FakeCatalog(side("R-OLD", info="2026-10-20"),
                        side("R-NEW", info="2026-10-28"))

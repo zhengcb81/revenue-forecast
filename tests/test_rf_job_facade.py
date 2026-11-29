@@ -18,11 +18,11 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from rf_job_contract import COMMAND_RECOVERY, STAGES  # noqa: E402
-from rf_job_contract import JobFacadeError  # noqa: E402
-from rf_job_deployment import Deployment  # noqa: E402
-from rf_job_facade import JobFacade  # noqa: E402
-from rf_job_worker import SubprocessStageRunner  # noqa: E402
+from rf_forecast.jobs.rf_job_contract import COMMAND_RECOVERY, STAGES  # noqa: E402
+from rf_forecast.jobs.rf_job_contract import JobFacadeError  # noqa: E402
+from rf_forecast.jobs.rf_job_deployment import Deployment  # noqa: E402
+from rf_forecast.jobs.rf_job_facade import JobFacade  # noqa: E402
+from rf_forecast.jobs.rf_job_worker import SubprocessStageRunner  # noqa: E402
 
 from doubles.rf_job_runner import FakeStageRunner  # noqa: E402
 from test_data_contract import valid_document  # noqa: E402
