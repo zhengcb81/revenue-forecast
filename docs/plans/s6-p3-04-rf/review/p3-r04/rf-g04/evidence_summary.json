@@ -1,0 +1,63 @@
+{
+  "gate_id": "RF-G04",
+  "gate_class": "REMOVE",
+  "card": "harness_lanes/g8-rf-lineage-text.md",
+  "parent_card": "p3-r04-rf-remediation.md",
+  "worktree": "C:/Temp/s6a/rf-r04",
+  "branch": "codex/s6-p3-r04-rf-remediation",
+  "baseline_sha": "f7bf8b62cfbbfbbcbec0e3615ecef02289ec2aff",
+  "candidate_sha": "5a2effadbdf1383303c2aa88d3c968b15dc4aa78",
+  "files_changed": [
+    "scripts/rf_forecast/catalog/report_catalog_lineage.py",
+    "tests/b35_lineage/test_open_evidence_text.py"
+  ],
+  "checkpoints": {
+    "index": "drop len<=512; keep non-empty + unique (code lineage_evidence_mismatch unchanged)",
+    "locator": "drop len<=4096 (locator) and len<=8192 (excerpt); keep non-empty; page-detection regex untouched",
+    "public_pathless": "remove text_limits for parameter_id/claim_id/source_id/target_id/native_locator/excerpt; locator-structure value (page_kind key present) no projection cap; non-locator value stays 160"
+  },
+  "caps_kept_intact": ["LIMITS", "MAX_DEPTH", "MAX_BODY 262144", "definition 8192", "non-locator value 160", "report_id/node_id 192", "assert_pathless", "url validation"],
+  "red": {
+    "new_tests_vs_baseline": {"exit_code": 1, "result": "7 failed / 3 passed in 32.41s", "receipt": "red_run_receipt.json"},
+    "baseline_suite": {"exit_code": 0, "result": "67 passed in 51.13s", "receipt": "red_baseline_suite_receipt.json"},
+    "observed_codes": {
+      "id_513": "lineage_evidence_mismatch @ index(): 'lineage identifier is absent, duplicate or too long'",
+      "locator_5000": "lineage_evidence_mismatch @ locator(): 'claim locator or excerpt exceeds its bound'",
+      "excerpt_20000": "lineage_evidence_mismatch @ locator(): 'claim locator or excerpt exceeds its bound'",
+      "projection_only": "lineage_limit_exceeded: 'lineage text exceeds its parameter_id bound'",
+      "cli": "exit 2, lineage_evidence_mismatch"
+    }
+  },
+  "green": {
+    "full_suites": {"exit_code": 0, "result": "153 passed in 94.19s", "receipt": "green_run_receipt.json", "reviewer_rerun": "153 passed in 217.44s"},
+    "receipted_b35": {"exit_code": 0, "result": "77 passed in 67.98s", "receipt": "review_green_receipt.json"},
+    "residual_grep_banned_marker": {"hits": 0, "pattern": "claim locator or excerpt exceeds its bound", "paths": "scripts/"},
+    "readback": {
+      "excerpt_chars": 20000,
+      "excerpt_check": "sentinel head/tail + full equality + sha256 equality; snapshot base64url decode contains original",
+      "locator_chars": 5000,
+      "locator_check": "native_locator == raw and locator.value == raw",
+      "id_chars": 513,
+      "id_check": "parameter_id/claim_id/target_id/source_id round-trip with bindings"
+    }
+  },
+  "dev_gates": {"ruff": "pass", "compileall": "pass", "mypy": "pass", "pre_commit_hooks": "ruff+mypy+host-assumption pass", "mimosa_pre_commit": "scanner_enobufs (environment fact; no project-safety claim made by this slice)"},
+  "independent_review": {
+    "verdict": "PASS",
+    "p1": 0,
+    "p2": 0,
+    "p3_notes": 2,
+    "receipt": "review_receipt.md",
+    "reviewer": "independent agent, separate session, cold re-run from frozen commit"
+  },
+  "temp_root_recovery": {
+    "pytest": "tmp_path auto-clean, no --basetemp",
+    "cli_readonly": "_file_set(workspace) identical before/after",
+    "red_worktrees_removed": ["rf-g04-red (reviewer)", "rf-g04-red-author (author)", "rf-g04-red-suite (author)"],
+    "worktree_list_residual": 0
+  },
+  "environment_note": "p3-win-private-tree-v2.ps1 needs pwsh 7 (Kill($true) overload); pwsh absent on host (where.exe pwsh exit 1, Windows PowerShell 5.1 present). Lane used sibling-established equivalent ir-g02-receipt.ps1 (CreateNoWindow + durable JSON receipt), verified by reviewer.",
+  "public_entry_unchanged": ["get-calculation-trace", "get-calculation-trace-page (inherits fix via same facade)", "get-source-snapshot"],
+  "handoff": "handoff.md",
+  "next": "ROOT review and merge into main line"
+}
