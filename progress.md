@@ -1878,3 +1878,7 @@ G1-G4（双类股身份归一 1A/2A/3A 已裁决、verify supersedes、scanner �
 - **D3/D4**：根 task_plan 追加实施状态表（单一可信来源）；invest 两仓库 CodeGraph 索引已建。
 
 **最终测试基线**：revenue 280 / tools 4 / invest-core 37 / invest-framework 22 / filing-fetch 112（5 skip）/ company-wiki 1629 全绿；四仓库 ruff + compileall 通过；coverage 分模块门通过。
+
+## 2026-12-02 · RF-G04 发布
+
+长证据读取已合入 `main@4b9747b4419ccd825e861cbb59df11550da9c0d8`。两平台精确 CI 全绿，ROOT 补十项公开入口复验。见[发布验收](docs/plans/s6-p3-04-rf/review/p3-r04/rf-g04/root-acceptance.md)。原 153 项的作者及独审证据保留。
