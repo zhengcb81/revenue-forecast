@@ -56,9 +56,11 @@ def index(rows: Any, key: str) -> dict[str, dict]:
     for row in rows:
         need(isinstance(row, dict), "lineage entry is not an object")
         ident = row.get(key)
+        # A real segment-table identifier can be arbitrarily long; only the
+        # non-empty unique-string contract decides acceptance (2026-11-02 R7).
         need(
-            isinstance(ident, str) and 0 < len(ident) <= 512 and ident not in result,
-            "lineage identifier is absent, duplicate or too long",
+            isinstance(ident, str) and bool(ident) and ident not in result,
+            "lineage identifier is absent or duplicate",
         )
         result[ident] = row
     return result
@@ -87,12 +89,14 @@ def snapshot_id(report: dict, source: dict) -> str | None:
 def locator(claim: dict) -> dict:
     raw = claim.get("locator")
     excerpt = claim.get("excerpt")
+    # Native locators and verbatim table excerpts carry their full text; only
+    # the non-empty-string contract decides acceptance (2026-11-02 R7).
     need(
         isinstance(raw, str)
-        and 0 < len(raw) <= 4096
+        and bool(raw)
         and isinstance(excerpt, str)
-        and 0 < len(excerpt) <= 8192,
-        "claim locator or excerpt exceeds its bound",
+        and bool(excerpt),
+        "claim locator or excerpt is missing",
     )
     assert isinstance(raw, str) and isinstance(excerpt, str)
     # Only an explicit single physical-page marker is navigable. Never turn
@@ -228,18 +232,14 @@ class Sources:
 def public_pathless(value: Any) -> None:
     """Only typed URL metadata may be an HTTP citation, never a file locator."""
     text_limits = {
-        "parameter_id": 512,
-        "claim_id": 512,
-        "source_id": 512,
-        "target_id": 512,
+        # Identifier, native locator and excerpt fields carry their original
+        # text without a projection-time character gate (2026-11-02 R7).
         "report_id": 192,
         "node_id": 192,
         "input_name": 1024,
         "definition": 8192,
         "rationale": 16384,
         "formula": 2048,
-        "native_locator": 4096,
-        "excerpt": 8192,
         "unit": 256,
         "currency": 32,
         "scale": 128,
@@ -270,10 +270,15 @@ def public_pathless(value: Any) -> None:
                     "lineage text exceeds its " + key + " bound",
                     "lineage_limit_exceeded",
                 )
-            if key == "value" and isinstance(child, str):
-                limit = 4096 if "page_kind" in item else 160
+            # Locator structures carry the validated native locator or a page
+            # number as their value; other values stay summary-bounded.
+            if (
+                key == "value"
+                and isinstance(child, str)
+                and "page_kind" not in item
+            ):
                 need(
-                    len(child) <= limit,
+                    len(child) <= 160,
                     "lineage value exceeds its text bound",
                     "lineage_limit_exceeded",
                 )

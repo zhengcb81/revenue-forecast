@@ -2,6 +2,14 @@
 
 > **历史文件**：canonical 状态入口是根 [PLANNING_STATUS.md](PLANNING_STATUS.md)；本文件为历史进度记录，不再驱动执行。
 
+## 2026-12-02 — RF-G04 切片交付（harness lane g8-rf-lineage-text）
+
+- 门禁 `RF-G04`（REMOVE：删 512/4096/8192 字符上限，仅校验非空字符串，完整保留原文表摘录）在工区 `C:/Temp/s6a/rf-r04` 实施：基线 `f7bf8b62`，候选提交 `5a2effad`（分支 `codex/s6-p3-r04-rf-remediation`）。
+- 改动仅 `scripts/rf_forecast/catalog/report_catalog_lineage.py` 三检查点（`index`/`locator`/`public_pathless` 含 locator 结构 `value` 映射）+ 本卡独占 `tests/b35_lineage/test_open_evidence_text.py`（10 用例，含公开 CLI 子进程回归与临时报告根只读断言）。
+- 证据：RED 旧版 7 败/3 过（错误码与总控实测一致）+ 旧套件 67 passed；GREEN 153 passed exit 0（独审独立复跑同数）；无窗收据落 `docs/plans/s6-p3-04-rf/review/p3-r04/rf-g04/`。
+- 独审 PASS（0 P1/P2，2 P3 备注，报告原文在同目录 `review_receipt.md`）；无阻断发现，无需改码重审。
+- 待 ROOT 复核并并线；新标准整仓验收可直接引用该目录的测试与收据。详见 [handoff.md](docs/plans/s6-p3-04-rf/review/p3-r04/rf-g04/handoff.md)。
+
 ## 2026-08-18 — ZR-408 收尾 / 用户要求停止
 
 - 状态：ZR-407 已 accepted 且 closure→ZR-408；收尾时已释放 ZR-408 lease（`active_owner=null`、`lease=null`），尚未提交 implementer receipt、独立 review 或 closure，机器游标仍为 `current_next=ZR-408`。
