@@ -353,7 +353,8 @@ _MACHINE_FORBIDDEN_FIELDS = frozenset({
     "locations", "location_id", "canonical_location_id", "selected_location",
     "bundle", "source_bundle", "bundle_path", "bundle_status",
     "body", "content", "text", "raw", "stdout", "stderr", "headers",
-    "authorization", "api_key", "secret", "password", "prompt", "message",
+    "authorization", "api_key", "apikey", "access_token", "cookie", "cookies",
+    "secret", "password", "prompt", "message",
     "description", "detail", "notes",
 })
 
@@ -395,6 +396,24 @@ def _bounded_machine_json(value: Any) -> bool:
     return True
 
 
+def _local_budget_measurements(limits: dict[str, Any]) -> dict[str, Any]:
+    return {
+        name: measurement
+        for name, measurement in limits.items()
+        if isinstance(name, str) and _MACHINE_KEY.fullmatch(name)
+        and name.lower() not in _MACHINE_FORBIDDEN_FIELDS
+        and (measurement is None or type(measurement) is int
+             or (type(measurement) is float and math.isfinite(measurement)))
+    }
+
+
+def _local_operation_observation(row: dict[str, Any]) -> dict[str, Any]:
+    limits = row.get("limits")
+    if row.get("operation") == "local_read_budget" and isinstance(limits, dict):
+        return {**row, "limits": _local_budget_measurements(limits)}
+    return row
+
+
 def validated_local_preparation_observation(value: Any) -> dict[str, Any] | None:
     """Keep pathless producer measurements without treating them as RF limits."""
     if not isinstance(value, dict) or set(value) != _LOCAL_OBSERVATION_FIELDS:
@@ -413,17 +432,14 @@ def validated_local_preparation_observation(value: Any) -> dict[str, Any] | None
             or type(limits["max_bytes"]) is not int
             or type(limits["timeout_seconds"]) not in (int, float)):
         return None
-    safe_limits = {
-        name: measurement
-        for name, measurement in limits.items()
-        if isinstance(name, str) and _MACHINE_KEY.fullmatch(name)
-        and name.lower() not in _MACHINE_FORBIDDEN_FIELDS | {"access_token", "apikey", "cookie", "cookies"}
-        and (measurement is None or type(measurement) is int
-             or (type(measurement) is float and math.isfinite(measurement)))
-    }
+    safe_limits = _local_budget_measurements(limits)
     if not {"max_candidates", "max_bytes", "timeout_seconds"} <= safe_limits.keys():
         return None
-    projected = {**value, "local_read_limits": safe_limits}
+    projected = {
+        **value,
+        "local_read_limits": safe_limits,
+        "operations": [_local_operation_observation(row) for row in value["operations"]],
+    }
     if not _bounded_machine_json(projected):
         return None
     try:

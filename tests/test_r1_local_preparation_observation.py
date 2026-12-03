@@ -378,6 +378,7 @@ def test_additive_budget_measurements_do_not_carry_secret_or_non_numeric_values(
     payload[OBSERVATION]["local_read_limits"]["max_discovery_entries"] = 65536
     adversarial = deepcopy(payload)
     adversarial[OBSERVATION]["local_read_limits"][key] = untrusted_measurement
+    adversarial[OBSERVATION]["operations"][1]["limits"][key] = untrusted_measurement
     observed = failure_observation(adversarial)
     assert_primary_failure_retained(payload, observed, valid_observation=True)
     assert observed["upstream_cause"] == payload["filing"]["upstream_cause"]
