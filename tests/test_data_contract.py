@@ -652,11 +652,50 @@ class DataContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ForecastInputError, "unresolved conflicting"):
             validate_document(data)
 
-    def test_requires_two_historical_observations(self) -> None:
+    def test_single_year_history_passes_with_recorded_limit(self) -> None:
+        # RF-G09: one base-year observation (IPO / spin-off reality) is accepted;
+        # the evidence limit is recorded instead of rejecting the document.
         data = valid_document()
         data["historical_revenue"] = data["historical_revenue"][-1:]
-        with self.assertRaisesRegex(ForecastInputError, "at least two"):
-            validate_document(data)
+        validated = validate_document(data)
+        self.assertTrue(validated["historical_coverage"]["single_year_history"])
+        self.assertFalse(
+            validated["historical_coverage"]["non_consecutive_historical_years"]
+        )
+        self.assertEqual(validated["historical_coverage"]["historical_years"], [2025])
+
+    def test_non_consecutive_historical_years_pass_with_recorded_limit(self) -> None:
+        # RF-G09: skipped years (fiscal-year change, missing disclosure) are
+        # accepted and reported; no intermediate year is fabricated.
+        data = valid_document()
+        prior = copy.deepcopy(data["historical_revenue"][0])
+        prior["year"] = 2022
+        claim = copy.deepcopy(
+            next(
+                item
+                for item in data["evidence_claims"]
+                if item["claim_id"] == "claim_history_2025"
+            )
+        )
+        claim["claim_id"] = "claim_history_2022"
+        claim["target_id"] = "historical_revenue:2022"
+        claim["extracted_value"] = prior["value"]
+        claim["period"] = "FY2022"
+        claim["excerpt"] = (
+            "Reported company revenue for fiscal year 2022 is disclosed here."
+        )
+        claim["excerpt_sha256"] = text_sha256(claim["excerpt"])
+        data["evidence_claims"].append(claim)
+        prior["claim_ids"] = ["claim_history_2022"]
+        data["historical_revenue"] = [prior, data["historical_revenue"][-1]]
+        validated = validate_document(data)
+        self.assertTrue(
+            validated["historical_coverage"]["non_consecutive_historical_years"]
+        )
+        self.assertFalse(validated["historical_coverage"]["single_year_history"])
+        self.assertEqual(
+            validated["historical_coverage"]["historical_years"], [2022, 2025]
+        )
 
     def test_historical_base_must_match_reported_total(self) -> None:
         data = valid_document()

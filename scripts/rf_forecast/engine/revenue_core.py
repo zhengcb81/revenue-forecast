@@ -145,6 +145,53 @@ MODEL_SPECS = REGISTERED_MODEL_SPECS
 MODEL_RATIO_DRIVERS = REGISTERED_MODEL_RATIO_DRIVERS
 
 
+def _history_evidence_gap_messages(validated: dict[str, Any]) -> list[str]:
+    """RF-G09/G10: diagnostic text for history limits and source-horizon gaps.
+
+    Structured audit findings, never hard rejects; no value is interpolated to
+    cover a missing year or an expired coverage horizon.
+    """
+    coverage_gaps = list(validated.get("coverage_gaps") or [])
+    historical_coverage = validated.get("historical_coverage") or {}
+    messages = [
+        f"source {gap['source_id']} covers only until {gap['covers_until']} "
+        f"but parameter {gap['parameter_id']} requires FY{gap['forecast_year']}"
+        for gap in coverage_gaps
+    ]
+    history_years = historical_coverage.get("historical_years") or []
+    if historical_coverage.get("single_year_history"):
+        messages.append(
+            "historical evidence covers a single year ("
+            f"FY{history_years[0] if history_years else 'unknown'}); "
+            "period-over-period comparisons have no cross-period basis"
+        )
+    if historical_coverage.get("non_consecutive_historical_years"):
+        messages.append(
+            "historical observations are not consecutive ("
+            + ", ".join(f"FY{year}" for year in history_years)
+            + "); missing-year gaps carry no interpolated values"
+        )
+    return messages
+
+
+def _project_history_evidence_keys(
+    result: dict[str, Any], validated: dict[str, Any],
+) -> None:
+    """Project history-evidence findings onto the result when they apply.
+
+    Keys appear only when the finding exists, so a complete-history control
+    keeps its previous shape byte for byte.
+    """
+    coverage_gaps = validated.get("coverage_gaps") or []
+    historical_coverage = validated.get("historical_coverage") or {}
+    if coverage_gaps:
+        result["coverage_gaps"] = list(coverage_gaps)
+    if historical_coverage.get("single_year_history"):
+        result["single_year_history"] = True
+    if historical_coverage.get("non_consecutive_historical_years"):
+        result["non_consecutive_historical_years"] = True
+
+
 def build_forecast_draft(data: dict[str, Any], *, draft: bool = False) -> dict[str, Any]:
     """Compute the revenue forecast result without a publication receipt.
 
@@ -181,12 +228,14 @@ def build_forecast_draft(data: dict[str, Any], *, draft: bool = False) -> dict[s
         dict.fromkeys(
             [
                 *data.get("data_gaps", []),
+                *_history_evidence_gap_messages(validated),
                 *validated["research_coverage"]["gap_messages"],
                 *validated["growth_driver_tree"]["gap_messages"],
                 *validated["management_target_coverage"]["gap_messages"],
             ]
         )
     )
+    _project_history_evidence_keys(result, validated)
     # R1.1 (N-01): anchor and embed the input only after every engine step has
     # run — normalization mutates ``data``, so hashing earlier would bind the
     # artifact to a state that no longer exists at validation time (and lets a

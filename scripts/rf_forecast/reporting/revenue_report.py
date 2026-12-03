@@ -37,6 +37,47 @@ def _escape(value: Any) -> str:
     return str(value).replace("|", "\\|").replace("\n", " ")
 
 
+def _result_history_years(result: dict[str, Any]) -> list[int]:
+    """Ordered distinct years of the published historical sequence."""
+    return [
+        record.get("year") for record in result.get("historical_revenue", [])
+        if isinstance(record, dict) and isinstance(record.get("year"), int)
+    ]
+
+
+def _coverage_evidence_limit_lines(result: dict[str, Any]) -> list[str]:
+    """RF-G09/G10：单年/跳年历史与来源覆盖缺口作为覆盖范围局限出现在报告中，
+    只陈述事实与假设身份，不把外推写成已获披露。控制组（完整连续历史）不产出本段。"""
+    coverage_gaps = result.get("coverage_gaps") or []
+    history_years = _result_history_years(result)
+    history_year_gaps = any(
+        right - left != 1
+        for left, right in zip(history_years, history_years[1:])
+    )
+    if not (coverage_gaps or len(history_years) == 1 or history_year_gaps):
+        return []
+    lines = ["", "### 覆盖范围与历史证据局限"]
+    if len(history_years) == 1:
+        lines.append(
+            f"- 历史证据仅覆盖单一年份（FY{history_years[0]}）；"
+            "没有可用的跨期同比基础，也未补造中间年份。"
+        )
+    elif history_year_gaps:
+        lines.append(
+            "- 历史观测年份不连续（"
+            + ", ".join(f"FY{year}" for year in history_years)
+            + "）；缺年期间没有补造值，跨期比较按实际年份间隔处理。"
+        )
+    for gap in coverage_gaps:
+        lines.append(
+            f"- 参数 {_escape(gap['parameter_id'])} 需要预测年 "
+            f"FY{gap['forecast_year']}，但引用来源 {_escape(gap['source_id'])} "
+            f"仅覆盖至 {_escape(gap['covers_until'])}；该年数值依赖超出"
+            "已获披露范围的外推，属于假设而非已获披露。"
+        )
+    return lines
+
+
 def _historical_basis_view_for_result(result: dict[str, Any]) -> dict[str, Any]:
     """W16: additive basis diagnostics computed by the shared owner.
 
@@ -576,6 +617,7 @@ def render_markdown(result: dict[str, Any]) -> str:
         lines.append("- 未单独提供。")
     lines.extend(["", "### 数据缺口"])
     lines.extend([f"- {_escape(item)}" for item in gaps] or ["- 未记录数据缺口。"])
+    lines.extend(_coverage_evidence_limit_lines(result))
 
     lines.extend(
         [

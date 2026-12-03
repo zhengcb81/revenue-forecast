@@ -1,0 +1,54 @@
+{
+  "lane": "S6 G8 · RF 分清历史证据与未来预测（RF-G09/G10）",
+  "worktree": "C:/Temp/s6a/g8-rf-hist",
+  "branch": "codex/s6-g8-rf-hist",
+  "base_commit": "01a710d0",
+  "date": "2026-12-03",
+  "entry_used": "run_forecast formal (reporting/forecast_application.py) + render_markdown + 公开 CLI entrypoints/revenue_forecast.py",
+  "offline_inputs": "tests/test_recognition_bridge.forecast_document()（tests/test_data_contract.py 离线合同输入派生）",
+  "red_baseline": {
+    "control": "PASSED digest 1c0c0dcb6c5602fa7f76b1ca2a1739c3e0b8d1e0dc1c9691f32a9c0e733b0e19",
+    "g09_single_year": "RAISED 'historical_revenue requires at least two observations unless pre_revenue=true' (document.py:198)",
+    "g09_skip_year": "RAISED 'historical_revenue years must be consecutive' (document.py:266)",
+    "g10_coverage": "RAISED 'source filing covers only until FY2025 but parameter a_growth_2026_base requires FY2026' (document.py:1174)"
+  },
+  "green_results": {
+    "control": {
+      "result_sha256": "1c0c0dcb6c5602fa7f76b1ca2a1739c3e0b8d1e0dc1c9691f32a9c0e733b0e19",
+      "new_keys": "none（coverage_gaps/single_year_history/non_consecutive_historical_years 均缺省）",
+      "report_unchanged": true
+    },
+    "g09_single_year": {
+      "result_sha256": "2c7a27db4f761276dccd6c9c8c75968f0a4e735858a1a1b25fc12e915ce55ed4",
+      "flag": "single_year_history=true",
+      "forecast_numbers_equal_control": true,
+      "confidence_limitation": "Historical evidence covers a single year (FY2025); year-over-year comparisons have no cross-period basis"
+    },
+    "g09_skip_year": {
+      "result_sha256": "84048a0dbb7d8f9f11740ed06ef5cfa0390a8784ed1cc2a67144f624406b42eb",
+      "flag": "non_consecutive_historical_years=true",
+      "forecast_numbers_equal_control": true,
+      "confidence_limitation": "Historical observations are not consecutive (FY2022, FY2024, FY2025); missing-year gaps carry no interpolated values"
+    },
+    "g10_coverage": {
+      "result_sha256": "345d198da67fdec31268b055565251922de26cea53918d26ed35d8c34c6b1c1f",
+      "coverage_gaps_rows": 13,
+      "first_row": {"parameter_id": "a_growth_2026_base", "forecast_year": 2026, "source_id": "filing", "covers_until": "FY2025"},
+      "forecast_numbers_equal_control": true,
+      "confidence_limitation": "13 forecast-year parameter reference(s) rely on sources that stop before the forecast year: ..."
+    }
+  },
+  "cli_chain": {
+    "control": "exit 0, digest 1c0c0dcb6c5602fa…, no new keys",
+    "coverage_gap": "exit 0, 13 coverage_gaps rows, markdown contains 覆盖范围与历史证据局限"
+  },
+  "engineering_checks": {
+    "ruff": "All checks passed (8 changed files)",
+    "mypy_contracts": "Success: no issues found in 19 source files"
+  },
+  "test_suites": {
+    "lane_and_flipped": "tests/test_history_coverage_limits.py + test_data_contract.py + test_publication_pipeline.py = 59 passed (Windows 本机)",
+    "full_regression_sweep": "3997 passed / 10 failed / 11 err / 21 skipped；10 failed 中 9 项 lane 因果且已修复（ratchet 重构+allowlist 注册），其余环境预存；详见 evidence_summary.json",
+    "post_fix": "lane 59 passed; ratchet 2 passed; fc1307a 3 passed; rf_optional e2e + zr1102 rerun 25 passed"
+  }
+}

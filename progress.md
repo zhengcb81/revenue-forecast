@@ -2,6 +2,12 @@
 
 > **历史文件**：canonical 状态入口是根 [PLANNING_STATUS.md](PLANNING_STATUS.md)；本文件为历史进度记录，不再驱动执行。
 
+## 2026-12-03 — RF-G09/G10 交付（harness lane g8-rf-history）
+
+- 门禁 `RF-G09`（RELAX）与 `RF-G10`（RELAX）在工区 `C:/Temp/s6a/g8-rf-hist` 实施：分支 `codex/s6-g8-rf-hist`，基线 `main@01a710d0`。单年 `[2025]`、跳年 `[2022,2024,2025]` 历史与 `covers_until` 早于预测年的来源引用不再硬拒；改为 `validate_historical_revenue` 摘要 flags、`result["coverage_gaps"]`（13 行/两分部）、置信度局限与报告「覆盖范围与历史证据局限」段（外推标注为假设而非已获披露）。
+- 完整历史控制组 digest 逐字不变（`1c0c0dcb…`）；四场景预测数字与控制组一致（无补造中间值、无跨跳年年化）；公开 CLI 双输入 exit 0。独立 agent 三项审计 PASS（复算/前视/入口），见 `docs/plans/s6-g8-rf-history-20261203/review/rf-g09-10/audit_verdict.md`。
+- 全量回归 3997 passed（10 failed：9 项 lane 因果已修——ratchet 抽助手不动 baseline、控制组 digest 按门自述路径注册 allowlist；其余为环境预存 sibling 缺失 ×14 与 zr907 版本/安装漂移 ×2；zr1102 并发序敏感、隔离复跑通过）。lane 3 套件 59 passed。
+
 ## 2026-12-02 — RF-G04 切片交付（harness lane g8-rf-lineage-text）
 
 - 门禁 `RF-G04`（REMOVE：删 512/4096/8192 字符上限，仅校验非空字符串，完整保留原文表摘录）在工区 `C:/Temp/s6a/rf-r04` 实施：基线 `f7bf8b62`，候选提交 `5a2effad`（分支 `codex/s6-p3-r04-rf-remediation`）。

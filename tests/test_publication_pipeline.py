@@ -223,13 +223,40 @@ class PublicationPipelineTests(unittest.TestCase):
         with self.assertRaisesRegex(ForecastInputError, "duplicate"):
             run_forecast(data)
 
-    def test_source_horizon_gap_is_rejected(self) -> None:
-        # A source whose coverage horizon ends before a forecast year that
-        # references it must be rejected at input validation.
+    def test_source_horizon_gap_surfaces_as_coverage_gaps(self) -> None:
+        # RF-G10: a source whose coverage horizon ends before a forecast year
+        # that references it no longer rejects the forecast. The gap is
+        # published as a structured audit finding plus a confidence limitation,
+        # and the report states the extrapolation is an assumption, not a
+        # disclosed fact.
         data = forecast_document()
         data["sources"][0]["covers_until"] = "FY2025"
-        with self.assertRaisesRegex(ForecastInputError, "covers only until"):
-            run_forecast(data)
+        result = run_forecast(data)
+        self.assertTrue(result["coverage_gaps"])
+        self.assertEqual(
+            result["coverage_gaps"][0],
+            {
+                "parameter_id": "a_growth_2026_base",
+                "forecast_year": 2026,
+                "source_id": "filing",
+                "covers_until": "FY2025",
+            },
+        )
+        self.assertTrue(
+            any(
+                "covers only until" in message and "requires FY" in message
+                for message in result["data_gaps"]
+            )
+        )
+        self.assertTrue(
+            any(
+                "sources that stop before the forecast year" in limitation
+                for limitation in result["confidence"]["limitations"]
+            )
+        )
+        report = render_markdown(result)
+        self.assertIn("覆盖范围与历史证据局限", report)
+        self.assertIn("属于假设而非已获披露", report)
 
     def test_assumption_requires_rationale_support(self) -> None:
         # A source-linked assumption/stress parameter must have at least one
