@@ -396,7 +396,7 @@ def _bounded_machine_json(value: Any) -> bool:
 
 
 def validated_local_preparation_observation(value: Any) -> dict[str, Any] | None:
-    """Copy only the optional versioned, bounded, pathless machine wire."""
+    """Keep pathless producer measurements without treating them as RF limits."""
     if not isinstance(value, dict) or set(value) != _LOCAL_OBSERVATION_FIELDS:
         return None
     if (value["schema_version"] != LOCAL_PREPARATION_OBSERVATION_SCHEMA
@@ -408,8 +408,9 @@ def validated_local_preparation_observation(value: Any) -> dict[str, Any] | None
         return None
     limits = value["local_read_limits"]
     if (not isinstance(limits, dict)
-            or set(limits) != {"max_candidates", "max_bytes", "timeout_seconds"}
-            or any(type(limits[key]) is not int for key in ("max_candidates", "max_bytes"))
+            or not {"max_candidates", "max_bytes", "timeout_seconds"} <= limits.keys()
+            or (limits["max_candidates"] is not None and type(limits["max_candidates"]) is not int)
+            or type(limits["max_bytes"]) is not int
             or type(limits["timeout_seconds"]) not in (int, float)
             or not _bounded_machine_json(value)):
         return None

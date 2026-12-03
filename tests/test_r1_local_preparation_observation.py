@@ -157,7 +157,7 @@ def test_bad_optional_sidecar_cannot_claim_complete_but_safe_cause_survives(muta
     payload = wire()
     invalid(payload, mutation)
     observed = failure_observation(payload)
-    valid = mutation in {'depth', 'list_cap', 'dict_cap', 'string_cap', 'key_cap', 'size_cap'}
+    valid = mutation in {'limits_extra', 'depth', 'list_cap', 'dict_cap', 'string_cap', 'key_cap', 'size_cap'}
     assert_primary_failure_retained(payload, observed, valid_observation=valid)
     assert observed['upstream_cause'] == payload['filing']['upstream_cause']
     assert observed['producer_exit_code'] == 0
@@ -350,3 +350,20 @@ def test_actual_preparation_keeps_safe_cause_when_ff_optional_is_unsafe(tmp_path
     assert observed["producer_exit_code"] == 0
     assert observed["calls"] == 3 and observed["downloads"] == 0
     assert "storage_path" not in completed.stderr
+
+
+def test_owner_budget_facts_keep_null_ceiling_and_additive_measurement_in_final_rf_error():
+    payload = wire()
+    limit = payload[OBSERVATION]["local_read_limits"]
+    limit["max_candidates"] = None
+    limit["max_discovery_groups"] = None
+    limit["max_discovery_entries"] = 65536
+    owner = payload[OBSERVATION]["operations"][1]
+    owner["limits"].update(limit)
+
+    decoded = parse_error_document(compact(payload).decode("utf-8"))
+    assert decoded is not None
+    observed = failure_observation(decoded)
+    assert_primary_failure_retained(payload, observed, valid_observation=True)
+    assert observed["upstream_cause"]["provider_started"] is False
+    assert observed["downloads"] == 0
