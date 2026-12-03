@@ -367,3 +367,18 @@ def test_owner_budget_facts_keep_null_ceiling_and_additive_measurement_in_final_
     assert_primary_failure_retained(payload, observed, valid_observation=True)
     assert observed["upstream_cause"]["provider_started"] is False
     assert observed["downloads"] == 0
+
+
+@pytest.mark.parametrize(("key", "untrusted_measurement"), [
+    ("access_token", "synthetic_token_for_test"), ("apiKey", 1234),
+    ("machine_setting", True), ("nested_measurement", {"nested": 1}),
+])
+def test_additive_budget_measurements_do_not_carry_secret_or_non_numeric_values(key, untrusted_measurement):
+    payload = wire()
+    payload[OBSERVATION]["local_read_limits"]["max_discovery_entries"] = 65536
+    adversarial = deepcopy(payload)
+    adversarial[OBSERVATION]["local_read_limits"][key] = untrusted_measurement
+    observed = failure_observation(adversarial)
+    assert_primary_failure_retained(payload, observed, valid_observation=True)
+    assert observed["upstream_cause"] == payload["filing"]["upstream_cause"]
+    assert observed["downloads"] == 0

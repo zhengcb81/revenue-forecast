@@ -411,11 +411,23 @@ def validated_local_preparation_observation(value: Any) -> dict[str, Any] | None
             or not {"max_candidates", "max_bytes", "timeout_seconds"} <= limits.keys()
             or (limits["max_candidates"] is not None and type(limits["max_candidates"]) is not int)
             or type(limits["max_bytes"]) is not int
-            or type(limits["timeout_seconds"]) not in (int, float)
-            or not _bounded_machine_json(value)):
+            or type(limits["timeout_seconds"]) not in (int, float)):
+        return None
+    safe_limits = {
+        name: measurement
+        for name, measurement in limits.items()
+        if isinstance(name, str) and _MACHINE_KEY.fullmatch(name)
+        and name.lower() not in _MACHINE_FORBIDDEN_FIELDS | {"access_token", "apikey", "cookie", "cookies"}
+        and (measurement is None or type(measurement) is int
+             or (type(measurement) is float and math.isfinite(measurement)))
+    }
+    if not {"max_candidates", "max_bytes", "timeout_seconds"} <= safe_limits.keys():
+        return None
+    projected = {**value, "local_read_limits": safe_limits}
+    if not _bounded_machine_json(projected):
         return None
     try:
-        return decode_object(canonical_bytes(value))
+        return decode_object(canonical_bytes(projected))
     except (NarrativeTransportError, ValueError, TypeError, RecursionError, UnicodeError):
         return None
 
@@ -481,9 +493,12 @@ def validated_filing_fetch_failure(value: Any) -> dict[str, Any] | None:
     if "acquisition_observation" in value and validated_acquisition_observation(value["acquisition_observation"]) is None:
         return None
     projected = dict(value)
-    if ("local_preparation_observation" in projected
-            and validated_local_preparation_observation(projected["local_preparation_observation"]) is None):
-        projected.pop("local_preparation_observation")
+    if "local_preparation_observation" in projected:
+        local = validated_local_preparation_observation(projected["local_preparation_observation"])
+        if local is None:
+            projected.pop("local_preparation_observation")
+        else:
+            projected["local_preparation_observation"] = local
     try:
         return json.loads(json.dumps(projected, ensure_ascii=False, allow_nan=False))
     except (ValueError, TypeError, RecursionError, UnicodeError):
