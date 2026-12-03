@@ -37,6 +37,19 @@
     "g10_coverage": "345d198da67fdec31268b055565251922de26cea53918d26ed35d8c34c6b1c1f"
   },
   "audit": "audit_verdict.md — 独立 agent 三项 PASS（复算/前视/入口）",
+  "ci_gate": {
+    "command": "tools/pre_push_gate.py --ci --revision 50c56863220d586dc238f78d630a06de432fac3d --workers 4",
+    "outcome": "ruff/mypy/collect 全过；executed 阶段两次被 gate 自身 900s 超时强杀（本机与他仓重负载并存，suite 实际需约 14-27 分钟），无汇总输出；未改编共用控制器脚本",
+    "direct_equivalent": {
+      "command": "pytest -q --tb=short --capture=sys -p no:cacheprovider -p tools.anti_trick_gate_spec.pytest_probe --s6-revision 50c56863 -m 'not live and not composition and not posix_only' --basetemp C:/Temp/s6a/rf-g8-gate-basetemp tests tools/tests -n 4",
+      "result": "4154 passed / 4 failed / 731 subtests in 14:20 (860s)",
+      "failures": [
+        "test_zr907_drift_patrol ×2 — 预存（CHANGELOG Unreleased 2026-10-11 与 repo-vs-install 同步漂移，均与本卡无关，归 install/版本 owner）",
+        "test_du11_narrative_citation_e2e[sleep-reader_timeout]、test_source_failure_observations[primary_identity_unresolved-…] — 并行序 flaky：全量 sweep 中通过、隔离复跑通过（3 passed）"
+      ],
+      "lane_caused_failures": 0
+    }
+  },
   "out_of_scope_left_to_original_owner": [
     "重复冲突的观测、不可解释的单位冲突、实际发布晚于既定信息日（原 owner 职责，未改动）"
   ],
