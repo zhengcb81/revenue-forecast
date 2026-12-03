@@ -28,8 +28,12 @@
    narrative e2e ×11 errors（sibling company-wiki 夹具缺失）、zr907 ×2（CHANGELOG 2026-10-11
    Unreleased 条目 + repo-vs-install 同步漂移）——组合验收与安装同步归 ROOT/install owner。
 4. **独审范围声明**：独立 agent 审计在 ratchet 重构**之前**的代码上执行三项 PASS；
-   重构为纯助手抽取，四场景 digest 复验逐字不变 + 全量策略套件通过；
-   对最终提交 `6d9bb865` 的独立复核由同一 agent 补做（见本文件追记）。
+   对最终提交 `6d9bb865` 的独立复核已由同一 agent 补做——**再验 PASS**：
+   四场景 digest 与前次逐字一致（1c0c0dcb / 2c7a27db / 84048a0d / 345d198d），
+   重构 diff 为纯助手抽取（同文案/同条件/同顺序，无 stored-echo），
+   控制组仍无新键、无局限文案、报告无新段；
+   allowlist 仅新增控制组 digest 一条（violations=16, new=0）；
+   HEAD 五套件 69 passed 1 skipped。
 
 ## 交给 ROOT 的报告片段（可直接引用）
 
