@@ -104,3 +104,7 @@ Ruff 已通过。带 pythonw 名称的初次宽套件遇到原发布和身份合
 - B03 在无源码目录实装精确源码的 wheel，18 个真实命令路径通过。旧 B34 文件与已付账保持，篡改时拒绝。离线夹具仅一次本地回环来源派发，费用为零。Windows 同时原生复验旧脚本与独立技能布局。
 - [PR #7](https://github.com/zhengcb81/revenue-forecast/pull/7) 的 [同版 Windows 与 Ubuntu CI](https://github.com/zhengcb81/revenue-forecast/actions/runs/46279600192) 已通过。与本提交有关的跨仓原文和摘要命令单测实跑通过。上一源码版完整跨仓 32 项已通过，新版整组首跑到墙钟限额前未产出完整计数，记录为未完成。正式跨仓全链路和部署复验按 Phase 5 继续。
 - 全树类型存量、SLO 和全入口 F4 留痕等继续按 Phase 4 验收。生产定时任务和全局技能版本本次未切换。
+
+## 本地来源准备计量回执
+
+[PR #9](https://github.com/zhengcb81/revenue-forecast/pull/9) 已并入 `afd19f08`。冻结 `cdb750a0` 通过[正式双平台 CI](https://github.com/zhengcb81/revenue-forecast/actions/runs/47031156759)，本地 101 个测试覆盖公开日志及初次 CI 的复杂度失败。基础行为独审 61 项，CWP→FF→RF 隔离公开路径两项保留实际失败与零下载。CWP 的最终正式验收由总控记录。
