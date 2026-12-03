@@ -5,7 +5,7 @@ from __future__ import annotations
 from rf_forecast.contracts.constants import SUPPORTED_FORECAST_SCHEMA_VERSIONS
 from rf_forecast.contracts.evidence import ForecastInputError, canonical_sha256, require
 from rf_forecast.contracts.workflow_receipt import build_workflow_compliance_receipt
-from rf_forecast.reporting.revenue_publication import validate_publication_receipt
+from rf_forecast.reporting.revenue_publication import build_draft_receipt, validate_publication_receipt
 from rf_forecast.contracts.schema_compatibility import require_validating_engine, requires_bound_input_schema
 from rf_forecast.reporting.trust_anchor import verify_input_binding
 from typing import Any
@@ -51,7 +51,9 @@ def _walk_keys(value: Any, path: str = "root") -> None:
             _walk_keys(child, f"{path}[{index}]")
 
 
-def validate_output_receipts(result: Any, hash_payload: Any) -> None:
+def validate_output_receipts(
+    result: Any, hash_payload: Any, *, draft: bool = False, legacy_draft: bool = False,
+) -> None:
     """Recompute workflow/publication receipt + result hash (FC-1204-b)."""
     if requires_bound_input_schema(result["schema_version"]):
         expected_receipt = build_workflow_compliance_receipt(
@@ -60,13 +62,20 @@ def validate_output_receipts(result: Any, hash_payload: Any) -> None:
             result["evidence_claims"],
             result["parameter_trace"],
             result.get("data_gaps", []),
+            draft=draft and not legacy_draft,
         )
         require(
             result["workflow_compliance_receipt"] == expected_receipt,
             "workflow compliance receipt mismatch",
         )
         if "publication_receipt" in result:
-            validate_publication_receipt(result)
+            if draft:
+                require(
+                    result["publication_receipt"] == build_draft_receipt(result),
+                    "draft publication receipt does not match its payload",
+                )
+            else:
+                validate_publication_receipt(result)
     if "result_sha256" in result:
         require(
             result["result_sha256"] == canonical_sha256(hash_payload),

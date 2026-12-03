@@ -456,3 +456,22 @@ def validate_source_capture(
         f"source capture receipt hash mismatch: {source_id}",
     )
     return dict(capture)
+
+
+def project_draft_claims(
+    claims: list[dict[str, Any]], sources: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Report verified claims as such only where the source capture was checked."""
+    captured = {source["source_id"] for source in sources if source.get("capture") is not None}
+    result: list[dict[str, Any]] = []
+    for claim in claims:
+        if claim["source_id"] in captured:
+            result.append(claim)
+            continue
+        report = {
+            key: value for key, value in claim.items()
+            if key not in {"verified_by", "verified_date", "capture_receipt_sha256", "content_sha256"}
+        }
+        report["verification_status"] = "unverified"
+        result.append(report)
+    return result

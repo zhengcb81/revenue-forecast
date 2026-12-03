@@ -18,7 +18,7 @@ from rf_forecast.contracts.schema_compatibility import BOUND_INPUT_SCHEMA_VERSIO
 from typing import Any
 
 
-def _validate_confidence_block(confidence: Any) -> None:
+def _validate_confidence_block(confidence: Any, *, research_complete: bool = True) -> None:
     """Recompute confidence score/rating/gates (FC-1204-b)."""
     require(
         math.isclose(
@@ -37,8 +37,10 @@ def _validate_confidence_block(confidence: Any) -> None:
         else "low"
     )
     require(confidence["rating"] == expected_rating, "confidence rating mismatch")
+    gates = confidence.get("quality_gates", {})
     require(
-        all(confidence.get("quality_gates", {}).values()),
+        gates.get("research_coverage", True) is research_complete
+        and all(value for key, value in gates.items() if key != "research_coverage"),
         "confidence quality gate failed",
     )
 
@@ -103,14 +105,28 @@ def _validate_theme_analysis(
         )
 
 
-def validate_output_confidence(result: dict[str, Any], data: dict[str, Any] | None,
-                               paths: ValidatedPaths, coverage: dict[str, Any]) -> None:
+def _recompute_confidence(
+    data: dict[str, Any], validated: dict[str, Any], result: dict[str, Any],
+    version: str, *, draft: bool,
+) -> dict[str, Any]:
+    args = (data, validated, result, result.get("sensitivities", []))
+    if draft:
+        return calculate_confidence(*args, calculation_version=version, draft=True)
+    return calculate_confidence(*args, calculation_version=version)
+
+
+def validate_output_confidence(
+    result: dict[str, Any], data: dict[str, Any] | None,
+    paths: ValidatedPaths, coverage: dict[str, Any], *, draft: bool = False,
+) -> None:
     base = paths.base
     consolidated = paths.consolidated
     parameter_index = paths.parameter_index
     segment_index = paths.segment_index
     confidence = result["confidence"]
-    _validate_confidence_block(confidence)
+    _validate_confidence_block(
+        confidence, research_complete=not coverage.get("missing_dimensions"),
+    )
     reconstructed_segments = []
     for segment in result["segments"]:
         reconstructed_segments.append(
@@ -162,7 +178,9 @@ def validate_output_confidence(result: dict[str, Any], data: dict[str, Any] | No
         },
         "source_index": {source["source_id"]: source for source in result["sources"]},
         "as_of_date": parse_iso_date(result["as_of_date"], "as_of_date"),
-        "research_coverage": {"counts": coverage["counts"]},
+        "research_coverage": {
+            "counts": coverage["counts"], "missing_dimensions": coverage.get("missing_dimensions", []),
+        },
     }
     if result["schema_version"] in ({"3.1", "3.2", "3.3"} | BOUND_INPUT_SCHEMA_VERSIONS):
         reconstructed_validated["management_target_coverage"] = {
@@ -263,12 +281,12 @@ def validate_output_confidence(result: dict[str, Any], data: dict[str, Any] | No
         reconstructed_data["forecast_years"] = result["forecast_years"]
     if data is not None:
         reconstructed_data = copy.deepcopy(data)
-    expected_confidence = calculate_confidence(
+    expected_confidence = _recompute_confidence(
         reconstructed_data,
         reconstructed_validated,
         result,
-        result.get("sensitivities", []),
-        calculation_version=confidence_calculation_version(confidence),
+        confidence_calculation_version(confidence),
+        draft=draft,
     )
     validate_confidence_recomputation(expected_confidence, confidence)
     theme = result.get("theme_analysis")

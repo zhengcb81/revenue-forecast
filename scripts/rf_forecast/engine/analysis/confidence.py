@@ -9,6 +9,7 @@ from datetime import date
 from typing import Any
 
 from collections import defaultdict
+from collections.abc import Iterable
 
 from rf_forecast.contracts.constants import FORECAST_SCHEMA_VERSION
 from rf_forecast.contracts.evidence import (
@@ -174,6 +175,22 @@ def _append_history_limitations(
         limitations.append("Legacy accuracy records lack identity/date/denominator and are excluded from scoring")
 
 
+def _driver_evidence(
+    validated: dict[str, Any], parameter_ids: Iterable[str], *, draft: bool,
+) -> dict[str, list[dict[str, Any]]]:
+    """Return the claims that can contribute to weighted driver evidence."""
+    parameters = validated["parameter_index"]
+    claims = validated["claim_index"]
+    sources = validated["source_index"]
+    return {
+        parameter_id: [
+            claims[claim_id] for claim_id in parameters[parameter_id].get("claim_ids", [])
+            if not draft or sources[claims[claim_id]["source_id"]].get("capture") is not None
+        ]
+        for parameter_id in parameter_ids
+    }
+
+
 def calculate_confidence(
     data: dict[str, Any],
     validated: dict[str, Any],
@@ -181,16 +198,16 @@ def calculate_confidence(
     sensitivities: list[dict[str, Any]],
     *,
     calculation_version: str = CONFIDENCE_CALCULATION_VERSION,
+    draft: bool = False,
 ) -> dict[str, Any]:
     _require_calculation_version(calculation_version)
-    parameters = validated["parameter_index"]
-    claims = validated["claim_index"]
     weights = parameter_revenue_weights(data, result)
+    supported_driver_claims = _driver_evidence(validated, weights, draft=draft)
     total_weight = math.fsum(weights.values())
     covered_weight = math.fsum(
         weight
         for parameter_id, weight in weights.items()
-        if parameters[parameter_id].get("claim_ids")
+        if supported_driver_claims[parameter_id]
     )
     driver_coverage = 0 if total_weight == 0 else covered_weight / total_weight
     quality_terms: list[float] = []
@@ -199,10 +216,9 @@ def calculate_confidence(
     unknown_publication = False
     conflicting_publication = False
     for parameter_id, weight in weights.items():
-        claim_ids = parameters[parameter_id].get("claim_ids", [])
-        if not claim_ids:
+        parameter_claims = supported_driver_claims[parameter_id]
+        if not parameter_claims:
             continue
-        parameter_claims = [claims[claim_id] for claim_id in claim_ids]
         if calculation_version == CONFIDENCE_CALCULATION_VERSION:
             quality, freshness, unknown, conflicting = _source_evidence_metrics(
                 parameter_claims, validated["source_index"], as_of,
@@ -308,11 +324,12 @@ def calculate_confidence(
     }
     score = math.fsum(components.values())
     rating = "high" if score >= 80 else "medium" if score >= 55 else "low"
+    missing_research = validated["research_coverage"].get("missing_dimensions", [])
     quality_gates = {
         "base_reconciliation": True,
         "recognition_contract": True,
         "scenario_consistency": True,
-        "research_coverage": True,
+        "research_coverage": not missing_research,
     }
     if data.get("schema_version") in {"3.1", "3.2", FORECAST_SCHEMA_VERSION}:
         quality_gates["management_target_coverage"] = True
@@ -338,6 +355,8 @@ def calculate_confidence(
         )
         if condition
     ]
+    if missing_research:
+        limitations.append(f"Research coverage has {len(missing_research)} unreported dimension(s)")
     if unknown_publication:
         limitations.append("Evidence origin has unknown publication date; no publication freshness credit")
     if conflicting_publication:

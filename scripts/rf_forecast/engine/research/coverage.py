@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from rf_forecast.contracts.constants import RESEARCH_COVERAGE_STATUSES, RESEARCH_DIMENSIONS
 from rf_forecast.contracts.evidence import (
@@ -11,16 +11,56 @@ from rf_forecast.contracts.evidence import (
 from rf_forecast.engine.forecast.calc import collect_parameter_roles
 
 
+def _validate_research_disposition(
+    dimension: str, status: str, parameter_ids: list[str], source_ids: list[str],
+    rationale: object, roles: dict[str, Any],
+) -> None:
+    """Check how each research disposition may connect to the revenue model."""
+    if status == "modeled_driver":
+        require(
+            bool(parameter_ids),
+            f"{dimension} modeled_driver requires parameter_ids",
+        )
+        require(bool(source_ids), f"{dimension} modeled_driver requires source_ids")
+        if dimension == "company_foundation":
+            require(
+                bool(set(parameter_ids) & roles["foundation"]),
+                "company_foundation must map to a base or reported revenue parameter",
+            )
+        if dimension == "growth_curve":
+            require(
+                bool(set(parameter_ids) & roles["forecast"]),
+                "growth_curve must map to a forecast driver, carry-in, or adjustment parameter",
+            )
+    elif status == "data_gap":
+        require(
+            isinstance(rationale, str) and rationale.strip(),
+            f"{dimension} data_gap requires rationale",
+        )
+    else:
+        require(
+            not parameter_ids,
+            f"{dimension} immaterial cannot map to model parameters",
+        )
+        require(
+            isinstance(rationale, str) and rationale.strip(),
+            f"{dimension} immaterial requires rationale",
+        )
+
+
 def validate_research_coverage(
     data: dict[str, Any],
     source_index: dict[str, dict[str, Any]],
     parameter_index: dict[str, dict[str, Any]],
+    *,
+    allow_incomplete: bool = False,
 ) -> dict[str, Any]:
-    """Validate the nine-dimension research gate without turning it into a score."""
-    coverage = data.get("research_coverage")
-    require(isinstance(coverage, list), "research_coverage must be a list")
+    """Validate actual research records and report missing dimensions for drafts."""
+    raw_coverage = data.get("research_coverage")
+    require(isinstance(raw_coverage, list), "research_coverage must be a list")
+    coverage = cast(list[Any], raw_coverage)
     require(
-        len(coverage) >= len(RESEARCH_DIMENSIONS),
+        allow_incomplete or len(coverage) >= len(RESEARCH_DIMENSIONS),
         "research_coverage must contain at least nine core dimensions",
     )
     roles = collect_parameter_roles(data, parameter_index)
@@ -78,36 +118,7 @@ def validate_research_coverage(
             )
 
         rationale = record.get("rationale")
-        if status == "modeled_driver":
-            require(
-                bool(parameter_ids),
-                f"{dimension} modeled_driver requires parameter_ids",
-            )
-            require(bool(source_ids), f"{dimension} modeled_driver requires source_ids")
-            if dimension == "company_foundation":
-                require(
-                    bool(set(parameter_ids) & roles["foundation"]),
-                    "company_foundation must map to a base or reported revenue parameter",
-                )
-            if dimension == "growth_curve":
-                require(
-                    bool(set(parameter_ids) & roles["forecast"]),
-                    "growth_curve must map to a forecast driver, carry-in, or adjustment parameter",
-                )
-        elif status == "data_gap":
-            require(
-                isinstance(rationale, str) and rationale.strip(),
-                f"{dimension} data_gap requires rationale",
-            )
-        else:
-            require(
-                not parameter_ids,
-                f"{dimension} immaterial cannot map to model parameters",
-            )
-            require(
-                isinstance(rationale, str) and rationale.strip(),
-                f"{dimension} immaterial requires rationale",
-            )
+        _validate_research_disposition(dimension, status, parameter_ids, source_ids, rationale, roles)
 
         item = {
             "dimension": dimension,
@@ -121,11 +132,9 @@ def validate_research_coverage(
             item["rationale"] = rationale.strip()
         normalized[dimension] = item
 
-    require(
-        set(normalized) >= set(RESEARCH_DIMENSIONS),
-        "research_coverage must include every core dimension",
-    )
-    records = [normalized[dimension] for dimension in RESEARCH_DIMENSIONS]
+    missing = [dimension for dimension in RESEARCH_DIMENSIONS if dimension not in normalized]
+    require(allow_incomplete or not missing, "research_coverage must include every core dimension")
+    records = [normalized[dimension] for dimension in RESEARCH_DIMENSIONS if dimension in normalized]
     for dimension in normalized:
         if dimension not in RESEARCH_DIMENSIONS:
             records.append(normalized[dimension])
@@ -141,4 +150,5 @@ def validate_research_coverage(
             if record["status"] == "data_gap"
         ],
         "parameter_roles": roles,
+        "missing_dimensions": missing,
     }

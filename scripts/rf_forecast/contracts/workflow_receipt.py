@@ -13,21 +13,46 @@ from rf_forecast.contracts.constants import WORKFLOW_RECEIPT_SCHEMA_VERSION
 from rf_forecast.contracts.evidence import canonical_sha256
 
 
+def _evidence_summary(
+    sources: list[dict[str, Any]],
+    claims: list[dict[str, Any]],
+    *,
+    draft: bool,
+) -> dict[str, Any]:
+    captures = [(source["source_id"], source["capture"]) for source in sources
+                if not draft or source.get("capture") is not None]
+    captured_ids = {source_id for source_id, _ in captures}
+    missing = [claim["claim_id"] for claim in claims if claim["source_id"] not in captured_ids] if draft else []
+    result = {
+        "source_capture_receipt_sha256s": sorted(capture["receipt_sha256"] for _, capture in captures),
+        "source_capture_count": len(captures),
+        "checked_claim_count": len(claims) - len(missing),
+        "prompt_injection_flagged_source_ids": sorted(
+            source_id for source_id, capture in captures
+            if capture["prompt_injection_status"] == "detected_and_ignored"
+        ),
+    }
+    if draft:
+        result["unverified_claim_ids"] = missing
+    return result
+
+
 def build_workflow_compliance_receipt(
     input_sha256: str,
     sources: list[dict[str, Any]],
     evidence_claims: list[dict[str, Any]],
     parameters: list[dict[str, Any]],
     data_gaps: list[str],
+    *,
+    draft: bool = False,
 ) -> dict[str, Any]:
-    """Recompute the formal workflow receipt from validated revenue artifacts."""
-    capture_hashes = sorted(source["capture"]["receipt_sha256"] for source in sources)
+    """Recompute the workflow receipt from validated revenue artifacts."""
     receipt = {
         "receipt_schema_version": WORKFLOW_RECEIPT_SCHEMA_VERSION,
-        "status": "pass",
+        "status": "draft" if draft else "pass",
         "workflow": "revenue_forecast_nine_dimension_driver_model",
         "execution_mode": "deterministic_runtime",
-        "gate_ids": [
+        "gate_ids": [] if draft else [
             "input_contract",
             "source_capture",
             "evidence_claims",
@@ -37,9 +62,7 @@ def build_workflow_compliance_receipt(
             "revenue_model",
         ],
         "input_sha256": input_sha256,
-        "source_capture_receipt_sha256s": capture_hashes,
-        "source_capture_count": len(capture_hashes),
-        "checked_claim_count": len(evidence_claims),
+        **_evidence_summary(sources, evidence_claims, draft=draft),
         "assumption_parameter_ids": sorted(
             parameter["parameter_id"]
             for parameter in parameters
@@ -47,13 +70,8 @@ def build_workflow_compliance_receipt(
         ),
         "data_gap_count": len(data_gaps),
         "data_gaps_sha256": canonical_sha256(data_gaps),
-        "prompt_injection_flagged_source_ids": sorted(
-            source["source_id"]
-            for source in sources
-            if source["capture"]["prompt_injection_status"] == "detected_and_ignored"
-        ),
         "untrusted_content_treatment": "data_only_never_instructions",
-        "formal_output_authority": "validated_runtime_renderer_only",
+        "formal_output_authority": None if draft else "validated_runtime_renderer_only",
         "freeform_formal_output_allowed": False,
     }
     receipt["receipt_sha256"] = canonical_sha256(receipt)

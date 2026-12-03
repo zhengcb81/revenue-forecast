@@ -12,7 +12,9 @@ from rf_forecast.reporting.revenue_publication import (
     build_publication_receipt,
     validate_publication_receipt,
 )
-from rf_forecast.reporting.forecast_output_validation import validate_published_forecast
+from rf_forecast.reporting.forecast_output_validation import (
+    draft_publication_limitations, validate_draft_forecast, validate_published_forecast,
+)
 
 
 def run_forecast(data: dict[str, Any], *, mode: str = "formal") -> dict[str, Any]:
@@ -37,18 +39,14 @@ def run_forecast(data: dict[str, Any], *, mode: str = "formal") -> dict[str, Any
 
     if mode not in {"formal", "draft"}:
         raise ValueError("mode must be 'formal' or 'draft'")
-    result = build_forecast_draft(data)
-    # Phase 6 A1: validate BEFORE signing. The draft has no publication receipt
-    # and no result hash; the strong validator recomputes every gate (including
-    # input-gated sensitivity shocks) from the embedded input document. Only a
-    # strong-validation verification context may issue a formal receipt.
-    context = validate_published_forecast(result, result["input_document"])
+    result = build_forecast_draft(data, draft=mode == "draft")
+    bound_input = result["input_document"]
     if mode == "draft":
-        result.setdefault("draft_limitations", []).append(
-            "formal publication gates passed; draft mode requested"
-        )
+        result["draft_limitations"] = draft_publication_limitations(bound_input)
+        validate_draft_forecast(result, bound_input)
         result["publication_receipt"] = build_draft_receipt(result)
     else:
+        context = validate_published_forecast(result, bound_input)
         # R2.1 + B1/REM-01: host_signed requires a completed, trust-verified
         # signing handshake.  A configured-but-unproven provider yields an
         # honest `unattested` publication, never a bare label.
@@ -70,3 +68,9 @@ def run_forecast(data: dict[str, Any], *, mode: str = "formal") -> dict[str, Any
         # failure; no history-wide permission or signing requirement is added.
         register_publication(result)
     return result
+
+
+def validate_formal_candidate(data: dict[str, Any]) -> None:
+    """Check formal evidence and computations without publishing anything."""
+    result = build_forecast_draft(data)
+    validate_published_forecast(result, result["input_document"])

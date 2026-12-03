@@ -24,6 +24,7 @@ from rf_forecast.contracts.evidence import (
     require,
     text_sha256,
     valid_source_url,
+    project_draft_claims,
     validate_claim_ids,
     validate_source_capture,
 )
@@ -136,7 +137,7 @@ from rf_forecast.engine.forecast.segments import (
     apply_revenue_recognition,
     resolve_adjustments,
     calculate_company_forecast,
-    calculate_revenue_paths,
+    calculate_validated_revenue_paths,
     add_scenario_analysis,
 )
 
@@ -144,7 +145,7 @@ MODEL_SPECS = REGISTERED_MODEL_SPECS
 MODEL_RATIO_DRIVERS = REGISTERED_MODEL_RATIO_DRIVERS
 
 
-def build_forecast_draft(data: dict[str, Any]) -> dict[str, Any]:
+def build_forecast_draft(data: dict[str, Any], *, draft: bool = False) -> dict[str, Any]:
     """Compute the revenue forecast result without a publication receipt.
 
     The draft carries the execution receipt (what the runtime actually ran) but
@@ -152,8 +153,8 @@ def build_forecast_draft(data: dict[str, Any]) -> dict[str, Any]:
     never be handed to invest-* consumers. The caller owns publication.
     """
     data = copy.deepcopy(data)
-    validated = validate_document(data)
-    result = calculate_revenue_paths(data)
+    validated = validate_document(data, draft=draft)
+    result = calculate_validated_revenue_paths(data, validated)
     result["schema_version"] = data["schema_version"]
     result["engine_version"] = ENGINE_VERSION
     result["research_coverage"] = {
@@ -167,10 +168,12 @@ def build_forecast_draft(data: dict[str, Any]) -> dict[str, Any]:
     result["growth_driver_analysis"] = calculate_growth_driver_analysis(
         validated, result
     )
-    sensitivities = calculate_sensitivities(data, result)
+    sensitivities = calculate_sensitivities(data, result, draft=draft)
     result["sensitivities"] = sensitivities
     result["theme_analysis"] = calculate_theme_analysis(data, validated, result)
-    result["confidence"] = calculate_confidence(data, validated, result, sensitivities)
+    confidence_args = (data, validated, result, sensitivities)
+    result["confidence"] = (calculate_confidence(*confidence_args, draft=True)
+                            if draft else calculate_confidence(*confidence_args))
     result["forecast_version"] = data.get(
         "forecast_version", f"{data['as_of_date']}-v1"
     )
@@ -193,7 +196,8 @@ def build_forecast_draft(data: dict[str, Any]) -> dict[str, Any]:
     result["disconfirming_indicators"] = list(data.get("disconfirming_indicators", []))
     result["parameter_trace"] = data["parameters"]
     result["sources"] = list(validated["source_index"].values())
-    result["evidence_claims"] = list(validated["claim_index"].values())
+    claims = list(validated["claim_index"].values())
+    result["evidence_claims"] = project_draft_claims(claims, result["sources"]) if draft else claims
     result["historical_accuracy_records"] = copy.deepcopy(
         data.get("historical_accuracy_records", [])
     )
@@ -203,6 +207,7 @@ def build_forecast_draft(data: dict[str, Any]) -> dict[str, Any]:
         result["evidence_claims"],
         result["parameter_trace"],
         result["data_gaps"],
+        draft=draft,
     )
     return result
 

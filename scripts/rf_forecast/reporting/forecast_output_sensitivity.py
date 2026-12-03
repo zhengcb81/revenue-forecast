@@ -10,8 +10,10 @@ from rf_forecast.engine.forecast.calc import scenario_forecast_parameter_ids
 from typing import Any
 
 
-def validate_output_sensitivity(result: dict[str, Any], data: dict[str, Any] | None,
-                                parameter_index: dict[str, Any]) -> None:
+def validate_output_sensitivity(
+    result: dict[str, Any], data: dict[str, Any] | None,
+    parameter_index: dict[str, Any], *, draft: bool = False,
+) -> None:
     for sensitivity in result.get("sensitivities", []):
         baseline = float(sensitivity["baseline_terminal_revenue"])
         impact = max(
@@ -43,7 +45,7 @@ def validate_output_sensitivity(result: dict[str, Any], data: dict[str, Any] | N
     # and verify the stored terminals match the model output.  This prevents
     # forged terminals from passing even after all hashes are recomputed.
     if data is not None and result.get("sensitivities"):
-        expected_sensitivities = calculate_sensitivities(data, result)
+        expected_sensitivities = calculate_sensitivities(data, result, draft=draft)
         expected_by_param = {
             item["parameter_id"]: item for item in expected_sensitivities
         }
