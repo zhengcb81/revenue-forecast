@@ -20,7 +20,7 @@ from rf_forecast.engine.forecast.calc import calculate_cagr, opening_base_bridge
 from rf_forecast.engine.forecast.segments import calculate_model_path
 from rf_forecast.engine.revenue_constraints import RevenueConstraintError, apply_revenue_constraints
 from rf_forecast.contracts.schema_compatibility import requires_bound_input_schema
-from typing import Any
+from typing import Any, cast
 
 
 @dataclass(frozen=True)
@@ -229,22 +229,30 @@ def _validate_segment_opening_bases(
     )
 
 
+def _validate_draft_source_trace(
+    result: dict[str, Any], data: dict[str, Any] | None, *, draft: bool,
+) -> None:
+    """Bind the displayed source and effective claim projection to the original input."""
+    if not draft or data is None:
+        return
+    presented = [
+        {key: value for key, value in source.items() if key != "source_rank"}
+        for source in result["sources"]
+    ]
+    submitted = [
+        {key: value for key, value in source.items() if key != "source_rank"}
+        for source in data["sources"]
+    ]
+    require(presented == submitted, "draft sources differ from the bound input")
+    require(result["evidence_claims"] == project_draft_claims(data["evidence_claims"], submitted),
+            "draft claims differ from the bound input")
+
+
 def _validate_output_source_bindings(
     result: dict[str, Any], data: dict[str, Any] | None, *, draft: bool,
 ) -> None:
+    _validate_draft_source_trace(result, data, draft=draft)
     sources = result["sources"]
-    if draft and data is not None:
-        presented = [
-            {key: value for key, value in source.items() if key != "source_rank"}
-            for source in sources
-        ]
-        submitted = [
-            {key: value for key, value in source.items() if key != "source_rank"}
-            for source in data["sources"]
-        ]
-        require(presented == submitted, "draft sources differ from the bound input")
-        require(result["evidence_claims"] == project_draft_claims(data["evidence_claims"], submitted),
-                "draft claims differ from the bound input")
     as_of = parse_iso_date(result["as_of_date"], "as_of_date")
     captures = {}
     for source in sources:
@@ -259,12 +267,13 @@ def _validate_output_source_bindings(
         if draft and source_id in captures and capture is None:
             continue
         require(isinstance(capture, dict), f"claim source capture is missing: {claim.get('claim_id')}")
+        verified_capture = cast(dict[str, Any], capture)
         require(
-            claim.get("capture_receipt_sha256") == capture["receipt_sha256"],
+            claim.get("capture_receipt_sha256") == verified_capture["receipt_sha256"],
             f"claim capture receipt mismatch: {claim.get('claim_id')}",
         )
         require(
-            claim.get("content_sha256") == capture["snapshot_sha256"],
+            claim.get("content_sha256") == verified_capture["snapshot_sha256"],
             f"claim/source snapshot mismatch: {claim.get('claim_id')}",
         )
 

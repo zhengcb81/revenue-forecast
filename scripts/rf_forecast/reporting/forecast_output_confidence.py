@@ -105,6 +105,16 @@ def _validate_theme_analysis(
         )
 
 
+def _recompute_confidence(
+    data: dict[str, Any], validated: dict[str, Any], result: dict[str, Any],
+    version: str, *, draft: bool,
+) -> dict[str, Any]:
+    args = (data, validated, result, result.get("sensitivities", []))
+    if draft:
+        return calculate_confidence(*args, calculation_version=version, draft=True)
+    return calculate_confidence(*args, calculation_version=version)
+
+
 def validate_output_confidence(
     result: dict[str, Any], data: dict[str, Any] | None,
     paths: ValidatedPaths, coverage: dict[str, Any], *, draft: bool = False,
@@ -271,12 +281,12 @@ def validate_output_confidence(
         reconstructed_data["forecast_years"] = result["forecast_years"]
     if data is not None:
         reconstructed_data = copy.deepcopy(data)
-    expected_confidence = calculate_confidence(
+    expected_confidence = _recompute_confidence(
         reconstructed_data,
         reconstructed_validated,
         result,
-        result.get("sensitivities", []),
-        calculation_version=confidence_calculation_version(confidence), draft=draft,
+        confidence_calculation_version(confidence),
+        draft=draft,
     )
     validate_confidence_recomputation(expected_confidence, confidence)
     theme = result.get("theme_analysis")

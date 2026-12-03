@@ -171,7 +171,9 @@ def build_forecast_draft(data: dict[str, Any], *, draft: bool = False) -> dict[s
     sensitivities = calculate_sensitivities(data, result, draft=draft)
     result["sensitivities"] = sensitivities
     result["theme_analysis"] = calculate_theme_analysis(data, validated, result)
-    result["confidence"] = calculate_confidence(data, validated, result, sensitivities, draft=draft)
+    confidence_args = (data, validated, result, sensitivities)
+    result["confidence"] = (calculate_confidence(*confidence_args, draft=True)
+                            if draft else calculate_confidence(*confidence_args))
     result["forecast_version"] = data.get(
         "forecast_version", f"{data['as_of_date']}-v1"
     )

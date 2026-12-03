@@ -624,6 +624,79 @@ def validate_parameters(
     return index
 
 
+def _validate_claim_attribution(
+    claim: dict[str, Any], source: dict[str, Any], as_of: date,
+    schema_version: str, *, allow_unbound_remote_claims: bool,
+) -> None:
+    claim_id = claim["claim_id"]
+    capture = source.get("capture")
+    unbound = allow_unbound_remote_claims and capture is None and source.get("url") is not None
+    fields = ("locator", "excerpt") if unbound else ("locator", "excerpt", "verified_by")
+    for field in fields:
+        require(
+            isinstance(claim.get(field), str) and claim[field].strip(),
+            f"{claim_id}.{field} is required",
+        )
+    excerpt = claim["excerpt"].strip()
+    if "narrative_summary_use" in claim:
+        validate_summary_excerpt_bound(excerpt)
+    check(
+        claim.get("excerpt_sha256") == text_sha256(excerpt),
+        f"claim excerpt hash mismatch: {claim_id}",
+    )
+    _validate_claim_capture(claim, capture, schema_version, unbound=unbound)
+    _validate_claim_clock(claim, source, as_of, unbound=unbound)
+
+
+def _validate_claim_clock(
+    claim: dict[str, Any], source: dict[str, Any], as_of: date, *, unbound: bool,
+) -> None:
+    claim_id = claim["claim_id"]
+    capture = source.get("capture")
+    checked = claim.get("verified_date")
+    verified_on = (None if unbound and checked is None
+                   else parse_iso_date(checked, f"{claim_id}.verified_date").isoformat())
+    try:
+        information = source_information_eligibility(source, as_of)
+        validate_source_events(
+            eligibility=information,
+            capture_date=capture.get("captured_date") if isinstance(capture, dict) else None,
+            claim_verified_date=verified_on,
+        )
+    except SourceClockError as exc:
+        raise ForecastInputError(f"{claim_id}: {exc}") from exc
+
+
+def _validate_claim_capture(
+    claim: dict[str, Any], capture: dict[str, Any] | None, schema_version: str, *, unbound: bool,
+) -> None:
+    claim_id = claim["claim_id"]
+    content_sha256 = claim.get("content_sha256")
+    if not unbound or content_sha256 is not None:
+        require(
+            isinstance(content_sha256, str) and re.fullmatch(r"[0-9a-f]{64}", content_sha256),
+            f"{claim_id}.content_sha256 must be lowercase SHA-256",
+        )
+    require(
+        unbound or claim.get("verification_status") == "opened_and_checked",
+        f"claim {claim_id} must be opened_and_checked",
+    )
+    if unbound or schema_version not in (
+        FORECAST_SCHEMA_VERSION,
+        OPT_IN_SCHEMA_VERSION,
+        PERIOD_EVIDENCE_SCHEMA_VERSION,
+        DATED_CONTRIBUTION_SCHEMA_VERSION,
+    ):
+        return
+    require(isinstance(capture, dict), f"claim source capture is missing: {claim_id}")
+    assert isinstance(capture, dict)  # narrow; require() enforced
+    check(
+        claim.get("capture_receipt_sha256") == capture["receipt_sha256"],
+        f"claim capture receipt mismatch: {claim_id}",
+    )
+    check(content_sha256 == capture["snapshot_sha256"], f"claim/source snapshot mismatch: {claim_id}")
+
+
 def validate_evidence_claims(
     data: dict[str, Any],
     source_index: dict[str, dict[str, Any]],
@@ -673,67 +746,10 @@ def validate_evidence_claims(
             isinstance(target_id, str) and target_id.strip(),
             f"{claim_id}.target_id is required",
         )
-        source_capture = source_index[source_id].get("capture")
-        unbound_in_draft = (allow_unbound_remote_claims and source_capture is None
-                            and source_index[source_id].get("url") is not None)
-        attribution = ("locator", "excerpt") if unbound_in_draft else ("locator", "excerpt", "verified_by")
-        for field in attribution:
-            require(
-                isinstance(claim.get(field), str) and claim[field].strip(),
-                f"{claim_id}.{field} is required",
-            )
-        excerpt = claim["excerpt"].strip()
-        if "narrative_summary_use" in claim:
-
-            validate_summary_excerpt_bound(excerpt)
-        else:
-            require(
-                bool(excerpt),
-                f"{claim_id}.excerpt must be non-empty",
-            )
-        check(
-            claim.get("excerpt_sha256") == text_sha256(excerpt),
-            f"claim excerpt hash mismatch: {claim_id}",
+        _validate_claim_attribution(
+            claim, source_index[source_id], as_of, data["schema_version"],
+            allow_unbound_remote_claims=allow_unbound_remote_claims,
         )
-        if not unbound_in_draft or claim.get("content_sha256") is not None:
-            require(
-                isinstance(claim.get("content_sha256"), str)
-                and re.fullmatch(r"[0-9a-f]{64}", claim["content_sha256"]),
-                f"{claim_id}.content_sha256 must be lowercase SHA-256",
-            )
-        require(
-            unbound_in_draft or claim.get("verification_status") == "opened_and_checked",
-            f"claim {claim_id} must be opened_and_checked",
-        )
-        if not unbound_in_draft and data["schema_version"] in (
-            FORECAST_SCHEMA_VERSION,
-            OPT_IN_SCHEMA_VERSION,
-            PERIOD_EVIDENCE_SCHEMA_VERSION,
-            DATED_CONTRIBUTION_SCHEMA_VERSION,
-        ):
-            require(
-                isinstance(source_capture, dict),
-                f"claim source capture is missing: {claim_id}",
-            )
-            assert isinstance(source_capture, dict)  # narrow; require() enforced
-            check(
-                claim.get("capture_receipt_sha256") == source_capture["receipt_sha256"],
-                f"claim capture receipt mismatch: {claim_id}",
-            )
-            check(
-                claim["content_sha256"] == source_capture["snapshot_sha256"],
-                f"claim/source snapshot mismatch: {claim_id}",
-            )
-        check_date = claim.get("verified_date")
-        verified_date = (None if unbound_in_draft and check_date is None
-                         else parse_iso_date(check_date, f"{claim_id}.verified_date"))
-        try:
-            information = source_information_eligibility(source_index[source_id], as_of)
-            validate_source_events(eligibility=information,
-                capture_date=source_capture.get("captured_date") if isinstance(source_capture, dict) else None,
-                claim_verified_date=verified_date.isoformat() if verified_date else None)
-        except SourceClockError as exc:
-            raise ForecastInputError(f"{claim_id}: {exc}") from exc
 
         # R6-RF-INPUT I3: additive evidence role. Optional; when present it
         # must be a known role consistent with the support type and the

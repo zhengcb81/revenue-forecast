@@ -300,7 +300,7 @@ def broken_projection(*args, **kwargs):
 name = sys.argv[2]
 sys.argv[:] = ["revenue_forecast.py", name + ".json", "--validate-only"]
 if name == "valid":
-    rf.prepare_forecast = crash
+    rf.validate_formal_candidate = crash
 else:
     rf_cli_feedback._observe = broken_projection
 raise SystemExit(rf.main())"""

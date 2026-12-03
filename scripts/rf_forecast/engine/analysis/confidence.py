@@ -9,6 +9,7 @@ from datetime import date
 from typing import Any
 
 from collections import defaultdict
+from collections.abc import Iterable
 
 from rf_forecast.contracts.constants import FORECAST_SCHEMA_VERSION
 from rf_forecast.contracts.evidence import (
@@ -174,6 +175,22 @@ def _append_history_limitations(
         limitations.append("Legacy accuracy records lack identity/date/denominator and are excluded from scoring")
 
 
+def _driver_evidence(
+    validated: dict[str, Any], parameter_ids: Iterable[str], *, draft: bool,
+) -> dict[str, list[dict[str, Any]]]:
+    """Return the claims that can contribute to weighted driver evidence."""
+    parameters = validated["parameter_index"]
+    claims = validated["claim_index"]
+    sources = validated["source_index"]
+    return {
+        parameter_id: [
+            claims[claim_id] for claim_id in parameters[parameter_id].get("claim_ids", [])
+            if not draft or sources[claims[claim_id]["source_id"]].get("capture") is not None
+        ]
+        for parameter_id in parameter_ids
+    }
+
+
 def calculate_confidence(
     data: dict[str, Any],
     validated: dict[str, Any],
@@ -184,17 +201,8 @@ def calculate_confidence(
     draft: bool = False,
 ) -> dict[str, Any]:
     _require_calculation_version(calculation_version)
-    parameters = validated["parameter_index"]
-    claims = validated["claim_index"]
-    sources = validated["source_index"]
     weights = parameter_revenue_weights(data, result)
-    supported_driver_claims = {
-        parameter_id: [
-            claims[claim_id] for claim_id in parameters[parameter_id].get("claim_ids", [])
-            if not draft or sources[claims[claim_id]["source_id"]].get("capture") is not None
-        ]
-        for parameter_id in weights
-    }
+    supported_driver_claims = _driver_evidence(validated, weights, draft=draft)
     total_weight = math.fsum(weights.values())
     covered_weight = math.fsum(
         weight
