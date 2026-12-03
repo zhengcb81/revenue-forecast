@@ -22,8 +22,10 @@
    仅在发现存在时出现 → 已发布的在途工件与下游 invest-* 消费者不受影响。
 2. **CI 门 900s 超时是本机现象**：`pre_push_gate --ci` 的 executed 阶段两次被门自身
    900s 上限强杀（本机与他仓会话并存负载；直跑同命令 860s/14:20）。
-   直跑结果 **4154 passed / 4 failed（lane 因果 0）**，命令全文见 `evidence_summary.json` 的
-   `ci_gate.direct_equivalent`。Windows/Linux GitHub CI 会对 PR 复核。
+   第 4 次尝试（负载回落）executed 阶段**完整完成**：796s < 900s，executed.json 落盘，
+   **4156 passed / 2 failed**——两失败均为 test_source_failure_observations 并行序 flaky
+   （隔离复跑 28/28 通过），门 exit 1 仅由该 flaky 家族造成，lane 因果失败 0。
+   命令全文见 `evidence_summary.json` 的 `ci_gate`。Windows/Linux GitHub CI 会对 PR #11 复核。
 3. **环境预存失败与本卡无关**：ca301 ×3（sibling `C:/Temp/s6a/filing-fetch` 已不存在）、
    narrative e2e ×11 errors（sibling company-wiki 夹具缺失）、zr907 ×2（CHANGELOG 2026-10-11
    Unreleased 条目 + repo-vs-install 同步漂移）——组合验收与安装同步归 ROOT/install owner。

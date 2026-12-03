@@ -7,7 +7,7 @@
 - 门禁 `RF-G09`（RELAX）与 `RF-G10`（RELAX）在工区 `C:/Temp/s6a/g8-rf-hist` 实施：分支 `codex/s6-g8-rf-hist`，基线 `main@01a710d0`。单年 `[2025]`、跳年 `[2022,2024,2025]` 历史与 `covers_until` 早于预测年的来源引用不再硬拒；改为 `validate_historical_revenue` 摘要 flags、`result["coverage_gaps"]`（13 行/两分部）、置信度局限与报告「覆盖范围与历史证据局限」段（外推标注为假设而非已获披露）。
 - 完整历史控制组 digest 逐字不变（`1c0c0dcb…`）；四场景预测数字与控制组一致（无补造中间值、无跨跳年年化）；公开 CLI 双输入 exit 0。独立 agent 三项审计 PASS（复算/前视/入口），见 `docs/plans/s6-g8-rf-history-20261203/review/rf-g09-10/audit_verdict.md`。
 - 全量回归 3997 passed（10 failed = 4 项 lane 因果已修 [ca303×1 + fc1307a×1 + rf_optional_e2e×2：ratchet 抽助手不动 baseline、控制组 digest 按门自述路径注册 allowlist] + 5 项环境预存 [ca301×3 sibling filing-fetch 缺失、zr907×2 版本/安装漂移] + 1 项并发序敏感 [zr1102，隔离复跑通过]；另有 11 errors 均 sibling company-wiki 夹具缺失）。lane 3 套件 59 passed。
-- 候选冻结 `50c56863`。CI 门 ruff/mypy/collect 全过；executed 阶段两次被门自身 900s 超时强杀（本机并载，实际需 14-27 分钟）；按惯例直跑门内同一 pytest 命令：**4154 passed / 4 failed**（2 项预存 zr907 漂移 + 2 项并行序 flaky 隔离复跑通过；lane 因果失败 0），收据与命令全文见 `docs/plans/s6-g8-rf-history-20261203/review/rf-g09-10/evidence_summary.json`。
+- 候选冻结 `50c56863`。CI 门 ruff/mypy/collect 全过；executed 阶段两次被门自身 900s 超时强杀（本机并载）；直跑门内同一命令 **4154/4158**（2 预存 zr907 漂移 + 2 并行序 flaky，隔离复跑通过；lane 因果 0）。第 4 次门尝试在负载回落时 executed 阶段**完整完成**（796s < 900s，executed.json 落盘）：**4156 passed / 2 failed**（仅 source_failure_observations flaky 家族，隔离 28/28 通过；lane 因果 0）；门 exit 1 仅由该 flaky 家族造成。收据与命令全文见 `docs/plans/s6-g8-rf-history-20261203/review/rf-g09-10/evidence_summary.json`。**PR #11 已创建**（经仓库自身凭据 API），GitHub 双平台 CI 由 PR 触发。
 
 ## 2026-12-02 — RF-G04 切片交付（harness lane g8-rf-lineage-text）
 
