@@ -353,7 +353,8 @@ _MACHINE_FORBIDDEN_FIELDS = frozenset({
     "locations", "location_id", "canonical_location_id", "selected_location",
     "bundle", "source_bundle", "bundle_path", "bundle_status",
     "body", "content", "text", "raw", "stdout", "stderr", "headers",
-    "authorization", "api_key", "secret", "password", "prompt", "message",
+    "authorization", "api_key", "apikey", "access_token", "cookie", "cookies",
+    "secret", "password", "prompt", "message",
     "description", "detail", "notes",
 })
 
@@ -395,8 +396,39 @@ def _bounded_machine_json(value: Any) -> bool:
     return True
 
 
+def _local_budget_measurements(limits: dict[str, Any]) -> dict[str, Any]:
+    return {
+        name: measurement
+        for name, measurement in limits.items()
+        if isinstance(name, str) and _MACHINE_KEY.fullmatch(name)
+        and name.lower() not in _MACHINE_FORBIDDEN_FIELDS
+        and (measurement is None or type(measurement) is int
+             or (type(measurement) is float and math.isfinite(measurement)))
+    }
+
+
+def _local_operation_observation(row: dict[str, Any]) -> dict[str, Any]:
+    limits = row.get("limits")
+    if row.get("operation") == "local_read_budget" and isinstance(limits, dict):
+        return {**row, "limits": _local_budget_measurements(limits)}
+    return row
+
+
+def _validated_local_budget_limits(limits: Any) -> dict[str, Any] | None:
+    required = {"max_candidates", "max_bytes", "timeout_seconds"}
+    if not isinstance(limits, dict) or not required <= limits.keys():
+        return None
+    candidate_limit = limits["max_candidates"]
+    if (candidate_limit is not None and type(candidate_limit) is not int
+            or type(limits["max_bytes"]) is not int
+            or type(limits["timeout_seconds"]) not in (int, float)):
+        return None
+    projected = _local_budget_measurements(limits)
+    return projected if required <= projected.keys() else None
+
+
 def validated_local_preparation_observation(value: Any) -> dict[str, Any] | None:
-    """Copy only the optional versioned, bounded, pathless machine wire."""
+    """Keep pathless producer measurements without treating them as RF limits."""
     if not isinstance(value, dict) or set(value) != _LOCAL_OBSERVATION_FIELDS:
         return None
     if (value["schema_version"] != LOCAL_PREPARATION_OBSERVATION_SCHEMA
@@ -406,15 +438,18 @@ def validated_local_preparation_observation(value: Any) -> dict[str, Any] | None
             or not isinstance(value["operations"], list) or not isinstance(value["diagnostics"], list)
             or any(not isinstance(row, dict) for row in value["operations"] + value["diagnostics"])):
         return None
-    limits = value["local_read_limits"]
-    if (not isinstance(limits, dict)
-            or set(limits) != {"max_candidates", "max_bytes", "timeout_seconds"}
-            or any(type(limits[key]) is not int for key in ("max_candidates", "max_bytes"))
-            or type(limits["timeout_seconds"]) not in (int, float)
-            or not _bounded_machine_json(value)):
+    safe_limits = _validated_local_budget_limits(value["local_read_limits"])
+    if safe_limits is None:
+        return None
+    projected = {
+        **value,
+        "local_read_limits": safe_limits,
+        "operations": [_local_operation_observation(row) for row in value["operations"]],
+    }
+    if not _bounded_machine_json(projected):
         return None
     try:
-        return decode_object(canonical_bytes(value))
+        return decode_object(canonical_bytes(projected))
     except (NarrativeTransportError, ValueError, TypeError, RecursionError, UnicodeError):
         return None
 
@@ -480,9 +515,9 @@ def validated_filing_fetch_failure(value: Any) -> dict[str, Any] | None:
     if "acquisition_observation" in value and validated_acquisition_observation(value["acquisition_observation"]) is None:
         return None
     projected = dict(value)
-    if ("local_preparation_observation" in projected
-            and validated_local_preparation_observation(projected["local_preparation_observation"]) is None):
-        projected.pop("local_preparation_observation")
+    local = validated_local_preparation_observation(projected.pop("local_preparation_observation", None))
+    if local is not None:
+        projected["local_preparation_observation"] = local
     try:
         return json.loads(json.dumps(projected, ensure_ascii=False, allow_nan=False))
     except (ValueError, TypeError, RecursionError, UnicodeError):

@@ -157,7 +157,7 @@ def test_bad_optional_sidecar_cannot_claim_complete_but_safe_cause_survives(muta
     payload = wire()
     invalid(payload, mutation)
     observed = failure_observation(payload)
-    valid = mutation in {'depth', 'list_cap', 'dict_cap', 'string_cap', 'key_cap', 'size_cap'}
+    valid = mutation in {'limits_extra', 'depth', 'list_cap', 'dict_cap', 'string_cap', 'key_cap', 'size_cap'}
     assert_primary_failure_retained(payload, observed, valid_observation=valid)
     assert observed['upstream_cause'] == payload['filing']['upstream_cause']
     assert observed['producer_exit_code'] == 0
@@ -350,3 +350,36 @@ def test_actual_preparation_keeps_safe_cause_when_ff_optional_is_unsafe(tmp_path
     assert observed["producer_exit_code"] == 0
     assert observed["calls"] == 3 and observed["downloads"] == 0
     assert "storage_path" not in completed.stderr
+
+
+def test_owner_budget_facts_keep_null_ceiling_and_additive_measurement_in_final_rf_error():
+    payload = wire()
+    limit = payload[OBSERVATION]["local_read_limits"]
+    limit["max_candidates"] = None
+    limit["max_discovery_groups"] = None
+    limit["max_discovery_entries"] = 65536
+    owner = payload[OBSERVATION]["operations"][1]
+    owner["limits"].update(limit)
+
+    decoded = parse_error_document(compact(payload).decode("utf-8"))
+    assert decoded is not None
+    observed = failure_observation(decoded)
+    assert_primary_failure_retained(payload, observed, valid_observation=True)
+    assert observed["upstream_cause"]["provider_started"] is False
+    assert observed["downloads"] == 0
+
+
+@pytest.mark.parametrize(("key", "untrusted_measurement"), [
+    ("access_token", "synthetic_token_for_test"), ("apiKey", 1234),
+    ("machine_setting", True), ("nested_measurement", {"nested": 1}),
+])
+def test_additive_budget_measurements_do_not_carry_secret_or_non_numeric_values(key, untrusted_measurement):
+    payload = wire()
+    payload[OBSERVATION]["local_read_limits"]["max_discovery_entries"] = 65536
+    adversarial = deepcopy(payload)
+    adversarial[OBSERVATION]["local_read_limits"][key] = untrusted_measurement
+    adversarial[OBSERVATION]["operations"][1]["limits"][key] = untrusted_measurement
+    observed = failure_observation(adversarial)
+    assert_primary_failure_retained(payload, observed, valid_observation=True)
+    assert observed["upstream_cause"] == payload["filing"]["upstream_cause"]
+    assert observed["downloads"] == 0
