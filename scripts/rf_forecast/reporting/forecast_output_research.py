@@ -14,6 +14,7 @@ from rf_forecast.contracts.constants import (
 )
 from rf_forecast.contracts.evidence import parse_iso_date, require
 from rf_forecast.reporting.forecast_output_paths import ValidatedPaths, effective_revenue_path
+from rf_forecast.engine.research.coverage import validate_research_coverage
 from rf_forecast.engine.research.target_comparison import (
     LEGACY_COMPARISON_ROW_KEYS,
     LEGACY_COMPARISON_ROW_KEYS_31,
@@ -73,22 +74,30 @@ def _model_view_without_comparison_rows(result: dict) -> dict:
     return view
 
 
-def validate_output_research(result: dict[str, Any], data: dict[str, Any] | None,
-                             paths: ValidatedPaths) -> dict[str, Any]:
+def validate_output_research(
+    result: dict[str, Any], data: dict[str, Any] | None, paths: ValidatedPaths, *, draft: bool = False,
+) -> dict[str, Any]:
     parameter_index = paths.parameter_index
     segment_index = paths.segment_index
     coverage = result["research_coverage"]
     require(isinstance(coverage, dict), "research_coverage output must be an object")
     dimensions = coverage.get("dimensions")
-    require(
-        isinstance(dimensions, list) and len(dimensions) >= len(RESEARCH_DIMENSIONS),
-        "research_coverage output must contain at least nine dimensions",
-    )
-    observed_dims = [record.get("dimension") for record in dimensions]
-    require(
-        observed_dims[: len(RESEARCH_DIMENSIONS)] == list(RESEARCH_DIMENSIONS),
-        "research_coverage core dimensions are missing or out of order",
-    )
+    missing_dimensions: list[str] = []
+    if draft and data is not None:
+        observed_sources = {source["source_id"]: source for source in data["sources"]}
+        expected = validate_research_coverage(data, observed_sources, parameter_index, allow_incomplete=True)
+        require(dimensions == expected["records"], "draft research_coverage differs from submitted evidence")
+        missing_dimensions = expected["missing_dimensions"]
+    else:
+        require(
+            isinstance(dimensions, list) and len(dimensions) >= len(RESEARCH_DIMENSIONS),
+            "research_coverage output must contain at least nine dimensions",
+        )
+        observed_dims = [record.get("dimension") for record in dimensions]
+        require(
+            observed_dims[: len(RESEARCH_DIMENSIONS)] == list(RESEARCH_DIMENSIONS),
+            "research_coverage core dimensions are missing or out of order",
+        )
     parameter_ids = {
         parameter["parameter_id"] for parameter in result["parameter_trace"]
     }
@@ -388,4 +397,4 @@ def validate_output_research(result: dict[str, Any], data: dict[str, Any] | None
                 management_ledger_content(target_coverage, authored) == management_ledger_content(expected, authored),
                 "typed management coverage/input binding mismatch",
             )
-    return coverage
+    return {**coverage, "missing_dimensions": missing_dimensions}

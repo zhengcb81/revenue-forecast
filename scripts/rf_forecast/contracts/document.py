@@ -289,6 +289,7 @@ def validate_sources(
     as_of: date,
     *,
     require_capture: bool = False,
+    validate_present_capture: bool = False,
 ) -> dict[str, dict[str, Any]]:
     sources = data["sources"]
     require(isinstance(sources, list) and sources, "sources must be a non-empty list")
@@ -318,8 +319,11 @@ def validate_sources(
             raise ForecastInputError(f"{source_id}: {exc}") from exc
         if source.get("accessed_date") is not None:
             parse_iso_date(source["accessed_date"], f"{source_id}.accessed_date")
-        validate_source_provenance(source, as_of, require_capture=require_capture,
-                                   information_eligibility=information)
+        validate_source_provenance(
+            source, as_of, require_capture=require_capture,
+            validate_present_capture=validate_present_capture,
+            information_eligibility=information,
+        )
         enriched = dict(source)
         enriched["source_rank"] = SOURCE_RANKS[source_type]
         index[source_id] = enriched
@@ -625,6 +629,8 @@ def validate_evidence_claims(
     source_index: dict[str, dict[str, Any]],
     parameter_index: dict[str, dict[str, Any]],
     as_of: date,
+    *,
+    allow_unbound_remote_claims: bool = False,
 ) -> dict[str, dict[str, Any]]:
     claims = data.get("evidence_claims")
     require(
@@ -667,7 +673,11 @@ def validate_evidence_claims(
             isinstance(target_id, str) and target_id.strip(),
             f"{claim_id}.target_id is required",
         )
-        for field in ("locator", "excerpt", "verified_by"):
+        source_capture = source_index[source_id].get("capture")
+        unbound_in_draft = (allow_unbound_remote_claims and source_capture is None
+                            and source_index[source_id].get("url") is not None)
+        attribution = ("locator", "excerpt") if unbound_in_draft else ("locator", "excerpt", "verified_by")
+        for field in attribution:
             require(
                 isinstance(claim.get(field), str) and claim[field].strip(),
                 f"{claim_id}.{field} is required",
@@ -685,17 +695,17 @@ def validate_evidence_claims(
             claim.get("excerpt_sha256") == text_sha256(excerpt),
             f"claim excerpt hash mismatch: {claim_id}",
         )
+        if not unbound_in_draft or claim.get("content_sha256") is not None:
+            require(
+                isinstance(claim.get("content_sha256"), str)
+                and re.fullmatch(r"[0-9a-f]{64}", claim["content_sha256"]),
+                f"{claim_id}.content_sha256 must be lowercase SHA-256",
+            )
         require(
-            isinstance(claim.get("content_sha256"), str)
-            and re.fullmatch(r"[0-9a-f]{64}", claim["content_sha256"]),
-            f"{claim_id}.content_sha256 must be lowercase SHA-256",
-        )
-        require(
-            claim.get("verification_status") == "opened_and_checked",
+            unbound_in_draft or claim.get("verification_status") == "opened_and_checked",
             f"claim {claim_id} must be opened_and_checked",
         )
-        source_capture = source_index[source_id].get("capture")
-        if data["schema_version"] in (
+        if not unbound_in_draft and data["schema_version"] in (
             FORECAST_SCHEMA_VERSION,
             OPT_IN_SCHEMA_VERSION,
             PERIOD_EVIDENCE_SCHEMA_VERSION,
@@ -714,14 +724,14 @@ def validate_evidence_claims(
                 claim["content_sha256"] == source_capture["snapshot_sha256"],
                 f"claim/source snapshot mismatch: {claim_id}",
             )
-        verified_date = parse_iso_date(
-            claim.get("verified_date"), f"{claim_id}.verified_date"
-        )
+        check_date = claim.get("verified_date")
+        verified_date = (None if unbound_in_draft and check_date is None
+                         else parse_iso_date(check_date, f"{claim_id}.verified_date"))
         try:
             information = source_information_eligibility(source_index[source_id], as_of)
             validate_source_events(eligibility=information,
                 capture_date=source_capture.get("captured_date") if isinstance(source_capture, dict) else None,
-                claim_verified_date=verified_date.isoformat())
+                claim_verified_date=verified_date.isoformat() if verified_date else None)
         except SourceClockError as exc:
             raise ForecastInputError(f"{claim_id}: {exc}") from exc
 
@@ -1123,7 +1133,7 @@ def validate_recognition_contracts(data: dict[str, Any], source_index: dict[str,
 
 
 def validate_document(
-    data: dict[str, Any], *, collector: Collector | None = None
+    data: dict[str, Any], *, collector: Collector | None = None, draft: bool = False,
 ) -> dict[str, Any]:
     """Validate and return indexes used by the forecast engine.
 
@@ -1135,7 +1145,9 @@ def validate_document(
     """
     if collector is None:
         years, as_of = validate_top_level(data)
-        source_index = validate_sources(data, as_of, require_capture=True)
+        source_index = validate_sources(
+            data, as_of, require_capture=not draft, validate_present_capture=draft,
+        )
         parameter_index = validate_parameters(data, source_index)
         validate_annual_consumption(data, parameter_index)
         source_coverage_gaps = validate_source_coverage(
@@ -1148,7 +1160,7 @@ def validate_document(
                 f"but parameter {gap['parameter_id']} requires FY{gap['forecast_year']}"
             )
         claim_index = validate_evidence_claims(
-            data, source_index, parameter_index, as_of
+            data, source_index, parameter_index, as_of, allow_unbound_remote_claims=draft,
         )
         validate_historical_revenue(data, source_index, parameter_index, claim_index)
         validate_base_reconciliation(data, parameter_index)
@@ -1156,7 +1168,7 @@ def validate_document(
         _validate_optional_operating_research(data, parameter_index, claim_index)
         revenue_constraints = _validate_document_revenue_constraints(data, parameter_index, years)
         research_coverage = validate_research_coverage(
-            data, source_index, parameter_index
+            data, source_index, parameter_index, allow_incomplete=draft,
         )
         validate_recognition_contracts(data, source_index, claim_index)
         growth_driver_tree = validate_growth_driver_tree(
@@ -1183,7 +1195,8 @@ def validate_document(
             raise MultiValidationError(collector.errors)
         years, as_of = top
         source_index = _run_gate(
-            collector, "sources", validate_sources, data, as_of, require_capture=True
+            collector, "sources", validate_sources, data, as_of,
+            require_capture=not draft, validate_present_capture=draft,
         )
         if source_index is None or any(gate == "sources" for gate, _ in collector.errors):
             raise MultiValidationError(collector.errors)
@@ -1210,6 +1223,7 @@ def validate_document(
             source_index,
             parameter_index,
             as_of,
+            allow_unbound_remote_claims=draft,
         )
         if claim_index is None:
             raise MultiValidationError(collector.errors)
@@ -1246,6 +1260,7 @@ def validate_document(
                 data,
                 source_index,
                 parameter_index,
+                allow_incomplete=draft,
             )
             or []
         )

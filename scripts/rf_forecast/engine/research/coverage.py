@@ -15,12 +15,14 @@ def validate_research_coverage(
     data: dict[str, Any],
     source_index: dict[str, dict[str, Any]],
     parameter_index: dict[str, dict[str, Any]],
+    *,
+    allow_incomplete: bool = False,
 ) -> dict[str, Any]:
-    """Validate the nine-dimension research gate without turning it into a score."""
+    """Validate actual research records and report missing dimensions for drafts."""
     coverage = data.get("research_coverage")
     require(isinstance(coverage, list), "research_coverage must be a list")
     require(
-        len(coverage) >= len(RESEARCH_DIMENSIONS),
+        allow_incomplete or len(coverage) >= len(RESEARCH_DIMENSIONS),
         "research_coverage must contain at least nine core dimensions",
     )
     roles = collect_parameter_roles(data, parameter_index)
@@ -121,11 +123,9 @@ def validate_research_coverage(
             item["rationale"] = rationale.strip()
         normalized[dimension] = item
 
-    require(
-        set(normalized) >= set(RESEARCH_DIMENSIONS),
-        "research_coverage must include every core dimension",
-    )
-    records = [normalized[dimension] for dimension in RESEARCH_DIMENSIONS]
+    missing = [dimension for dimension in RESEARCH_DIMENSIONS if dimension not in normalized]
+    require(allow_incomplete or not missing, "research_coverage must include every core dimension")
+    records = [normalized[dimension] for dimension in RESEARCH_DIMENSIONS if dimension in normalized]
     for dimension in normalized:
         if dimension not in RESEARCH_DIMENSIONS:
             records.append(normalized[dimension])
@@ -141,4 +141,5 @@ def validate_research_coverage(
             if record["status"] == "data_gap"
         ],
         "parameter_roles": roles,
+        "missing_dimensions": missing,
     }

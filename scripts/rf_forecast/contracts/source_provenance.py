@@ -88,6 +88,7 @@ def validate_source_provenance(
     as_of: date,
     *,
     require_capture: bool = False,
+    validate_present_capture: bool = False,
     information_eligibility: InformationEligibility | None = None,
 ) -> None:
     """Preserve collector semantics; null URL always requires original lineage."""
@@ -103,7 +104,7 @@ def validate_source_provenance(
             raise ForecastInputError(
                 f"invalid, search-page, or placeholder URL for {source.get('source_id')}"
             )
-        if local_original or require_capture:
+        if local_original or require_capture or (validate_present_capture and source.get("capture") is not None):
             validate_source_capture(
                 source, as_of, information_eligibility=information_eligibility
             )

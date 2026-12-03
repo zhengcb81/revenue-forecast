@@ -109,7 +109,7 @@ def _requested_sensitivity_values(
 
 
 def calculate_sensitivities(
-    data: dict[str, Any], result: dict[str, Any]
+    data: dict[str, Any], result: dict[str, Any], *, draft: bool = False,
 ) -> list[dict[str, Any]]:
     tests = copy.deepcopy(data.get("sensitivity_tests", data.get("sensitivities", [])))
     require(isinstance(tests, list), "sensitivity_tests must be a list")
@@ -194,7 +194,7 @@ def calculate_sensitivities(
             affected = refresh_derived_descendants(shocked_index, parameter_id)
             refreshed_values[direction] = {pid: float(shocked_index[pid]["value"]) for pid in affected}
             shocked.pop("sensitivity_tests", None)
-            shocked_result = calculate_revenue_paths(shocked)
+            shocked_result = calculate_revenue_paths(shocked, draft=draft)
             terminals[direction] = shocked_result["consolidated_forecast"]["base"][
                 "terminal_revenue"
             ]

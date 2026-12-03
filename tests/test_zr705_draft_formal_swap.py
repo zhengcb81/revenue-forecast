@@ -62,6 +62,39 @@ def test_c1_draft_receipt_marks_draft_mode():
     assert receipt["gate_ids"] == []
 
 
+@pytest.mark.parametrize("missing_capture", [False, True])
+def test_draft_records_missing_research_without_producing_formal_evidence(tmp_path, monkeypatch, missing_capture):
+    from rf_forecast.contracts.evidence import ForecastInputError
+
+    registry = tmp_path / "publications.jsonl"
+    monkeypatch.setenv("REVENUE_PUBLICATION_REGISTRY", str(registry))
+    data = forecast_document()
+    removed = {row["dimension"] for row in data["research_coverage"][-4:]}
+    del data["research_coverage"][-4:]
+    source_id = data["sources"][0]["source_id"]
+    if missing_capture:
+        del data["sources"][0]["capture"]
+
+    draft = prepare_forecast(data, mode="draft")
+    assert draft["publication_receipt"]["formal_output_mode"] == "draft"
+    assert draft["publication_receipt"]["gate_ids"] == []
+    assert draft["consolidated_forecast"]
+    assert {row["dimension"] for row in draft["research_coverage"]["dimensions"]}.isdisjoint(removed)
+    assert all(name in str(draft["draft_limitations"]) for name in removed)
+    if missing_capture:
+        assert source_id in str(draft["draft_limitations"])
+        assert "capture" not in draft["sources"][0]
+        effective = [claim for claim in draft["evidence_claims"] if claim["source_id"] == source_id]
+        assert effective and all(claim["verification_status"] == "unverified" for claim in effective)
+        assert all("capture_receipt_sha256" not in claim for claim in effective)
+        original = [claim for claim in draft["input_document"]["evidence_claims"] if claim["source_id"] == source_id]
+        assert all(claim["verification_status"] == "opened_and_checked" for claim in original)
+    assert "预测草稿" in render_markdown(draft)
+    with pytest.raises(ForecastInputError, match="capture|research_coverage"):
+        prepare_forecast(data, mode="formal")
+    assert not registry.exists()
+
+
 # ---------------------------------------------------------------------------
 # C2 — formal strong gate + signature
 # ---------------------------------------------------------------------------

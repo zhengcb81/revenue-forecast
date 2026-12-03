@@ -5,6 +5,7 @@ from __future__ import annotations
 from rf_forecast.contracts.constants import MANAGEMENT_COMMUNICATION_CATEGORIES, SCENARIOS
 from rf_forecast.reporting.forecast_output_envelope import PROHIBITED_OUTPUT_KEYS as PROHIBITED_OUTPUT_KEYS
 from rf_forecast.reporting.forecast_output_validation import (
+    validate_draft_forecast,
     validate_forecast_output as validate_forecast_output,
     validate_legacy_output as validate_legacy_output,
     validate_published_forecast as validate_published_forecast,
@@ -215,16 +216,24 @@ def _append_management_targets(
             lines.extend(["", f"- {_escape(target['target_id'])} 年化运行率转换：{_escape(target['normalization_formula'])}；x0 为原始目标，其余输入依次为 {_escape(', '.join(target['normalization_parameter_ids']))}；比较收入 {_num(target['comparison_value'])}；{_escape(target['normalization_rationale'])}。"])
 
 
-def render_markdown(result: dict[str, Any]) -> str:
-    # REV-06 (ZR-705): a draft result may be rendered without publishing.
-    # Draft receipts skip the formal-only strong validation (which requires
-    # the formal gate set) — the draft was already strongly validated inside
-    # run_forecast before the draft receipt was built.
+def _validated_draft_notice(result: dict[str, Any]) -> list[str]:
     if result.get("publication_receipt", {}).get("formal_output_mode") != "draft":
         validate_forecast_output(result)
+        return []
+    notes = result.get("draft_limitations")
+    validate_draft_forecast(result, result["input_document"])
+    return [
+        "", "预测草稿，仅供研究，未正式发布。", "",
+        *(f"- {_escape(note)}" for note in notes),
+    ]
+
+
+def render_markdown(result: dict[str, Any]) -> str:
+    draft_notice = _validated_draft_notice(result)
     years = list(map(str, result["forecast_years"]))
     lines: list[str] = [
         f"# {_escape(result['company_name'])}营收预测",
+        *draft_notice,
         "",
         f"- 信息截止日：{result['as_of_date']}",
         f"- 财年截止日：{result['fiscal_year_end']}",
@@ -578,6 +587,7 @@ def render_markdown(result: dict[str, Any]) -> str:
         ]
     )
     claims = {claim["claim_id"]: claim for claim in result["evidence_claims"]}
+    unverified = set(result.get("workflow_compliance_receipt", {}).get("unverified_claim_ids", []))
     for parameter in result["parameter_trace"]:
         claim_ids = parameter.get("claim_ids", [])
         displayed_period = parameter["period"]
@@ -592,8 +602,9 @@ def render_markdown(result: dict[str, Any]) -> str:
             )
         for claim_id in claim_ids:
             claim = claims[claim_id]
+            displayed_claim = claim_id + "（草稿未验原件）" if claim_id in unverified else claim_id
             lines.append(
-                f"| {_escape(parameter['parameter_id'])} | {_escape(parameter['kind'])} | {_num(parameter['value'])} | {_escape(parameter['unit'])} | {_escape(displayed_period)} | {_escape(parameter['dimension'])} | {_escape(claim_id)} | {_escape(claim['source_id'])} | {_escape(claim['support_type'])} | {_escape(claim['locator'])} | {_escape(claim['excerpt'])} |"
+                f"| {_escape(parameter['parameter_id'])} | {_escape(parameter['kind'])} | {_num(parameter['value'])} | {_escape(parameter['unit'])} | {_escape(displayed_period)} | {_escape(parameter['dimension'])} | {_escape(displayed_claim)} | {_escape(claim['source_id'])} | {_escape(claim['support_type'])} | {_escape(claim['locator'])} | {_escape(claim['excerpt'])} |"
             )
 
     adopted = [c for c in result["evidence_claims"] if "narrative_summary_use" in c]

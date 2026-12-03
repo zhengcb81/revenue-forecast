@@ -13,7 +13,7 @@ from rf_forecast.observability.rf_cli_feedback import DiagnosticParser, Invocati
 from rf_forecast.observability.rf_local_diagnostics import redact_text
 
 from rf_forecast.engine.revenue_core import Collector, ENGINE_VERSION, ForecastInputError, validate_document
-from rf_forecast.reporting.forecast_application import run_forecast
+from rf_forecast.reporting.forecast_application import run_forecast, validate_formal_candidate
 from rf_forecast.reporting.revenue_report import render_markdown
 
 
@@ -25,7 +25,7 @@ def prepare_forecast(data: dict, *, mode: str = "formal") -> dict:
 
     *mode*: ``"formal"`` registers the publication in the owner's rebuildable
     index (an explicit write side effect of the engine), while ``"draft"``
-    validates strongly and builds only a draft receipt, writing nothing.
+    validates computations and reports missing publication evidence without registering the draft.
     """
     result = run_forecast(data, mode=mode)
     return result
@@ -39,7 +39,9 @@ def main(*, runtime: Invocation) -> int:
     )
     parser.add_argument("--output", type=Path, help="JSON output path; stdout when omitted")
     parser.add_argument("--markdown", type=Path, help="optional Markdown report path")
-    parser.add_argument("--validate-only", action="store_true", help="validate input and output without writing")
+    publication_mode = parser.add_mutually_exclusive_group()
+    publication_mode.add_argument("--validate-only", action="store_true", help="validate formal output without writing")
+    publication_mode.add_argument("--draft", action="store_true", help="write a research draft without publishing")
     parser.add_argument("--verbose", action="store_true", help="with --validate-only, report every input violation in one pass")
     parser.add_argument(
         "--version",
@@ -62,12 +64,11 @@ def main(*, runtime: Invocation) -> int:
         runtime.stage = "compute"
         if args.validate_only and args.verbose:
             validate_document(data, collector=Collector())
-        # ZR-701: validate-only runs the engine in draft mode — strong
-        # validation, no publication registration, zero writes.
-        result = prepare_forecast(data, mode="draft" if args.validate_only else "formal")
         if args.validate_only:
+            validate_formal_candidate(data)
             print("valid")
             return 0
+        result = prepare_forecast(data, mode="draft" if args.draft else "formal")
         rendered = json.dumps(result, ensure_ascii=False, indent=2) + "\n"
         if args.output:
             replace_file_bytes(args.output, rendered.encode("utf-8"))

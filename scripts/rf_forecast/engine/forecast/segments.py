@@ -525,9 +525,13 @@ def calculate_company_forecast(
     }
 
 
-def calculate_revenue_paths(data: dict[str, Any]) -> dict[str, Any]:
-    """Run validation, segment models, recognition, and company aggregation."""
-    validated = validate_document(data)
+def calculate_revenue_paths(data: dict[str, Any], *, draft: bool = False) -> dict[str, Any]:
+    """Validate inputs for standalone calculations and sensitivity scenarios."""
+    return calculate_validated_revenue_paths(data, validate_document(data, draft=draft))
+
+
+def calculate_validated_revenue_paths(data: dict[str, Any], validated: dict[str, Any]) -> dict[str, Any]:
+    """Calculate segments and company revenue from the owner's validated inputs."""
     modeled_segments = calculate_segment_forecasts(data, validated)
     recognized_segments = apply_revenue_recognition(data, validated, modeled_segments)
     try:

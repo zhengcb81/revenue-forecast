@@ -82,6 +82,45 @@ def test_c2_validate_only_writes_nothing(tmp_path):
     assert [p.name for p in out_dir.iterdir()] == []
 
 
+def test_cli_draft_with_unchecked_sources_retains_math_without_formal_release(tmp_path):
+    data = _input()
+    del data["research_coverage"][-4:]
+    source_id = data["sources"][0]["source_id"]
+    del data["sources"][0]["capture"]
+    for claim in data["evidence_claims"]:
+        if claim["source_id"] == source_id:
+            for key in ("verification_status", "verified_date", "verified_by", "content_sha256", "capture_receipt_sha256"):
+                claim.pop(key, None)
+    input_path = tmp_path / "draft.json"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    registry = tmp_path / "registry.jsonl"
+    env = dict(os.environ, REVENUE_PUBLICATION_REGISTRY=str(registry), PYTHONUTF8="1")
+    arguments = [sys.executable, "-B", str(ROOT / "scripts/revenue_forecast.py"), str(input_path)]
+    options = dict(cwd=tmp_path, text=True, env=env, capture_output=True, timeout=30,
+                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    draft_run = subprocess.run([*arguments, "--draft"], **options)
+    assert draft_run.returncode == 0, draft_run.stderr
+    draft = json.loads(draft_run.stdout)
+    assert draft["input_document"] == data
+    assert draft["publication_receipt"]["formal_output_mode"] == "draft"
+    assert draft["workflow_compliance_receipt"]["status"] == "draft"
+    assert draft["workflow_compliance_receipt"]["unverified_claim_ids"]
+    assert draft["confidence"]["quality_gates"]["research_coverage"] is False
+    assert draft["consolidated_forecast"]["base"]["terminal_revenue"] > 0
+
+    strict = subprocess.run([*arguments, "--validate-only"], **options)
+    assert strict.returncode == 2 and "capture is required" in strict.stderr
+    assert not registry.exists()
+
+    value_claim = next(claim for claim in data["evidence_claims"]
+                       if claim["target_type"] == "parameter" and claim["support_type"] == "exact_value")
+    value_claim["unit"] = "wrong_unit"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    bad_math = subprocess.run([*arguments, "--draft"], **options)
+    assert bad_math.returncode == 2 and "claim unit mismatch" in bad_math.stderr
+    assert not registry.exists()
+
+
 # ---------------------------------------------------------------------------
 # C3 — draft / formal registry distinction
 # ---------------------------------------------------------------------------
