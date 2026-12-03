@@ -414,6 +414,19 @@ def _local_operation_observation(row: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
+def _validated_local_budget_limits(limits: Any) -> dict[str, Any] | None:
+    required = {"max_candidates", "max_bytes", "timeout_seconds"}
+    if not isinstance(limits, dict) or not required <= limits.keys():
+        return None
+    candidate_limit = limits["max_candidates"]
+    if (candidate_limit is not None and type(candidate_limit) is not int
+            or type(limits["max_bytes"]) is not int
+            or type(limits["timeout_seconds"]) not in (int, float)):
+        return None
+    projected = _local_budget_measurements(limits)
+    return projected if required <= projected.keys() else None
+
+
 def validated_local_preparation_observation(value: Any) -> dict[str, Any] | None:
     """Keep pathless producer measurements without treating them as RF limits."""
     if not isinstance(value, dict) or set(value) != _LOCAL_OBSERVATION_FIELDS:
@@ -425,15 +438,8 @@ def validated_local_preparation_observation(value: Any) -> dict[str, Any] | None
             or not isinstance(value["operations"], list) or not isinstance(value["diagnostics"], list)
             or any(not isinstance(row, dict) for row in value["operations"] + value["diagnostics"])):
         return None
-    limits = value["local_read_limits"]
-    if (not isinstance(limits, dict)
-            or not {"max_candidates", "max_bytes", "timeout_seconds"} <= limits.keys()
-            or (limits["max_candidates"] is not None and type(limits["max_candidates"]) is not int)
-            or type(limits["max_bytes"]) is not int
-            or type(limits["timeout_seconds"]) not in (int, float)):
-        return None
-    safe_limits = _local_budget_measurements(limits)
-    if not {"max_candidates", "max_bytes", "timeout_seconds"} <= safe_limits.keys():
+    safe_limits = _validated_local_budget_limits(value["local_read_limits"])
+    if safe_limits is None:
         return None
     projected = {
         **value,
@@ -509,12 +515,9 @@ def validated_filing_fetch_failure(value: Any) -> dict[str, Any] | None:
     if "acquisition_observation" in value and validated_acquisition_observation(value["acquisition_observation"]) is None:
         return None
     projected = dict(value)
-    if "local_preparation_observation" in projected:
-        local = validated_local_preparation_observation(projected["local_preparation_observation"])
-        if local is None:
-            projected.pop("local_preparation_observation")
-        else:
-            projected["local_preparation_observation"] = local
+    local = validated_local_preparation_observation(projected.pop("local_preparation_observation", None))
+    if local is not None:
+        projected["local_preparation_observation"] = local
     try:
         return json.loads(json.dumps(projected, ensure_ascii=False, allow_nan=False))
     except (ValueError, TypeError, RecursionError, UnicodeError):
