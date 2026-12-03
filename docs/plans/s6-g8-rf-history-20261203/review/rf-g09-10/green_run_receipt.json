@@ -3,6 +3,8 @@
   "worktree": "C:/Temp/s6a/g8-rf-hist",
   "branch": "codex/s6-g8-rf-hist",
   "base_commit": "01a710d0",
+  "candidate_commit": "50c56863220d586dc238f78d630a06de432fac3d",
+  "receipts_commit": "6d9bb865",
   "date": "2026-12-03",
   "entry_used": "run_forecast formal (reporting/forecast_application.py) + render_markdown + 公开 CLI entrypoints/revenue_forecast.py",
   "offline_inputs": "tests/test_recognition_bridge.forecast_document()（tests/test_data_contract.py 离线合同输入派生）",
@@ -48,7 +50,7 @@
   },
   "test_suites": {
     "lane_and_flipped": "tests/test_history_coverage_limits.py + test_data_contract.py + test_publication_pipeline.py = 59 passed (Windows 本机)",
-    "full_regression_sweep": "3997 passed / 10 failed / 11 err / 21 skipped；10 failed 中 9 项 lane 因果且已修复（ratchet 重构+allowlist 注册），其余环境预存；详见 evidence_summary.json",
+    "full_regression_sweep": "3997 passed / 10 failed / 11 err / 21 skipped；10 failed = 4 项 lane 因果已修（ca303×1 + fc1307a×1 + rf_optional×2）+ 5 项环境预存（ca301×3、zr907×2）+ 1 项并发序敏感（zr1102，隔离复跑通过）；详见 evidence_summary.json",
     "post_fix": "lane 59 passed; ratchet 2 passed; fc1307a 3 passed; rf_optional e2e + zr1102 rerun 25 passed"
   }
 }

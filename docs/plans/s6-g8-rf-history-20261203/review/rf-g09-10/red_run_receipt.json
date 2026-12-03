@@ -1,0 +1,36 @@
+{
+  "lane": "S6 G8 · RF-G09/G10",
+  "date": "2026-12-03",
+  "baseline_commit": "01a710d0",
+  "probe": ".planning/s6-g8-rf-history-20261203/probe/red_probe.py（本仓 PWF，未入库）",
+  "entry": "run_forecast(formal) + render_markdown + 公开 CLI",
+  "cases": [
+    {
+      "name": "g09_single_year [2025]",
+      "baseline_status": "RAISED",
+      "error": "ForecastInputError: historical_revenue requires at least two observations unless pre_revenue=true",
+      "location": "scripts/rf_forecast/contracts/document.py:197-199（require，经 contracts/evidence.require 抛出）"
+    },
+    {
+      "name": "g09_skip_year [2022,2024,2025]",
+      "baseline_status": "RAISED",
+      "error": "ForecastInputError: historical_revenue years must be consecutive",
+      "location": "scripts/rf_forecast/contracts/document.py:265-267"
+    },
+    {
+      "name": "g10_base_year_coverage covers_until=FY2025",
+      "baseline_status": "RAISED",
+      "error": "ForecastInputError: source filing covers only until FY2025 but parameter a_growth_2026_base requires FY2026",
+      "location": "scripts/rf_forecast/contracts/document.py:1169-1177（fast path raise；collector path 1229-1233 同文案）"
+    },
+    {
+      "name": "control_full_history",
+      "baseline_status": "PASSED",
+      "result_sha256": "1c0c0dcb6c5602fa7f76b1ca2a1739c3e0b8d1e0dc1c9691f32a9c0e733b0e19",
+      "base_2026": 165.00000000000003,
+      "cagr": 0.10000000000000009,
+      "report_chars": 11671
+    }
+  ],
+  "old_behavior_pinned_by": "tests/test_publication_pipeline.py:226-231 test_source_horizon_gap_is_rejected（已翻转为 test_source_horizon_gap_surfaces_as_coverage_gaps）"
+}
