@@ -16,7 +16,10 @@ from rf_forecast.contracts.evidence import (
     parse_iso_date,
     require,
 )
-from rf_forecast.contracts.document import validate_historical_accuracy_records
+from rf_forecast.contracts.document import (
+    validate_historical_accuracy_records,
+    validate_source_coverage,
+)
 from rf_forecast.engine.forecast.dependencies import segment_parameter_uses
 
 
@@ -173,6 +176,64 @@ def _append_history_limitations(
     records = data.get("historical_accuracy_records", [])
     if any(record.get("record_schema_version") == "1.0" for record in records):
         limitations.append("Legacy accuracy records lack identity/date/denominator and are excluded from scoring")
+
+
+def _history_evidence_years(data: dict[str, Any]) -> list[int]:
+    """Sorted distinct years of the input historical sequence (empty if none)."""
+    history = data.get("historical_revenue") or []
+    return sorted({
+        record["year"] for record in history
+        if isinstance(record, dict) and isinstance(record.get("year"), int)
+    })
+
+
+def _append_history_interval_limitations(
+    limitations: list[str], history_years: list[int],
+) -> None:
+    if len(history_years) == 1:
+        limitations.append(
+            f"Historical evidence covers a single year (FY{history_years[0]}); "
+            "year-over-year comparisons have no cross-period basis"
+        )
+    elif any(right - left != 1 for left, right in zip(history_years, history_years[1:])):
+        limitations.append(
+            "Historical observations are not consecutive ("
+            + ", ".join(f"FY{year}" for year in history_years)
+            + "); missing-year gaps carry no interpolated values"
+        )
+
+
+def _append_source_horizon_limitations(
+    limitations: list[str], data: dict[str, Any], validated: dict[str, Any],
+) -> None:
+    coverage_gaps = validate_source_coverage(
+        data, validated.get("parameter_index") or {}, validated.get("source_index") or {},
+    )
+    if coverage_gaps:
+        limitations.append(
+            f"{len(coverage_gaps)} forecast-year parameter reference(s) rely on "
+            "sources that stop before the forecast year: "
+            + "; ".join(
+                f"{gap['parameter_id']} requires FY{gap['forecast_year']} "
+                f"but {gap['source_id']} covers until {gap['covers_until']}"
+                for gap in coverage_gaps
+            )
+        )
+
+
+def _append_history_evidence_limitations(
+    limitations: list[str], data: dict[str, Any], validated: dict[str, Any],
+) -> None:
+    """RF-G09/G10: surface single-year, skip-year and source-horizon limits.
+
+    Flags derive from the input history (the full bound input is present in
+    every formal and draft validation path) and gaps recompute from the
+    validated indexes, so the recompute path reproduces them without trusting
+    stored summaries. Legacy artifacts without a bound input never see the new
+    keys and keep their original limitations.
+    """
+    _append_history_interval_limitations(limitations, _history_evidence_years(data))
+    _append_source_horizon_limitations(limitations, data, validated)
 
 
 def _driver_evidence(
@@ -364,6 +425,7 @@ def calculate_confidence(
     _append_history_limitations(
         limitations, data, historical_observations, usable_origins,
     )
+    _append_history_evidence_limitations(limitations, data, validated)
     target_coverage = validated.get("management_target_coverage")
     if target_coverage and target_coverage["counts"]["targets_unmodeled"] > 0:
         limitations.append(

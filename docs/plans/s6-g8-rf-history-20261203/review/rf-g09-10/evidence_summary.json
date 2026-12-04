@@ -1,0 +1,79 @@
+{
+  "gates": [
+    {
+      "id": "RF-G09",
+      "action": "RELAX",
+      "ledger": "company-wiki/docs/plans/ecosystem-quality-audit-2026-11-27/p3-runtime-gate-relaxation.md:160",
+      "removed_hard_rejects": [
+        "document.py:197-199 非pre-revenue强制>=2观测",
+        "document.py:265-267 相邻年份差必须为1"
+      ],
+      "new_behavior": "validate_historical_revenue 返回 {single_year_history, non_consecutive_historical_years, historical_years}；经 revenue_core 投影到 result 并进入置信度局限与报告「覆盖范围与历史证据局限」段；base-year 唯一性与账面调和仍强制",
+      "regression": "tests/test_history_coverage_limits.py::test_single_year_history_publishes_with_recorded_limit / test_skip_year_history_publishes_with_recorded_limit；tests/test_data_contract.py::test_single_year_history_passes_with_recorded_limit / test_non_consecutive_historical_years_pass_with_recorded_limit"
+    },
+    {
+      "id": "RF-G10",
+      "action": "RELAX",
+      "ledger": "company-wiki/docs/plans/ecosystem-quality-audit-2026-11-27/p3-runtime-gate-relaxation.md:161",
+      "removed_hard_rejects": [
+        "document.py fast-path raise（covers only until）",
+        "document.py collector-path collector.add 同文案"
+      ],
+      "new_behavior": "validate_source_coverage 缺口返回于 validate_document 两路径；result[\"coverage_gaps\"]（非空时）+ data_gaps 诊断 + 置信度局限 + 报告「覆盖范围与历史证据局限」段；stored 缺口在 forecast_output_confidence.py 严格等值复验",
+      "regression": "tests/test_publication_pipeline.py::test_source_horizon_gap_surfaces_as_coverage_gaps；tests/test_history_coverage_limits.py::test_three_year_forecast_with_base_year_coverage_publishes / test_collector_mode_reports_gaps_without_rejection"
+    }
+  ],
+  "invariants_kept": [
+    "重复年、年>base_year、乱序、空非pre-revenue history、基准年调和、claim 对齐全部照旧拒绝",
+    "预测数字在三场景与 control 逐字一致（无补造中间值）",
+    "control（完整历史）result digest 逐字不变、报告无新段",
+    "YoY 目标仍要求严格上一财年（target_measurement.py），不跨跳年年化",
+    "RF-G11 发行人/发布日期所属逻辑未触碰"
+  ],
+  "control_digest": "1c0c0dcb6c5602fa7f76b1ca2a1739c3e0b8d1e0dc1c9691f32a9c0e733b0e19",
+  "scenario_digests": {
+    "g09_single_year": "2c7a27db4f761276dccd6c9c8c75968f0a4e735858a1a1b25fc12e915ce55ed4",
+    "g09_skip_year": "84048a0dbb7d8f9f11740ed06ef5cfa0390a8784ed1cc2a67144f624406b42eb",
+    "g10_coverage": "345d198da67fdec31268b055565251922de26cea53918d26ed35d8c34c6b1c1f"
+  },
+  "audit": "audit_verdict.md — 独立 agent 三项 PASS（复算/前视/入口）",
+  "ci_gate": {
+    "command": "tools/pre_push_gate.py --ci --revision <full-sha> --workers 4",
+    "attempts": [
+      "attempt1/2（50c56863）：ruff/mypy/collect 全过；executed 阶段两次被门自身 900s 超时强杀（本机与他仓会话并存负载），无汇总输出",
+      "attempt4（f6522e38）：executed 阶段完整完成（796s < 900s，executed.json 落盘）：4156 passed / 2 failed in 13:16；两失败均为 test_source_failure_observations 并行序 flaky（与直跑及全量 sweep 中通过、隔离复跑 28/28 通过一致）；门 exit 1 仅由该 flaky 家族造成，lane 因果失败 0"
+    ],
+    "direct_equivalent": {
+      "command": "pytest -q --tb=short --capture=sys -p no:cacheprovider -p tools.anti_trick_gate_spec.pytest_probe --s6-revision 50c56863 -m 'not live and not composition and not posix_only' --basetemp C:/Temp/s6a/rf-g8-gate-basetemp tests tools/tests -n 4",
+      "result": "4154 passed / 4 failed / 731 subtests in 14:20 (860s)",
+      "failures": [
+        "test_zr907_drift_patrol ×2 — 预存（CHANGELOG Unreleased 2026-10-11 与 repo-vs-install 同步漂移，均与本卡无关，归 install/版本 owner）",
+        "test_du11_narrative_citation_e2e[sleep-reader_timeout]、test_source_failure_observations[primary_identity_unresolved-…] — 并行序 flaky：全量 sweep 中通过、隔离复跑通过"
+      ],
+      "lane_caused_failures": 0
+    }
+  },
+  "out_of_scope_left_to_original_owner": [
+    "重复冲突的观测、不可解释的单位冲突、实际发布晚于既定信息日（原 owner 职责，未改动）"
+  ],
+  "full_regression_sweep": {
+    "command": "pytest tests/ -q --tb=short -n 4 (Windows, 2026-12-03)",
+    "result": "3997 passed / 10 failed / 11 errors / 21 skipped / 731 subtests (27:37)",
+    "caused_by_lane_and_fixed": [
+      "ca303 complexity ratchet — 4 functions exceeded frozen ceilings (12>10, 15>10, 26>25, 90>79); fixed by extracting helpers, baseline untouched, ratchet re-run NONE, four scenario digests byte-identical",
+      "rf_optional_tools_e2e ×2 (final_ratchet complexity RED inside) — green after refactor (confirmed passed on rerun)",
+      "fc1307a host assumption gate — frozen control digest literal registered in tests/contract/host_assumption_allowlist.json per the gate's own remedy; 3 passed"
+    ],
+    "environmental_pre_existing_not_from_lane": [
+      "ca301 ×3 — sibling repo C:/Temp/s6a/filing-fetch absent (git cat-file cannot chdir); composition check owned by ROOT",
+      "narrative_source_preparation_e2e ×11 errors — fixture requires sibling company-wiki narrative_transport_fixture.py (CWP_NARRATIVE_CODE_ROOT), absent on this machine",
+      "zr907 drift patrol ×2 — FAIL version (CHANGELOG Unreleased entry dated 2026-10-11, pre-existing) and FAIL installation (repo-vs-install sync drift across dozens of untouched files); pre-existing on base"
+    ],
+    "flaky_in_parallel_only": [
+      "zr1102 spot collection — PASSED when re-run in isolation (twice)"
+    ],
+    "post_fix_reverification": [
+      "lane 3 suites 59 passed; complexity ratchet 2 passed; fc1307a 3 passed; rf_optional e2e + zr1102 rerun 25 passed 2 failed (only pre-existing zr907)"
+    ]
+  }
+}

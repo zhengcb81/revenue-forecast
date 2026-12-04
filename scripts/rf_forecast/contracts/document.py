@@ -190,13 +190,16 @@ def validate_historical_revenue(
     source_index: dict[str, dict[str, Any]],
     parameter_index: dict[str, dict[str, Any]],
     claim_index: dict[str, dict[str, Any]],
-) -> None:
+) -> dict[str, Any]:
+    """Validate the historical sequence and summarize its evidence limits.
+
+    RF-G09: one base-year observation and non-consecutive years are accepted
+    and reported instead of rejected — IPO, spin-off and fiscal-year-change
+    histories genuinely cannot produce more. The summary flags travel to the
+    result and the confidence limitations; no missing value is fabricated.
+    """
     history = data["historical_revenue"]
     pre_revenue = bool(data.get("pre_revenue", False))
-    require(
-        pre_revenue or len(history) >= 2,
-        "historical_revenue requires at least two observations unless pre_revenue=true",
-    )
     years: set[int] = set()
     normalized: list[tuple[int, float]] = []
     reported_parameter = parameter_index[data["reported_total_revenue_parameter_id"]]
@@ -261,9 +264,8 @@ def validate_historical_revenue(
     require(
         normalized == sorted(normalized), "historical_revenue must be ordered by year"
     )
-    require(
-        all(right[0] - left[0] == 1 for left, right in zip(normalized, normalized[1:])),
-        "historical_revenue years must be consecutive",
+    non_consecutive = any(
+        right[0] - left[0] != 1 for left, right in zip(normalized, normalized[1:])
     )
     total = float(parameter_index[data["reported_total_revenue_parameter_id"]]["value"])
     base_records = [value for year, value in normalized if year == data["base_year"]]
@@ -272,7 +274,11 @@ def validate_historical_revenue(
             math.isclose(total, 0.0),
             "pre-revenue company without history must use zero reported base revenue",
         )
-        return
+        return {
+            "single_year_history": False,
+            "non_consecutive_historical_years": False,
+            "historical_years": [],
+        }
     require(
         len(base_records) == 1,
         "historical_revenue must contain exactly one base_year observation",
@@ -282,6 +288,11 @@ def validate_historical_revenue(
         abs(base_records[0] - total) <= tolerance,
         "historical base-year revenue does not match reported total revenue",
     )
+    return {
+        "single_year_history": len(normalized) == 1,
+        "non_consecutive_historical_years": non_consecutive,
+        "historical_years": [year for year, _ in normalized],
+    }
 
 
 def validate_sources(
@@ -1169,16 +1180,12 @@ def validate_document(
         source_coverage_gaps = validate_source_coverage(
             data, parameter_index, source_index
         )
-        if source_coverage_gaps:
-            gap = source_coverage_gaps[0]
-            raise ForecastInputError(
-                f"source {gap['source_id']} covers only until {gap['covers_until']} "
-                f"but parameter {gap['parameter_id']} requires FY{gap['forecast_year']}"
-            )
         claim_index = validate_evidence_claims(
             data, source_index, parameter_index, as_of, allow_unbound_remote_claims=draft,
         )
-        validate_historical_revenue(data, source_index, parameter_index, claim_index)
+        historical_coverage = validate_historical_revenue(
+            data, source_index, parameter_index, claim_index
+        )
         validate_base_reconciliation(data, parameter_index)
         validate_operating_units(data)
         _validate_optional_operating_research(data, parameter_index, claim_index)
@@ -1199,6 +1206,8 @@ def validate_document(
             "source_index": source_index,
             "parameter_index": parameter_index,
             "claim_index": claim_index,
+            "coverage_gaps": source_coverage_gaps,
+            "historical_coverage": historical_coverage,
             "revenue_constraints": revenue_constraints,
             "research_coverage": research_coverage,
             "growth_driver_tree": growth_driver_tree,
@@ -1226,11 +1235,6 @@ def validate_document(
         coverage_gaps = _run_gate(
             collector, "source_coverage", validate_source_coverage, data, parameter_index, source_index
         ) or []
-        for gap in coverage_gaps:
-            collector.add(
-                f"source {gap['source_id']} covers only until {gap['covers_until']} "
-                f"but parameter {gap['parameter_id']} requires FY{gap['forecast_year']}"
-            )
         claim_index = _run_gate(
             collector,
             "evidence_claims",
@@ -1243,7 +1247,7 @@ def validate_document(
         )
         if claim_index is None:
             raise MultiValidationError(collector.errors)
-        _run_gate(
+        historical_coverage = _run_gate(
             collector,
             "historical_revenue",
             validate_historical_revenue,
@@ -1251,7 +1255,11 @@ def validate_document(
             source_index,
             parameter_index,
             claim_index,
-        )
+        ) or {
+            "single_year_history": False,
+            "non_consecutive_historical_years": False,
+            "historical_years": [],
+        }
         _run_gate(
             collector, "operating_units", validate_operating_units, data
         )
@@ -1316,6 +1324,8 @@ def validate_document(
         "source_index": source_index,
         "parameter_index": parameter_index,
         "claim_index": claim_index,
+        "coverage_gaps": coverage_gaps,
+        "historical_coverage": historical_coverage,
         "revenue_constraints": revenue_constraints,
         "research_coverage": research_coverage,
         "growth_driver_tree": growth_driver_tree,

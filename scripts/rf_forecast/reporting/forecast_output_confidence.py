@@ -11,6 +11,7 @@ from rf_forecast.engine.analysis.confidence import (
     validate_confidence_recomputation,
 )
 from rf_forecast.contracts.constants import SCENARIOS
+from rf_forecast.contracts.document import validate_source_coverage
 from rf_forecast.contracts.evidence import ForecastInputError, parse_iso_date, require
 from rf_forecast.reporting.forecast_output_paths import ValidatedPaths, effective_revenue_path
 from rf_forecast.engine.research.drivers import calculate_growth_driver_analysis, validate_growth_driver_tree
@@ -115,6 +116,24 @@ def _recompute_confidence(
     return calculate_confidence(*args, calculation_version=version)
 
 
+def _require_stored_coverage_gaps_match_recompute(
+    result: dict[str, Any], data: dict[str, Any] | None, parameter_index: Any,
+) -> None:
+    """RF-G10: a stored coverage_gaps summary is re-verified, never trusted.
+
+    The expected gaps recompute from the input parameters and the projected
+    sources; equality with the stored list is required.
+    """
+    require(
+        result.get("coverage_gaps", []) == validate_source_coverage(
+            data,
+            parameter_index,
+            {source["source_id"]: source for source in result["sources"]},
+        ),
+        "stored coverage gaps differ from recomputed source coverage",
+    )
+
+
 def validate_output_confidence(
     result: dict[str, Any], data: dict[str, Any] | None,
     paths: ValidatedPaths, coverage: dict[str, Any], *, draft: bool = False,
@@ -127,6 +146,7 @@ def validate_output_confidence(
     _validate_confidence_block(
         confidence, research_complete=not coverage.get("missing_dimensions"),
     )
+    _require_stored_coverage_gaps_match_recompute(result, data, parameter_index)
     reconstructed_segments = []
     for segment in result["segments"]:
         reconstructed_segments.append(
