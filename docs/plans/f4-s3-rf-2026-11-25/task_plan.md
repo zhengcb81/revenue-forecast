@@ -2,10 +2,16 @@
 
 ## 2026-12-04 · 工程验证与批次发布
 
-- 普通 PR 运行所属模块短组、原问题回归和受影响的直接公开消费者。首轮以实际目标分支为基线，返工在可比的最近已验证候选上选择增量，补跑原失败组。源代码、测试、夹具、依赖、工具链或对端接口发生实质变化时，按影响范围重验。纯 PWF 说明只核对内容和链接。
-- RF 本地定向入口为 `python .github/scripts/ci_scope.py test --base <基线>`，缺少直选项时的现行 smoke 为 `tests/test_data_contract.py`。来源接口改动复验 CWP/FF 的公开来源结果及原因透传，检查 RF `rf-job/1` 的启动、原作业恢复与费用观察。报告目录或审查导出改动加测直接消费的 Dashboard 或 Audit 投影，保留来源期次、正式报告/草案状态以及原始失败。重点组合使用冻结的对端版本和隔离夹具。
-- 冻结实际发布候选后，发布负责人手动运行 [quality](../../../.github/workflows/quality.yml) 的 Windows／Ubuntu、Python 3.12 正式离线矩阵。正式入口为 `tools/pre_push_gate.py --ci`，留收集与实际执行回执、确认的版本与覆盖范围。定向和全量共用实际工具链、夹具及 UTF-8 I/O 约定。
-- 实际受测源码、测试、夹具、工具链、平台及受影响对端均相同且覆盖本次范围时，引用成功回执，同内容的合并和纯说明更新沿用。失败、取消或仅有定向结果分别留作回归或范围证据。现行 Workflow 仍按 PR 与目标分支选择测试；本节更新本仓工程验收约定。 [总控模块提交与批次发布规则](https://github.com/zhengcb81/company-wiki/blob/master/docs/plans/ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md#模块提交与批次发布)
+沿用 [S6 总控模块提交与批次发布规则](https://github.com/zhengcb81/company-wiki/blob/master/docs/plans/ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md#模块提交与批次发布)。以下为 G8 复盘后的本仓执行口径。
+
+1. **初版和返修。** 初版以实际目标分支为基线，用最小公开入口复现原失败，覆盖正常行为及本次改动的直接消费者。返修以最近实际通过、能够证明相关范围的受测树为基线，合跑本轮差异、上一轮失败组及变动的公开接缝。目标分支、依赖、夹具、工具链或对端变化时补验实际影响。缺少可比证据时扩大到能证明影响的范围。
+2. **RF 的定向入口。** 用 `python .github/scripts/ci_scope.py test --base <基线>` 选择测试，现行默认 smoke 为 `tests/test_data_contract.py`。来源及预测改动先走公开 `rf-prepare` 和 `rf-forecast`，用冻结的 CWP、FF 公开响应核对来源身份、期次、覆盖缺口与预测报告。作业改动走 `rf-job` 查原作业、可恢复状态与实测费用。目录、证据导出或安装改动分别加测直接消费的 Dashboard 或 Audit 及空目录 wheel 的公开入口。重点组合沿用固定对端和隔离夹具。
+3. **冻结和正式发布。** 原问题及必要公开组合定向通过，现有关键节点独审收口后，记录冻结 SHA。已有覆盖充分的正式回执时直接用。需要运行时，由发布负责人对冻结版手动触发一次 [quality](../../../.github/workflows/quality.yml) 的 Windows、Ubuntu Python 3.12 正式离线矩阵。执行 `tools/pre_push_gate.py --ci`，保留实际收集与运行回执，改到安装边界时附空目录 wheel 验证。专用发布 ref 仅承载冻结版本。普通与正式检查统一 UTF-8 I/O、依赖及隔离夹具。正式失败先合并平台共因并定向复验，再冻结新版本。
+4. **复用和交接。** 用本仓可信成功运行核对实际受测树及测试夹具、依赖锁定、工具链、平台、对端版本和运行步骤。PR 的实际 checkout 可能为合并树，单独的 PR head SHA 只作定位。充分覆盖的同版回执可跨 GitHub 触发事件共用，补跑回执未覆盖的独有检查。失败和取消仅用于分诊。只改 PWF 的合并核对文档、链接、差异及现有轻量 CI。
+
+现行普通 PR 自动选择仍比较整个 PR 与目标分支。本地可用 `--base` 指定最近已验候选，用 `--target` 明确用例，或在普通 PR 使用 `S6-Tests:` 补充直接公开用例。手工证据复用按上面的规则执行，跨普通检查和发布的自动去重留在工程改造中。
+
+例如 RF-G09/G10 的合并核对了业务、测试和正式执行步骤，复用同版 Windows 与 Ubuntu 的成功结果。 [原正式回执](https://github.com/zhengcb81/revenue-forecast/actions/runs/47224059539)
 
 当前切片状态 MERGED。工作从 RF 已发布主线 1b471df4383b41fe319fb292b55b0baa3ee6af4e 起步。主仓既有变动留给原任务。总控计划位于 company-wiki 的 module-boundaries-2026-11-11 审计。
 
