@@ -1,5 +1,12 @@
 # RF F4 S3 / S4 边界整改
 
+## 2026-12-04 · 工程验证与批次发布
+
+- 普通 PR 运行所属模块短组、原问题回归和受影响的直接公开消费者。首轮以实际目标分支为基线，返工在可比的最近已验证候选上选择增量，补跑原失败组。源代码、测试、夹具、依赖、工具链或对端接口发生实质变化时，按影响范围重验。纯 PWF 说明只核对内容和链接。
+- RF 本地定向入口为 `python .github/scripts/ci_scope.py test --base <基线>`，缺少直选项时的现行 smoke 为 `tests/test_data_contract.py`。来源接口改动复验 CWP/FF 的公开来源结果及原因透传，检查 RF `rf-job/1` 的启动、原作业恢复与费用观察。报告目录或审查导出改动加测直接消费的 Dashboard 或 Audit 投影，保留来源期次、正式报告/草案状态以及原始失败。重点组合使用冻结的对端版本和隔离夹具。
+- 冻结实际发布候选后，发布负责人手动运行 [quality](../../../.github/workflows/quality.yml) 的 Windows／Ubuntu、Python 3.12 正式离线矩阵。正式入口为 `tools/pre_push_gate.py --ci`，留收集与实际执行回执、确认的版本与覆盖范围。定向和全量共用实际工具链、夹具及 UTF-8 I/O 约定。
+- 实际受测源码、测试、夹具、工具链、平台及受影响对端均相同且覆盖本次范围时，引用成功回执，同内容的合并和纯说明更新沿用。失败、取消或仅有定向结果分别留作回归或范围证据。现行 Workflow 仍按 PR 与目标分支选择测试；本节更新本仓工程验收约定。 [总控模块提交与批次发布规则](https://github.com/zhengcb81/company-wiki/blob/master/docs/plans/ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md#模块提交与批次发布)
+
 当前切片状态 MERGED。工作从 RF 已发布主线 1b471df4383b41fe319fb292b55b0baa3ee6af4e 起步。主仓既有变动留给原任务。总控计划位于 company-wiki 的 module-boundaries-2026-11-11 审计。
 
 ## 当前交付
