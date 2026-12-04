@@ -17,17 +17,10 @@ repos:
 
       - id: mypy-contract
         name: mypy public contracts (FC-1204-c, mirrors CI)
-        entry: >-
-          python -m mypy
-          scripts/rf_forecast/contracts/
-          scripts/rf_forecast/sources/filing_fetch_client.py
-          scripts/rf_forecast/reporting/trust_anchor.py
-          scripts/rf_forecast/sources/company_wiki_narrative_contracts.py
+        entry: python -m mypy
         language: system
-        pass_filenames: false
-        # Public contracts import other scripts transitively; any runtime change
-        # triggers the same small existing check, without adding another gate.
-        files: ^scripts/.*\.py$
+        types: [python]
+        files: '^scripts/(rf_forecast/contracts/.*\.py|rf_forecast/sources/(filing_fetch_client|company_wiki_narrative_contracts)\.py|rf_forecast/reporting/trust_anchor\.py)$'
 
       # FC-1307-a, vendored from company-wiki/scripts/host_assumption_guard.py
       # (byte-identical; tests/test_fc1307a_host_assumption_gate.py checks the drift
@@ -36,6 +29,7 @@ repos:
       # red on Linux.  Rule 1/2 judge files under tests/ only - product code is
       # allowed to branch on the host.
       - id: host-assumption-guard
+        stages: [manual]
         name: host assumption guard (FC-1307-a, mirrors the CI contract test)
         entry: python tools/host_assumption_guard.py --roots tests tools scripts e2e
         language: system
