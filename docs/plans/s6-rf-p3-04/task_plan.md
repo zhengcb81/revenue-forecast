@@ -59,3 +59,11 @@
 - B03 在无源码目录实装精确源码的 wheel，18 个真实命令路径通过。旧 B34 文件与已付账保持，篡改时拒绝。离线夹具仅一次本地回环来源派发，费用为零。Windows 同时原生复验旧脚本与独立技能布局。
 - [PR #7](https://github.com/zhengcb81/revenue-forecast/pull/7) 的 [同版 Windows 与 Ubuntu CI](https://github.com/zhengcb81/revenue-forecast/actions/runs/46279600192) 已通过。与本提交有关的跨仓原文和摘要命令单测实跑通过。上一源码版完整跨仓 32 项已通过，新版整组首跑到墙钟限额前未产出完整计数，记录为未完成。正式跨仓全链路和部署复验按 Phase 5 继续。
 - 全树类型存量、SLO 和全入口 F4 留痕等继续按 Phase 4 验收。生产定时任务和全局技能版本本次未切换。
+
+## 2026-12-04 · RF-G09/G10 已验收并线
+
+同口径单年和跳年历史可正常出具结果，保留实际观测年份。只覆盖基准期的披露用于预测时，结构化局限和正式报告标出外推假设。完整历史控制组的预测数字和摘要不变。来源、单位、信息日及真实证据边界仍由原合同校验。 [施工交接与独审](../s6-g8-rf-history-20261203/review/rf-g09-10/handoff.md)
+
+冻结候选 `378ea192701b13177b60320aeb40d6abad031269` 的正式验证 Windows 4,158 项、Ubuntu 4,161 项，各另 731 个子用例通过。对照最新主线，差异集中在 CI 调度及 PWF，正式 `verify` 执行主体、依赖、Python、平台和受测业务源码及测试一致。合并后继续引用既有双平台成功回执。 [双平台验证](https://github.com/zhengcb81/revenue-forecast/actions/runs/47224059539) · [发布 PR #11](https://github.com/zhengcb81/revenue-forecast/pull/11)
+
+正式合并提交 `3c222548f45ff7f6eaf4c2b366858c9d1c3fd555`。验收计入 RF-G09/G10；RF-G11 按发行人和信息日所属边界另行实施。
