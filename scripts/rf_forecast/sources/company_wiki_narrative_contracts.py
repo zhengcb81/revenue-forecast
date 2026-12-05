@@ -110,6 +110,13 @@ def _with_extensions(value: Any, fields: set[str], reason: str) -> dict:
 
 
 def _exact(value: Any, fields: set[str], reason: str) -> dict:
+    """Narrative wire stays closed; extensions travel in their own namespace.
+
+    RF-G14's tolerant reading applies to the CWP original/candidate boundary.
+    This export contract publishes ``extensions`` as its single extension
+    namespace, so an unknown top-level key is refused rather than silently
+    dropped.
+    """
     _require(isinstance(value, dict) and set(value) == fields, reason)
     return value
 

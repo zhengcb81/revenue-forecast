@@ -1,9 +1,10 @@
-"""Explicit owner admission of a reviewed research publication and native stages.
+"""Explicit owner admission of a research publication and native stages.
 
 All reads are of one fixed owner run. This does not execute research, acquire
-sources, trust business-supplied aliases, or attest OS execution. The trusted
-operator selects an independent review by its exact bytes SHA; native, source,
-registry, artifact, clock, budget, identity and append checks remain mandatory.
+sources, trust business-supplied aliases, or attest OS execution. An optional
+independent review receipt is attached as metadata; the native forecast
+validator, source evidence, registry, artifact, clock, budget, identity and
+append checks remain the admission authority.
 """
 
 from __future__ import annotations
@@ -16,9 +17,8 @@ import math
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, cast
+from typing import Any, Callable, cast
 
-from rf_forecast.contracts.document import validate_sources
 from rf_forecast.contracts.evidence import canonical_sha256
 from rf_forecast.catalog.report_catalog import ReportCatalog
 from rf_forecast.catalog.report_catalog_artifacts import artifact_sha256
@@ -47,7 +47,6 @@ from rf_forecast.catalog.report_catalog_publication_capture import (
 )
 from rf_forecast.catalog.report_catalog_research_capture import (
     HEX,
-    MAX_FILE,
 )
 from rf_forecast.catalog.report_catalog_research_capture import (
     BoundObservation as _Observation,
@@ -109,6 +108,9 @@ CLOSURE_FIELDS = {
     "research_manifest_sha256",
     "review_receipt_sha256",
 }
+# The review receipt is optional metadata; every other closure fact is required.
+REQUIRED_CLOSURE_FIELDS = CLOSURE_FIELDS - {"review_receipt_sha256"}
+DEFAULT_SOURCE_EVIDENCE = "source-evidence.json"
 REVIEW_FIELDS = {
     "schema_version",
     "publication_version",
@@ -283,16 +285,15 @@ def _budget_and_events(
         ("official_body_open_requests_used", "official_body_reads"),
     ):
         _need(
-            type(budget.get(field)) is int
-            and type(limits.get(limit)) is int
-            and 0 <= budget[field] <= limits[limit],
+            type(budget.get(field)) is int and budget[field] >= 0,
             "research resource counters are invalid",
         )
-    _need(
-        budget["new_source_downloads"] == 0
-        and budget["paid_external_model_calls"] == 0,
-        "this admission version requires the declared zero-download/provider scope",
-    )
+        configured = limits.get(limit)
+        if configured is not None:
+            _need(
+                type(configured) is int and 0 <= budget[field] <= configured,
+                "research actual consumption exceeds its configured limit",
+            )
     rows = budget.get("recorded_captures")
     _need(
         isinstance(rows, list) and all(isinstance(x, dict) for x in rows),
@@ -360,71 +361,13 @@ def _budget_and_events(
     return started, finished, budget
 
 
-def _review(
-    obs: _Observation,
-    run: Path,
-    metadata: dict,
-    scope: dict,
-    closure: dict,
-    ledger: dict,
-    receipt_sha: str,
-    finished: dict,
-    layout: dict,
-) -> dict:
+def _bind_review_artifacts(
+    obs: _Observation, run: Path, artifacts: dict, layout: dict,
+) -> None:
+    """Every reviewed artifact must still be the exact bytes on disk."""
     _need(
-        isinstance(receipt_sha, str) and HEX.fullmatch(receipt_sha),
-        "trusted review receipt SHA is required",
-    )
-    raw = obs.read(run / layout["review"])
-    review = _json(raw)
-    _need(
-        artifact_sha256(raw) == receipt_sha == closure.get("review_receipt_sha256")
-        and set(review) == REVIEW_FIELDS
-        and review.get("schema_version") == REVIEW_SCHEMA
-        and review.get("publication_version") == layout["version"]
-        and review.get("run_id") == run.name
-        and review.get("status") == "accepted"
-        and review.get("parent_research_attempt_id") == scope["attempt_id"]
-        and review.get("research_manifest_sha256")
-        == closure["research_manifest_sha256"]
-        and isinstance(review.get("report_sha256"), str)
-        and HEX.fullmatch(review["report_sha256"])
-        and isinstance(review.get("reviewer"), str)
-        and bool(review["reviewer"].strip())
-        and review["reviewer"] != scope.get("harness"),
-        "independent review receipt does not bind this publication",
-    )
-    reviewed = _stamp(review["reviewed_at"])
-    _need(
-        max(_stamp(x["finished_at"]) for x in finished.values())
-        <= reviewed
-        <= _stamp(closure["closed_at"]),
-        "review predates native completion or postdates closure",
-    )
-    quality = review.get("coverage_acceptance")
-    _need(
-        isinstance(quality, dict)
-        and set(quality) == {"research_workflow", "source_capture", "model_quality"}
-        and quality["research_workflow"] is True
-        and quality["source_capture"] is True
-        and quality["model_quality"]
-        in {"conditional_scenarios", "full_operating_research"},
-        "complete workflow/source/model review is missing",
-    )
-    expected_captures = {
-        "compute": closure["compute_capture_id"],
-        "validate": closure["validate_capture_id"],
-        "snapshot": closure["snapshot_capture_id"],
-        "source_failure": closure["source_stage_failure_capture_id"],
-        "recovery": closure["recovery_capture_id"],
-    }
-    _need(
-        review.get("captures") == expected_captures,
-        "review selects different native stages",
-    )
-    artifacts = _object(review.get("artifacts"))
-    _need(
-        set(artifacts) == set(layout["artifacts"]), "review artifact set is incomplete"
+        set(artifacts) == set(layout["artifacts"]),
+        "review artifact set is incomplete",
     )
     for relative in layout["artifacts"]:
         bound = _object(artifacts[relative])
@@ -436,15 +379,92 @@ def _review(
             and bound.get("sha256") == artifact_sha256(value),
             "review artifact bytes changed",
         )
+
+
+def _review(
+    obs: _Observation,
+    run: Path,
+    metadata: dict,
+    scope: dict,
+    closure: dict,
+    ledger: dict,
+    receipt_sha: str | None,
+    finished: dict,
+    layout: dict,
+) -> dict:
+    """Attach an independent review when it binds this publication exactly.
+
+    The review file is optional owner metadata (RF-G01): a missing, stale or
+    malformed receipt only marks the publication ``unreviewed``. It never
+    replaces the native forecast, source, clock, budget or artifact authority.
+    """
     _need(
         ledger.get("state") == "SUCCEEDED"
         and ledger.get("terminal_research_failure") is False
         and isinstance(ledger.get("steps"), list)
-        and 0 < len(ledger["steps"]) <= 64
+        and 0 < len(ledger["steps"])
         and all(isinstance(step, dict) for step in ledger["steps"]),
         "research workflow has not completed",
     )
+    try:
+        raw = obs.read(run / layout["review"])
+        review = _json(raw)
+        _need(
+            isinstance(receipt_sha, str) and bool(HEX.fullmatch(receipt_sha)),
+            "trusted review receipt SHA is required",
+        )
+        _need(
+            artifact_sha256(raw) == receipt_sha
+            == closure.get("review_receipt_sha256")
+            and set(review) == REVIEW_FIELDS
+            and review.get("schema_version") == REVIEW_SCHEMA
+            and review.get("publication_version") == layout["version"]
+            and review.get("run_id") == run.name
+            and review.get("status") == "accepted"
+            and review.get("parent_research_attempt_id") == scope["attempt_id"]
+            and review.get("research_manifest_sha256")
+            == closure["research_manifest_sha256"]
+            and isinstance(review.get("report_sha256"), str)
+            and bool(HEX.fullmatch(review["report_sha256"]))
+            and isinstance(review.get("reviewer"), str)
+            and bool(review["reviewer"].strip())
+            and review["reviewer"] != scope.get("harness"),
+            "independent review receipt does not bind this publication",
+        )
+        reviewed = _stamp(review["reviewed_at"])
+        _need(
+            max(_stamp(x["finished_at"]) for x in finished.values())
+            <= reviewed
+            <= _stamp(closure["closed_at"]),
+            "review predates native completion or postdates closure",
+        )
+        quality = review.get("coverage_acceptance")
+        _need(
+            isinstance(quality, dict)
+            and set(quality) == {"research_workflow", "source_capture", "model_quality"}
+            and quality["research_workflow"] is True
+            and quality["source_capture"] is True
+            and quality["model_quality"]
+            in {"conditional_scenarios", "full_operating_research"},
+            "complete workflow/source/model review is missing",
+        )
+        expected_captures = {
+            "compute": closure["compute_capture_id"],
+            "validate": closure["validate_capture_id"],
+            "snapshot": closure["snapshot_capture_id"],
+            "source_failure": closure["source_stage_failure_capture_id"],
+            "recovery": closure["recovery_capture_id"],
+        }
+        _need(
+            review.get("captures") == expected_captures,
+            "review selects different native stages",
+        )
+        artifacts = _object(review.get("artifacts"))
+        _bind_review_artifacts(obs, run, artifacts, layout)
+    except CatalogError as exc:
+        return {"review_status": "unreviewed", "reason": exc.code}
     return {
+        "review_status": "accepted",
         "receipt_sha256": receipt_sha,
         "reviewer": review["reviewer"],
         "reviewed_at": review["reviewed_at"],
@@ -453,153 +473,27 @@ def _review(
     }
 
 
-def _recovery(
-    obs: _Observation,
-    run: Path,
-    closure: dict,
-    source_input: dict,
-    anchor: dict,
-    started: dict,
-    finished: dict,
-) -> dict:
-    cid = _capture_id(closure["recovery_capture_id"])
-    data, streams, logs = _complete(obs, run, cid, started, finished, succeeded=True)
-    command = data["command"]
-    index = _script_index(command, run / "execution/build_live_release_source.py")
-    fixed = {
-        "--web-body": run / "execution/web-capture-q3-2026/source.markdown",
-        "--web-response": run / "execution/web-capture-q3-2026/tool-response.json",
-        "--web-observation": run
-        / "execution/web-capture-q3-2026/acquisition-observation.json",
-        "--annual-source": run / "execution/annual2025-source-record.json",
-        "--output": run / "execution/company-release-q3-2026-source.json",
-    }
+def _validate_closure(
+    closure: dict, publication_version: str, run_id: str, failed_id: str | None,
+) -> None:
+    """The closure may omit the optional review receipt, never another fact."""
     _need(
-        len(command[index + 1 :]) == 2 * len(fixed),
-        "source recovery command is not the retained producer",
+        set(closure) <= CLOSURE_FIELDS
+        and REQUIRED_CLOSURE_FIELDS <= set(closure)
+        and closure.get("schema_version") == CLOSURE_SCHEMA
+        and closure.get("publication_version") == publication_version
+        and closure.get("run_id") == run_id
+        and closure.get("status") == "succeeded"
+        and closure.get("source_stage_failure_capture_id") == failed_id,
+        "publication closure is not the selected successful research",
     )
-    frozen = {}
-    for flag, path in fixed.items():
-        _need(
-            command.count(flag) == 1, "source recovery option is missing or duplicated"
-        )
-        position = command.index(flag) + 1
-        _need(
-            position < len(command) and _equal_path(command[position], path),
-            "source recovery targets another artifact",
-        )
-        if flag != "--output":
-            frozen[position] = path
-    _frozen(obs, run, cid, data, frozen)
-    obs.read(
-        run / "execution/build_live_release_source.py"
-    )  # retained only, never executed as authority
-    body = obs.read(fixed["--web-body"])
-    transport = obs.read(fixed["--web-response"])
-    response = _json(transport)
-    observation = obs.document(fixed["--web-observation"])
-    event = obs.document(run / "execution/company-release-capture-event.json")
-    source = obs.document(fixed["--output"])
-    result = _json(streams["stdout"])
-    annual = obs.document(fixed["--annual-source"])
-    _need(
-        canonical_sha256(annual) == anchor["source_record_sha256"],
-        "recovery names a different annual identity anchor",
-    )
-    _need(
-        isinstance(response.get("results"), list)
-        and len(response["results"]) == 1
-        and response.get("failed_results") == []
-        and isinstance(response["results"][0], dict),
-        "official web capture is not a complete successful tool response",
-    )
-    page = response["results"][0]
-    _need(
-        isinstance(page.get("raw_content"), str)
-        and page["raw_content"].encode("utf-8") == body
-        and source.get("source_type") == "company_release"
-        and source.get("url") == page.get("url")
-        and source.get("title") == page.get("title"),
-        "official source does not bind the captured page",
-    )
-    capture = _object(source.get("capture"))
-    host = _object(capture.get("host_receipt"))
-    _need(
-        set(event)
-        == {
-            "tool",
-            "request_id",
-            "request",
-            "response_artifact_sha256",
-            "retrieved_markdown_sha256",
-            "recorded_at",
-            "raw_artifact_kind",
-        }
-        and event["response_artifact_sha256"] == artifact_sha256(transport)
-        and event["retrieved_markdown_sha256"] == artifact_sha256(body)
-        and event["request_id"]
-        == observation.get("request_id")
-        == response.get("request_id")
-        == capture.get("tool_call_id")
-        and event["tool"] == observation.get("tool") == capture.get("tool_name")
-        and event["request"] == observation.get("request")
-        and _object(event["request"]).get("query_omitted") is True
-        and event["request"].get("urls") == [source["url"]]
-        and event["request"].get("format") == "markdown"
-        and event["raw_artifact_kind"]
-        == "tool-returned complete markdown; not raw HTML"
-        and capture.get("snapshot_sha256") == artifact_sha256(body)
-        and host.get("event_sha256") == canonical_sha256(event)
-        and host.get("timestamp") == event["recorded_at"]
-        and _stamp(event["recorded_at"]) <= _stamp(data["started_at"]),
-        "web source event, body, transport or receipt disagree",
-    )
-    sources = source_input.get("sources")
-    _need(
-        isinstance(sources, list)
-        and len(sources) == 2
-        and {canonical_sha256(x) for x in sources}
-        == {canonical_sha256(annual), canonical_sha256(source)},
-        "published input does not consume the validated annual and official web sources",
-    )
-    validate_sources(
-        {"sources": sources},
-        datetime.fromisoformat(source_input["as_of_date"]).date(),
-        require_capture=True,
-    )
-    _need(
-        result.get("status") == "source_record_validated"
-        and result.get("source") == source
-        and result.get("sources_validated")
-        == [annual["source_id"], source["source_id"]]
-        and result.get("body_bytes") == len(body)
-        and result.get("transport_bytes") == len(transport),
-        "recovery native result disagrees with the actual source",
-    )
-    _need(
-        any(
-            source["source_id"] in p.get("source_ids", [])
-            for p in source_input.get("parameters", [])
-        ),
-        "new official source is unused in the published model",
-    )
-    return {
-        "capture_id": cid,
-        "source_id": source["source_id"],
-        "snapshot_sha256": artifact_sha256(body),
-        "transport_sha256": artifact_sha256(transport),
-        "capture_event_sha256": canonical_sha256(event),
-        "source_record_sha256": canonical_sha256(source),
-        "native_logs": logs,
-        "attestation": "as_declared_in_source_no_OS_execution_claim",
-    }
 
 
 def _prepare(
     catalog: ReportCatalog,
     run_id: str,
     recorder_sha: str,
-    review_sha: str,
+    review_sha: str | None,
     anchor_id: str,
     deployment_snapshot: str,
     failed_id: str | None,
@@ -619,15 +513,7 @@ def _prepare(
     metadata = obs.document(run / "run.json")
     scope = obs.document(run / "execution/scope.json")
     closure = obs.document(run / layout["closure"])
-    _need(
-        set(closure) == CLOSURE_FIELDS
-        and closure.get("schema_version") == CLOSURE_SCHEMA
-        and closure.get("publication_version") == publication_version
-        and closure.get("run_id") == run_id
-        and closure.get("status") == "succeeded"
-        and closure.get("source_stage_failure_capture_id") == failed_id,
-        "publication closure is not the selected successful research",
-    )
+    _validate_closure(closure, publication_version, run_id, failed_id)
     ids = [
         _capture_id(closure[k])
         for k in (
@@ -771,14 +657,11 @@ def _prepare(
         terminal_capture_id=closure["compute_capture_id"],
         expected_script=expected_script.resolve(),
     )
-    if source_evidence is None:
-        recovery = _recovery(obs, run, closure, source_input, anchor, started, finished)
-    else:
-
-        recovery = validate_source_evidence(
-            obs, run, closure, source_input, anchor, started, finished,
-            scope=scope, layout=layout, manifest_name=source_evidence,
-        )
+    recovery = validate_source_evidence(
+        obs, run, closure, source_input, anchor, started, finished,
+        scope=scope, layout=layout,
+        manifest_name=source_evidence or DEFAULT_SOURCE_EVIDENCE,
+    )
     _need(
         _stamp(finished[closure["recovery_capture_id"]]["finished_at"])
         <= _stamp(validation["started_at"]),
@@ -933,11 +816,44 @@ def _prepare(
         },
         "code_refs": code_refs,
         "pinned_deployment": deployment,
+        "native_resource_usage": {
+            "new_source_downloads": budget["new_source_downloads"],
+            "paid_external_model_calls": budget["paid_external_model_calls"],
+            "web_search_requests_used": budget["web_search_requests_used"],
+            "official_body_open_requests_used": budget[
+                "official_body_open_requests_used"
+            ],
+            "configured_limits": {
+                key: _object(scope.get("limits")).get(key)
+                for key in (
+                    "new_source_downloads",
+                    "external_paid_model_calls",
+                    "web_search_requests",
+                    "official_body_reads",
+                )
+            },
+        },
         "harness_LLM_usage": budget.get("harness_LLM_usage"),
         "harness_LLM_cost": budget.get("harness_LLM_cost"),
         "guarantee_scope": "trusted_local_reviewed_management_consistency_not_OS_attestation_or_durable_job",
     }
     return metadata, summary, report, scope, stages, obs
+
+
+def _trusted_identity(identity: Any, entity_id: str) -> dict:
+    """The canonical identity must be the one resolved authority for this entity."""
+    _need(
+        isinstance(identity, dict)
+        and identity.get("authority") == "stockwiki"
+        and identity.get("entity_id") == entity_id
+        and identity.get("resolution_status") == "resolved"
+        and isinstance(identity.get("source_revision"), str)
+        and bool(identity["source_revision"])
+        and isinstance(identity.get("lookup_receipt_sha256"), str)
+        and bool(HEX.fullmatch(identity["lookup_receipt_sha256"])),
+        "trusted canonical identity is not resolved",
+    )
+    return cast(dict, identity)
 
 
 def import_research_publication(
@@ -947,17 +863,17 @@ def import_research_publication(
     entity_id: str,
     identity_resolver: Callable[[str], dict],
     recorder_sha256: str,
-    review_receipt_sha256: str,
     identity_anchor_capture_id: str,
     deployment_snapshot: str,
     source_alias_resolver: Callable[..., dict],
+    review_receipt_sha256: str | None = None,
     listing_id: str | None = None,
     analysis_subject_id: str | None = None,
     source_stage_failure_capture_id: str | None = None,
     publication_version: str = "v1",
     source_evidence: str | None = None,
 ) -> dict:
-    """Register a reviewed genuine research result, never execute it here."""
+    """Register a genuine research result, never execute it here."""
     _need(
         analysis_subject_id is None,
         "research publication has no verified analysis-subject scope",
@@ -992,18 +908,7 @@ def import_research_publication(
         callable(identity_resolver) and callable(source_alias_resolver),
         "trusted identity/source alias adapters are required",
     )
-    identity = identity_resolver(entity_id)
-    _need(
-        isinstance(identity, dict)
-        and identity.get("authority") == "stockwiki"
-        and identity.get("entity_id") == entity_id
-        and identity.get("resolution_status") == "resolved"
-        and isinstance(identity.get("source_revision"), str)
-        and bool(identity["source_revision"])
-        and isinstance(identity.get("lookup_receipt_sha256"), str)
-        and HEX.fullmatch(identity["lookup_receipt_sha256"]),
-        "trusted canonical identity is not resolved",
-    )
+    identity = _trusted_identity(identity_resolver(entity_id), entity_id)
     proof_time = (
         _stamp(summary["closed_at"])
         .isoformat(timespec="seconds")
@@ -1041,7 +946,6 @@ def import_research_publication(
         )
         + "\n"
     ).encode("utf-8")
-    _need(len(body) <= MAX_FILE, "publication sealed facts exceed their byte bound")
     seal_sha = artifact_sha256(body)
     managed = (catalog.root / "artifacts/report_catalog").resolve()
     _need(
@@ -1056,10 +960,7 @@ def import_research_publication(
             _not_linked(catalog.root, parent)
 
     def freshness() -> None:
-        obs.recheck()
-        if source_evidence is not None:
-
-            recheck_native_modules(scope, summary["source_recovery"]["native_modules"])
+        recheck_native_modules(scope, summary["source_recovery"]["native_modules"])
         _need(
             identity_resolver(entity_id) == identity,
             "canonical identity changed before append",
@@ -1075,7 +976,6 @@ def import_research_publication(
             == binding,
             "source identity changed before append",
         )
-        obs.recheck()
 
     freshness()
     managed.mkdir(parents=True, exist_ok=True)
@@ -1173,9 +1073,10 @@ def import_research_publication(
             "model_metadata": {
                 "engine_version": report["engine_version"],
                 "research_package": "B34-reviewed-research",
-                "research_quality": summary["review"]["coverage_acceptance"][
-                    "model_quality"
-                ],
+                "review_status": summary["review"]["review_status"],
+                "research_quality": (
+                    summary["review"].get("coverage_acceptance") or {}
+                ).get("model_quality", "unreviewed"),
                 "native_attempts": {
                     "schema_version": "rf-native-attempts/1",
                     "parent_research_attempt_id": summary["parent_research_attempt_id"],

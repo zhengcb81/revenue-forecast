@@ -111,7 +111,6 @@ def test_four_sources_all_original_bytes_and_unsigned_kind(case, monkeypatch):
     assert args["source_input"]["sources"][1]["capture"]["host_receipt"]["timestamp"] == args["source_input"]["sources"][1]["capture"]["captured_date"]
     assert any(row["artifact"].endswith("research/body-03.tool-response.json")
                for row in args["obs"].manifest())
-    args["obs"].recheck()
 
 
 @pytest.mark.parametrize("mutation", [

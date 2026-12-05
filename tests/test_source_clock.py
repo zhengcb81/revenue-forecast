@@ -20,6 +20,7 @@ import rf_forecast.sources.company_wiki_source_reader_v2 as reader  # noqa: E402
 from rf_forecast.sources.company_wiki_source import CompanyWikiSourceError  # noqa: E402
 from rf_forecast.sources.company_wiki_source_v2 import build_revenue_source_record_from_verified_read  # noqa: E402
 from rf_forecast.contracts.document import validate_evidence_claims, validate_sources  # noqa: E402
+from rf_forecast.contracts.source_clock import source_information_eligibility  # noqa: E402
 from rf_forecast.contracts.evidence import ForecastInputError, build_host_receipt, canonical_sha256, text_sha256  # noqa: E402
 from test_company_wiki_source_v2 import BODY, _inputs, _candidate  # noqa: E402
 from test_company_wiki_source_reader_v2 import _receipt as transport_receipt, _ref as transport_ref, BODY as TRANSPORT_BODY  # noqa: E402
@@ -174,8 +175,12 @@ def test_T08_later_actual_fact_does_not_enter_old_information_set():
 def test_T09_unknown_publication_without_proof_is_named_gap():
     ref, receipt, manifest = inputs()
     manifest["published_date"] = None
-    with pytest.raises(CompanyWikiSourceError, match="source_availability_unknown"):
-        build(ref, receipt, manifest)
+    result = build(ref, receipt, manifest)
+    assert result["published_date"] is None
+    eligibility = source_information_eligibility(result, AS_OF)
+    assert eligibility.availability_status == "unknown"
+    assert eligibility.available_by is None
+    validate_sources({"sources": [result]}, AS_OF, require_capture=True)
 
 
 def test_T10_same_SHA_prior_availability_does_not_invent_publication():
@@ -214,15 +219,25 @@ def test_T13_bare_old_retrieved_is_not_unknown_publication_proof():
     ref, receipt, manifest = inputs()
     manifest["published_date"] = None
     manifest["retrieved_at"] = "2026-10-07T00:00:00Z"
-    with pytest.raises(CompanyWikiSourceError, match="source_availability_unknown"):
-        build(ref, receipt, manifest)
+    result = build(ref, receipt, manifest)
+    # A bare retrieval timestamp is still not availability proof: the honest
+    # status stays unknown rather than being upgraded to a verified cutoff.
+    eligibility = source_information_eligibility(result, AS_OF)
+    assert eligibility.availability_status == "unknown"
+    assert eligibility.basis == "unknown"
+    assert eligibility.available_by is None
 
 
 def test_T14_conflicting_events_are_named_without_backdating():
-    src = source("2026-10-09", host_timestamp="2026-10-08T12:00:00Z")
+    # RF-G11: a UTC instant and the adjacent local calendar day are compatible.
+    accepted = source("2026-10-09", host_timestamp="2026-10-08T12:00:00Z")
+    validate_sources({"sources": [accepted]}, AS_OF, require_capture=True)
+
+    # A genuine contradiction beyond the 24h boundary is still refused.
+    src = source("2026-10-09", host_timestamp="2026-10-06T12:00:00Z")
     with pytest.raises(ForecastInputError, match="source_clock_conflict.*captured_date.*timestamp"):
         validate_sources({"sources": [src]}, AS_OF, require_capture=True)
-    src = source("2026-10-02")
+    src = source("2026-10-05")
     checked = claim(src, "2026-10-01")
     with pytest.raises(ForecastInputError, match="source_clock_conflict.*verified_date.*captured_date"):
         validate_evidence_claims({"schema_version": "3.7", "evidence_claims": [checked]},

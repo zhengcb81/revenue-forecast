@@ -95,7 +95,11 @@ def _published_research_dimensions(
         observed_dims[: len(RESEARCH_DIMENSIONS)] == list(RESEARCH_DIMENSIONS),
         "research_coverage core dimensions are missing or out of order",
     )
-    return published, []
+    # RF-G13: an unfilled dimension is published honestly, so the result keeps
+    # the engine's own missing-dimension list instead of forcing an empty one.
+    reported = coverage.get("missing_dimensions", [])
+    require(isinstance(reported, list), "research_coverage missing_dimensions must be a list")
+    return published, [dimension for dimension in reported if dimension in RESEARCH_DIMENSIONS]
 
 
 def validate_output_research(

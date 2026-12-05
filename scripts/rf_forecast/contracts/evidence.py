@@ -7,6 +7,7 @@ function depends on.  They import only the standard library so that nothing in
 
 from __future__ import annotations
 
+from rf_forecast.contracts.constants import SOURCE_RANKS
 from rf_forecast.contracts.signer_keys import trusted_signer_public_keys
 
 import contextlib
@@ -378,16 +379,33 @@ def valid_source_url(url: Any) -> bool:
     return "." in host
 
 
+def _missing_capture(source_id: str, source: dict[str, Any]) -> dict[str, Any]:
+    """A primary filing needs its capture; a secondary reference stays external."""
+    source_type = source.get("source_type")
+    rank = SOURCE_RANKS.get(source_type, 1) if isinstance(source_type, str) else 1
+    if rank <= 1:
+        require(False, f"{source_id}.capture is required")
+        return {}
+    return {
+        "verification_status": "unverified_external",
+        "source_id": source_id,
+    }
+
+
 def validate_source_capture(
     source: dict[str, Any], as_of: date, *,
     information_eligibility: InformationEligibility | None = None,
 ) -> dict[str, Any]:
-    """Validate a tool-linked source snapshot without claiming external fact truth."""
+    """Validate a tool-linked source snapshot without claiming external fact truth.
+
+    RF-G11: a present capture keeps every existing rule. An external benchmark
+    source without a CWP capture is marked ``unverified_external`` instead of
+    blocking the forecast, and no snapshot or clock claim is invented.
+    """
     source_id = source.get("source_id", "<unknown>")
     capture = source.get("capture")
     if not isinstance(capture, dict):
-        require(False, f"{source_id}.capture is required")
-        return {}
+        return _missing_capture(source_id, source)
     required = {
         "capture_schema_version",
         "capture_method",

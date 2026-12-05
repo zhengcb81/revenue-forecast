@@ -13,7 +13,10 @@ def case_factory(monkeypatch):
     roots = []
 
     def factory(**options):
-        root = Path(tempfile.gettempdir()) / ("rfp-" + uuid.uuid4().hex[:10])
+        # Resolve once: the owner catalog resolves its own root, and CI Windows
+        # runners hand out 8.3 short temp paths (RUNNER~1) that would not match.
+        base = Path(tempfile.gettempdir()).resolve()
+        root = base / ("rfp-" + uuid.uuid4().hex[:10])
         root.mkdir()
         roots.append(root)
         return build(root, monkeypatch, **options)

@@ -24,10 +24,20 @@ class SourceClockError(ValueError):
 
 @dataclass(frozen=True)
 class InformationEligibility:
-    available_by: date
+    available_by: date | None
     basis: str
     source_sha256: str | None
     published_date: date | None
+    availability_status: str = "known"
+
+
+# A publication or read fact and a UTC instant can legitimately land on
+# adjacent local calendar days (for example a Beijing 00:00-08:00 capture).
+_CLOCK_DAY_TOLERANCE = 1
+
+
+def _within_clock_tolerance(first: date, second: date) -> bool:
+    return abs((first - second).days) <= _CLOCK_DAY_TOLERANCE
 
 
 def iso_date(value: Any, field: str) -> date:
@@ -104,7 +114,9 @@ def qualify_source_information(
     if published is not None:
         return InformationEligibility(published, "publication", source_sha256, published)
     if proof is None:
-        raise SourceClockError("source_availability_unknown: publication unknown and no reliable prior availability proof")
+        # RF-G11: an undated source is an honest unknown, not a hard refusal.
+        # Confidence scores it with zero freshness; no cutoff is invented.
+        return InformationEligibility(None, "unknown", source_sha256, None, "unknown")
     available = iso_date(proof["available_by"], "availability_evidence.available_by")
     if available > as_of:
         raise SourceClockError("source_availability_after_asof: available_by is outside as_of_date")
@@ -136,6 +148,40 @@ def _conflict(first: str, first_value: Any, second: str, second_value: Any) -> N
     raise SourceClockError(f"source_clock_conflict: {first}={first_value!r}, {second}={second_value!r}")
 
 
+def _host_day(host_timestamp: Any) -> date:
+    """Existing capture1.0 host receipts may carry a date-only timestamp."""
+    if isinstance(host_timestamp, str) and _DATE.fullmatch(host_timestamp):
+        return iso_date(host_timestamp, "timestamp")
+    return utc_timestamp(host_timestamp, "timestamp", require_utc=False).date()
+
+
+def _tolerant_before(first: date | None, second: date | None) -> bool:
+    """True only when *first* is clearly earlier than *second* beyond ±1 day."""
+    return (
+        first is not None
+        and second is not None
+        and first < second
+        and not _within_clock_tolerance(first, second)
+    )
+
+
+def _day_mismatch(first: date | None, second: date | None) -> bool:
+    return (
+        first is not None
+        and second is not None
+        and not _within_clock_tolerance(first, second)
+    )
+
+
+def _availability_conflict(
+    name: str, raw: Any, when: date | None, eligibility: InformationEligibility,
+) -> None:
+    """An explicitly unknown availability makes no availability claim at all."""
+    if _tolerant_before(when, eligibility.available_by):
+        assert eligibility.available_by is not None
+        _conflict(name, raw, "availability", eligibility.available_by.isoformat())
+
+
 def validate_source_events(
     *, eligibility: InformationEligibility, original_retrieved_at: Any = None,
     current_read_at: Any = None, capture_date: Any = None,
@@ -146,22 +192,20 @@ def validate_source_events(
     read = None if current_read_at is None else utc_timestamp(current_read_at, "read_at")
     captured = None if capture_date is None else iso_date(capture_date, "captured_date")
     checked = None if claim_verified_date is None else iso_date(claim_verified_date, "verified_date")
-    if original is not None and eligibility.published_date is not None and original.date() < eligibility.published_date:
+    read_day = None if read is None else read.date()
+    if _tolerant_before(None if original is None else original.date(), eligibility.published_date):
+        assert eligibility.published_date is not None
         _conflict("retrieved_at", original_retrieved_at, "published_date", eligibility.published_date.isoformat())
     if original is not None and read is not None and original > read:
         _conflict("retrieved_at", original_retrieved_at, "read_at", current_read_at)
-    if read is not None and read.date() < eligibility.available_by:
-        _conflict("read_at", current_read_at, "availability", eligibility.available_by.isoformat())
-    if captured is not None and captured < eligibility.available_by:
-        _conflict("captured_date", capture_date, "availability", eligibility.available_by.isoformat())
-    if read is not None and captured is not None and captured != read.date():
+    # RF-G11: compare UTC instants with a one-day tolerance instead of forcing
+    # accessed_date == captured_date == read_at.date() on the same local day.
+    _availability_conflict("read_at", current_read_at, read_day, eligibility)
+    _availability_conflict("captured_date", capture_date, captured, eligibility)
+    if _day_mismatch(captured, read_day):
         _conflict("captured_date", capture_date, "read_at", current_read_at)
-    if host_timestamp is not None and captured is not None:
-        # Existing capture1.0 host receipts may have a date-only timestamp.
-        host_day = iso_date(host_timestamp, "timestamp") if isinstance(host_timestamp, str) and _DATE.fullmatch(host_timestamp) else utc_timestamp(host_timestamp, "timestamp", require_utc=False).date()
-        if host_day != captured:
-            _conflict("captured_date", capture_date, "timestamp", host_timestamp)
-    if checked is not None and captured is not None and checked < captured:
+    if host_timestamp is not None and _day_mismatch(_host_day(host_timestamp), captured):
+        _conflict("captured_date", capture_date, "timestamp", host_timestamp)
+    if _tolerant_before(checked, captured):
         _conflict("verified_date", claim_verified_date, "captured_date", capture_date)
-    if checked is not None and checked < eligibility.available_by:
-        _conflict("verified_date", claim_verified_date, "availability", eligibility.available_by.isoformat())
+    _availability_conflict("verified_date", claim_verified_date, checked, eligibility)

@@ -262,6 +262,7 @@ def _prepare_source_ref_v2(
     *,
     timeout_seconds: float, source_reader_receipt_version: str = "2.1",
     registered_read: bool = False, source_reader_command: tuple[str, ...] | None = None,
+    reverify_bytes: bool = False,
 ) -> dict:
     """Open and record one pathless candidate using company-wiki's verifier."""
 
@@ -277,7 +278,8 @@ def _prepare_source_ref_v2(
         catalog_config=catalog_config,
         as_of_date=str(request.get("as_of_date", "")),
         expected_fiscal_year=fiscal_year,
-        timeout_seconds=_remaining_timeout(deadline), **reader_options,
+        timeout_seconds=_remaining_timeout(deadline), reverify_bytes=reverify_bytes,
+        **reader_options,
     )
     body, receipt, manifest = original
     if registered_read:
@@ -384,6 +386,7 @@ def prepare_registered_source_result(
     candidate: dict, *, as_of_date: str, company_wiki_catalog_config: Path,
     timeout_seconds: float = 30.0, source_reader_receipt_version: str = "2.1",
     source_reader_command: tuple[str, ...] | None = None,
+    reverify_bytes: bool = False,
 ) -> dict:
     """Read a registered pathless official source through the same exact verifier.
 
@@ -397,7 +400,7 @@ def prepare_registered_source_result(
     source = _prepare_source_ref_v2(request, candidate,
         _catalog_config_for_reader(company_wiki_catalog_config, external=source_reader_command is not None), timeout_seconds=timeout_seconds,
         source_reader_receipt_version=source_reader_receipt_version, registered_read=True,
-        source_reader_command=source_reader_command)
+        source_reader_command=source_reader_command, reverify_bytes=reverify_bytes)
     return {"schema_version": "source-preparation-result/1", "source": source,
             "filing_fetch": None, "narrative": None}
 
@@ -416,6 +419,7 @@ def prepare_source_result(
     source_reader_receipt_version: str = "2.1",
     source_reader_command: tuple[str, ...] | None = None,
     narrative_reader_command: tuple[str, ...] | None = None,
+    reverify_bytes: bool = False,
 ) -> dict:
     """Orchestrate the real chain and return the RevenueSourceRecord.
 
@@ -448,6 +452,7 @@ def prepare_source_result(
             catalog_config,
             timeout_seconds=_remaining_timeout(deadline),
             source_reader_command=source_reader_command,
+            reverify_bytes=reverify_bytes,
             **{k: v for k, v in reader_options.items() if k != "reader_command"},
         )
         narrative = None
@@ -481,6 +486,7 @@ def prepare_source(
     source_reader_receipt_version: str = "2.1",
     source_reader_command: tuple[str, ...] | None = None,
     narrative_reader_command: tuple[str, ...] | None = None,
+    reverify_bytes: bool = False,
 ) -> dict:
     """Compatibility source-only entry; the full result is an explicit sidecar."""
     return prepare_source_result(
@@ -490,6 +496,7 @@ def prepare_source(
         narrative_request=narrative_request, source_reader_receipt_version=source_reader_receipt_version,
         source_reader_command=source_reader_command,
         narrative_reader_command=narrative_reader_command,
+        reverify_bytes=reverify_bytes,
     )["source"]
 
 
@@ -513,6 +520,11 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
     parser.add_argument("--company-wiki-catalog-config", type=Path, default=None)
     parser.add_argument("--source-reader-receipt-version", choices=("2.1", "2.2"), default="2.1",
                         help="declared producer receipt capability; 2.2 explicitly requests availability evidence")
+    parser.add_argument(
+        "--reverify-bytes",
+        action="store_true",
+        help="explicitly re-hash each trusted CWP original instead of trusting its verified read receipt",
+    )
     parser.add_argument("--timeout-seconds", type=float, default=900.0)
     parser.add_argument(
         "--company-wiki-config",
@@ -551,6 +563,7 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
             company_wiki_catalog_config=args.company_wiki_catalog_config,
             narrative_request=narrative_request,
             source_reader_receipt_version=args.source_reader_receipt_version,
+            reverify_bytes=args.reverify_bytes,
             source_reader_command=(tuple(json.loads(args.source_reader_command_json))
                                    if args.source_reader_command_json else None),
             narrative_reader_command=(tuple(json.loads(args.narrative_reader_command_json))

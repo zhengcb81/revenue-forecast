@@ -390,30 +390,30 @@ class InputSemanticsE2ETests(unittest.TestCase):
         )
         self.assertEqual(lookup.returncode, 0, lookup.stderr.decode("utf-8", errors="replace"))
 
-    def test_unknown_publication_date_is_refused_by_name(self) -> None:
+    def test_unknown_publication_date_is_recorded_as_unknown(self) -> None:
         data = forecast_document()
         context = build_narrative_fixture(SPAN_TEXT + "\n", [SPAN_TEXT])
         context["manifest"]["published_date"] = None
         parameter = next(
             p for p in data["parameters"] if p["parameter_id"] == "a_growth_2026_base"
         )
-        from rf_forecast.engine.revenue_core import ForecastInputError
 
-        with self.assertRaisesRegex(
-            ForecastInputError, "source_availability_unknown"
-        ):
-            bind_parameter_evidence(
-                parameter,
-                evidence_bindings=[{
-                    "role": "mechanism_direction",
-                    "source_id": "narrative_transcript",
-                    "narrative_context": context,
-                    "span_id": context["evidence_spans"][0]["span_id"],
-                }],
-                source=None,
-                verified_by="input-semantics-e2e",
-                verified_date=data["as_of_date"],
-            )
+        # RF-G11: an undated narrative source is an honest unknown; the binding
+        # succeeds and keeps the missing publication date instead of refusing.
+        bound = bind_parameter_evidence(
+            parameter,
+            evidence_bindings=[{
+                "role": "mechanism_direction",
+                "source_id": "narrative_transcript",
+                "narrative_context": context,
+                "span_id": context["evidence_spans"][0]["span_id"],
+            }],
+            source=None,
+            verified_by="input-semantics-e2e",
+            verified_date=data["as_of_date"],
+        )
+        self.assertTrue(bound["claims"])
+        self.assertTrue(all(s.get("published_date") is None for s in bound["sources"]))
 
     def test_isolated_root_contains_no_stray_outputs(self) -> None:
         # Only the artifacts this chain wrote; no cache dirs or registry elsewhere.

@@ -85,7 +85,7 @@ def test_request_is_exact_versioned_and_typed(mutation):
 
 @pytest.mark.parametrize("mutation", [
     "metadata_only", "receipt_version", "wrong_asof", "wrong_ref", "raw_sha",
-    "unknown_publication", "future_publication", "invalid_publication", "nonutc_capture", "invalid_capture", "wrong_entity",
+    "future_publication", "invalid_publication", "nonutc_capture", "invalid_capture", "wrong_entity",
     "wrong_year", "wrong_period", "locator_count", "wrong_quality", "extra_path",
 ])
 def test_response_receipt_cannot_misstate_eligibility_or_identity(mutation):

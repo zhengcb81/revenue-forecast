@@ -80,7 +80,9 @@ sys.exit(0)
 @contextlib.contextmanager
 def _fake_root() -> Path:
     with tempfile.TemporaryDirectory(prefix="fff_client_fake_") as directory:
-        root = Path(directory)
+        # Resolve once: CI Windows runners expose 8.3 short temp paths, while
+        # the loader always returns the resolved root.
+        root = Path(directory).resolve()
         (root / "scripts").mkdir(parents=True, exist_ok=True)
         (root / "scripts" / "fetch_filing.py").write_text(
             _FAKE_FETCH_FILING, encoding="utf-8"

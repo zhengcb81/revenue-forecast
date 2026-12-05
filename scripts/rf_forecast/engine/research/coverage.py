@@ -55,16 +55,13 @@ def validate_research_coverage(
     *,
     allow_incomplete: bool = False,
 ) -> dict[str, Any]:
-    """Validate actual research records and report missing dimensions for drafts."""
+    """Validate actual research records; unfilled dimensions stay honest gaps."""
     raw_coverage = data.get("research_coverage")
     require(isinstance(raw_coverage, list), "research_coverage must be a list")
     coverage = cast(list[Any], raw_coverage)
-    require(
-        allow_incomplete or len(coverage) >= len(RESEARCH_DIMENSIONS),
-        "research_coverage must contain at least nine core dimensions",
-    )
     roles = collect_parameter_roles(data, parameter_index)
     normalized: dict[str, dict[str, Any]] = {}
+    unmodeled_parameter_ids: list[str] = []
 
     for position, record in enumerate(coverage):
         prefix = f"research_coverage[{position}]"
@@ -107,10 +104,10 @@ def validate_research_coverage(
                 parameter_id in parameter_index,
                 f"unknown research parameter_id {parameter_id} for {dimension}",
             )
-            require(
-                parameter_id in roles["used"],
-                f"research parameter_id {parameter_id} for {dimension} is not used by the revenue model",
-            )
+            if parameter_id not in roles["used"]:
+                # RF-G13: research context that is not a formula input is a
+                # documented limitation, not an admission failure.
+                unmodeled_parameter_ids.append(parameter_id)
         for source_id in source_ids:
             require(
                 source_id in source_index,
@@ -133,7 +130,22 @@ def validate_research_coverage(
         normalized[dimension] = item
 
     missing = [dimension for dimension in RESEARCH_DIMENSIONS if dimension not in normalized]
-    require(allow_incomplete or not missing, "research_coverage must include every core dimension")
+    if not allow_incomplete:
+        for dimension in missing:
+            # RF-G13: record the absence in the existing gap ledger instead of
+            # refusing the forecast. The honest marker stays "not_checked" while
+            # the status uses the existing enum so frozen artifacts stay valid
+            # and confidence keeps its zero-credit penalty. Draft mode keeps its
+            # RF-G08 contract: only the submitted dimensions are published.
+            normalized[dimension] = {
+                "dimension": dimension,
+                "status": "data_gap",
+                "conclusion": "not_checked",
+                "revenue_mechanism": "not_checked",
+                "parameter_ids": [],
+                "source_ids": [],
+                "rationale": "not_checked",
+            }
     records = [normalized[dimension] for dimension in RESEARCH_DIMENSIONS if dimension in normalized]
     for dimension in normalized:
         if dimension not in RESEARCH_DIMENSIONS:
@@ -150,5 +162,6 @@ def validate_research_coverage(
             if record["status"] == "data_gap"
         ],
         "parameter_roles": roles,
+        "unmodeled_parameter_ids": sorted(dict.fromkeys(unmodeled_parameter_ids)),
         "missing_dimensions": missing,
     }

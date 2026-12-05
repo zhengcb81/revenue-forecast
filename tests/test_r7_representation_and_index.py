@@ -125,6 +125,13 @@ def test_preparation_hashes_same_received_immutable_source_only_once(monkeypatch
         {"document_kind": "annual_report", "fiscal_year": 2025, "as_of_date": "2026-09-27"},
         candidate, tmp_path / "not-read.json", timeout_seconds=30)
     assert record["capture"]["snapshot_sha256"] == ref["content_sha256"]
+    # RF-G14: the trusted CWP read trusts its verified receipt, so the whole
+    # immutable original is never hashed twice.
+    assert len(calls) == 0
+    calls.clear()
+    preparation._prepare_source_ref_v2(
+        {"document_kind": "annual_report", "fiscal_year": 2025, "as_of_date": "2026-09-27"},
+        candidate, tmp_path / "not-read.json", timeout_seconds=30, reverify_bytes=True)
     assert len(calls) == 1
 
 

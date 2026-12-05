@@ -208,6 +208,17 @@ def build_forecast_draft(data: dict[str, Any], *, draft: bool = False) -> dict[s
         "dimensions": validated["research_coverage"]["records"],
         "counts": validated["research_coverage"]["counts"],
     }
+    # RF-G13: unfilled dimensions and context-only parameters are published as
+    # honest limitations so the output validator and confidence gate read the
+    # same facts. A complete, fully modeled research keeps its exact payload.
+    if validated["research_coverage"]["missing_dimensions"]:
+        result["research_coverage"]["missing_dimensions"] = validated[
+            "research_coverage"
+        ]["missing_dimensions"]
+    if validated["research_coverage"]["unmodeled_parameter_ids"]:
+        result["research_coverage"]["unmodeled_parameter_ids"] = validated[
+            "research_coverage"
+        ]["unmodeled_parameter_ids"]
     result["management_target_coverage"] = add_management_target_analysis(
         validated, result
     )

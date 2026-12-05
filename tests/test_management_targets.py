@@ -103,11 +103,18 @@ def add_target(
 
 
 class ManagementTargetCoverageTests(unittest.TestCase):
-    def test_missing_communication_category_is_rejected(self) -> None:
+    def test_missing_communication_category_becomes_not_checked(self) -> None:
         data = forecast_document()
-        data["management_communication_coverage"].pop()
-        with self.assertRaisesRegex(ForecastInputError, "every required category"):
-            run_forecast(data)
+        missing = data["management_communication_coverage"].pop()["category"]
+        result = run_forecast(data)
+        communications = result["management_target_coverage"]["communications"]
+        assert len(communications) == 6
+        by_category = {record["category"]: record for record in communications}
+        assert by_category[missing]["status"] == "not_checked"
+        assert any(
+            message.startswith(f"management_communication:{missing}")
+            for message in result["data_gaps"]
+        )
 
     def test_unregistered_target_id_is_rejected(self) -> None:
         data = forecast_document()
@@ -119,20 +126,22 @@ class ManagementTargetCoverageTests(unittest.TestCase):
         ):
             run_forecast(data)
 
-    def test_not_available_communication_requires_search_event(self) -> None:
-        # Phase 6 A2 RED (F-11): a "not_available" management communication must
-        # carry a machine-generated search_event; a free-text search_description
-        # alone is not an attestation.
+    def test_not_available_communication_needs_only_rationale(self) -> None:
+        # RF-G12: a declared absence needs a non-empty rationale. The machine
+        # generated search_event is an optional strengthening fact.
         data = forecast_document()
         record = data["management_communication_coverage"][0]
         record["status"] = "not_available"
-        record["search_description"] = "Searched but found nothing."
         record.pop("source_ids", None)
         record["rationale"] = (
             "No material forward revenue target found in the latest communication."
         )
-        with self.assertRaisesRegex(ForecastInputError, "search_event"):
-            run_forecast(data)
+        result = run_forecast(data)
+        statuses = {
+            row["category"]: row["status"]
+            for row in result["management_target_coverage"]["communications"]
+        }
+        assert statuses[record["category"]] == "not_available"
 
     def test_not_available_accepts_machine_generated_search_event(self) -> None:
         # Positive: a not_available record with a full machine-generated

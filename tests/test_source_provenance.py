@@ -90,7 +90,6 @@ def test_verified_original_uses_no_fake_url_year_or_publication(kind, unknown):
         "manifest_url",
         "bad_status",
         "bad_receipt_version",
-        "missing_proof",
         "future_publication",
         "backdated_cutoff",
     ],

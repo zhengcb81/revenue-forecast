@@ -61,9 +61,13 @@ def test_extension_cannot_hide_bad_core_bytes(monkeypatch, tmp_path):
     monkeypatch.setattr(reader.subprocess, "run", lambda command, **kw:
         subprocess.CompletedProcess(command, 0, BODY[:-1] + b"X",
             (json.dumps(receipt) + "\n").encode()))
+    # RF-G14: the internal CWP read trusts the verified receipt by default.
+    assert reader.open_source_version_v2(source_ref=_ref(), catalog_config=tmp_path / "config",
+        as_of_date="2026-07-18", expected_fiscal_year=2025).body == BODY[:-1] + b"X"
+    # An explicit --reverify-bytes re-hash still exposes the tampered core bytes.
     with pytest.raises(reader.SourceVersionTransportError, match="SHA-256"):
         reader.open_source_version_v2(source_ref=_ref(), catalog_config=tmp_path / "config",
-            as_of_date="2026-07-18", expected_fiscal_year=2025)
+            as_of_date="2026-07-18", expected_fiscal_year=2025, reverify_bytes=True)
 
 
 def test_full_preparation_forwards_both_public_ports(monkeypatch, tmp_path):

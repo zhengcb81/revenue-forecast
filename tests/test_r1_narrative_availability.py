@@ -90,8 +90,11 @@ def test_known_past_publication_is_not_limited_by_late_current_capture():
 def test_unknown_publication_without_proof_does_not_borrow_retrieval_time(proof):
     wire = _wire(proof=proof)
     assert json.loads(wire[2])["manifest"]["retrieved_at"] == "2026-08-02T00:00:00Z"
-    with pytest.raises(NarrativeTransportError, match="source_publication_unknown"):
-        validate_narrative_response(*wire)
+    # RF-G11: an undated source stays an honest unknown. The retrieval time is
+    # never promoted to a publication date or availability cutoff.
+    value = validate_narrative_response(*wire).to_dict()
+    assert value["manifest"]["published_date"] is None
+    assert value["read_receipt"].get("availability_evidence") in (None, {})
 
 
 @pytest.mark.parametrize("proof", [_ABSENT, None, _valid_proof()])

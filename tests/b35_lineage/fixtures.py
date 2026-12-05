@@ -67,7 +67,6 @@ def build(tmp_path: Path, body: bytes | None = None):
         else b"# Controlled release\nAnnual revenue RMB 10 million.\n<script>never execute this captured source</script>\n"
     )
     url = "https://example.com/release"
-    request = {"urls": [url], "query_omitted": True, "format": "markdown"}
     response = {
         "request_id": "controlled-request",
         "results": [
@@ -76,15 +75,6 @@ def build(tmp_path: Path, body: bytes | None = None):
         "failed_results": [],
     }
     transport = json.dumps(response, ensure_ascii=False).encode()
-    event = {
-        "tool": "controlled-extractor",
-        "request_id": "controlled-request",
-        "request": request,
-        "response_artifact_sha256": sha(transport),
-        "retrieved_markdown_sha256": sha(body),
-        "recorded_at": "2026-11-01T00:00:00Z",
-        "raw_artifact_kind": "tool-returned complete markdown; not raw HTML",
-    }
     web = {
         "source_id": "WEB",
         "source_type": "company_release",
@@ -94,11 +84,16 @@ def build(tmp_path: Path, body: bytes | None = None):
         "published_date": "2026-10-30",
         "accessed_date": "2026-11-01",
         "capture": {
+            "capture_method": "api_response",
             "snapshot_sha256": sha(body),
             "receipt_sha256": "c" * 64,
             "tool_call_id": "controlled-request",
-            "tool_name": "controlled-extractor",
-            "host_receipt": {"event_sha256": canonical_sha256(event)},
+            "tool_name": "tavily_extract",
+            "host_receipt": {
+                "event_sha256": sha(transport),
+                "tool_name": "tavily_extract",
+                "action": "tool_body_read",
+            },
         },
     }
     ref = {
@@ -248,16 +243,12 @@ def build(tmp_path: Path, body: bytes | None = None):
             }
         },
     }
+    # RF-G07: one generic source_evidence manifest binds the retained official
+    # bytes; no historical hardcoded capture filenames are read back by name.
+    from rf_forecast.catalog.report_catalog_retained_source import EVENT_KIND
+
     source_files = {
-        "execution/web-capture-q3-2026/source.markdown": body,
-        "execution/web-capture-q3-2026/tool-response.json": transport,
-        "execution/web-capture-q3-2026/acquisition-observation.json": {
-            "tool": "controlled-extractor",
-            "request_id": "controlled-request",
-            "request": request,
-        },
-        "execution/company-release-capture-event.json": event,
-        "execution/company-release-q3-2026-source.json": web,
+        "research/body-01.tool-response.json": transport,
     }
     rows = []
     for rel, value in source_files.items():
@@ -286,11 +277,24 @@ def build(tmp_path: Path, body: bytes | None = None):
         },
         "input_observations": rows,
         "source_recovery": {
-            "source_id": "WEB",
-            "snapshot_sha256": sha(body),
-            "transport_sha256": sha(transport),
-            "capture_event_sha256": canonical_sha256(event),
-            "source_record_sha256": canonical_sha256(web),
+            "schema_version": "rf-research-source-evidence/1",
+            "sources": [
+                {
+                    "source_id": "PDF",
+                    "kind": "company_wiki_anchor",
+                    "source_record_sha256": canonical_sha256(pdf),
+                },
+                {
+                    "source_id": "WEB",
+                    "kind": "retained_tool_response",
+                    "source_record_sha256": canonical_sha256(web),
+                    "response_artifact": "research/body-01.tool-response.json",
+                    "transport_sha256": sha(transport),
+                    "snapshot_sha256": sha(body),
+                    "event_reference_kind": EVENT_KIND,
+                    "event_sha256": sha(transport),
+                },
+            ],
         },
     }
     seal_path = tmp_path / "artifacts/report_catalog/evidence/controlled.json"

@@ -90,9 +90,18 @@ def test_draft_records_missing_research_without_producing_formal_evidence(tmp_pa
         original = [claim for claim in draft["input_document"]["evidence_claims"] if claim["source_id"] == source_id]
         assert all(claim["verification_status"] == "opened_and_checked" for claim in original)
     assert "预测草稿" in render_markdown(draft)
-    with pytest.raises(ForecastInputError, match="capture|research_coverage"):
-        prepare_forecast(data, mode="formal")
-    assert not registry.exists()
+    if missing_capture:
+        # A primary filing without its capture remains a formal refusal.
+        with pytest.raises(ForecastInputError, match="capture|research_coverage"):
+            prepare_forecast(data, mode="formal")
+        assert not registry.exists()
+    else:
+        # RF-G13: missing research dimensions are published as honest gaps
+        # instead of refusing the formal forecast.
+        formal = prepare_forecast(data, mode="formal")
+        published = {row["dimension"] for row in formal["research_coverage"]["dimensions"]}
+        assert published >= removed
+        assert formal["consolidated_forecast"]
 
 
 # ---------------------------------------------------------------------------

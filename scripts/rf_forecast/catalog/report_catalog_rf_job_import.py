@@ -45,7 +45,8 @@ SOURCE_MANIFEST_SCHEMA = "2.0.0"
 EVIDENCE_SPAN_SCHEMA = "1.0.0"
 SOURCE_EXPORT_ID_PREFIX = "urn:company-wiki:source-export:sha256:"
 MAX_DEPLOYMENT_CONFIG_BYTES = 65536
-MAX_SOURCE_EXPORT_BYTES = 8 * 1024 * 1024
+# RF-G06: no fixed export response cap; the deployment config owns the budget.
+MIN_SOURCE_EXPORT_BYTES = 4096
 _OPAQUE_JOB_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,191}$")
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _ENTITY_ID = re.compile(
@@ -103,14 +104,40 @@ def _source_ref(value: Any) -> dict[str, Any]:
     return value
 
 
+def _export_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
+    """Required CWP manifest fields bind; extensions are carried through."""
+    _need(_SOURCE_EXPORT_MANIFEST_FIELDS <= set(manifest),
+          "source_export_invalid", "CWP SourceExport manifest fields are invalid")
+    _need(all(manifest[field] is None or isinstance(manifest[field], str)
+              for field in _SOURCE_EXPORT_MANIFEST_TEXT_FIELDS)
+          and (manifest["fiscal_year"] is None or type(manifest["fiscal_year"]) is int)
+          and (manifest["byte_size"] is None or type(manifest["byte_size"]) is int),
+          "source_export_invalid", "CWP SourceExport manifest values are invalid")
+    return manifest
+
+
+def _export_spans(spans: Any, counts: Any) -> None:
+    """Counts must describe the manifests and spans actually returned."""
+    _need(isinstance(spans, list) and all(isinstance(span, dict) for span in spans)
+          and isinstance(counts, dict)
+          and counts.get("source_manifests") == 1
+          and counts.get("evidence_spans") == len(spans),
+          "source_export_invalid", "export counts differ from the returned manifests and spans")
+
+
 def validate_source_export(bundle: dict[str, Any], expected_ref: dict[str, Any]) -> dict[str, Any]:
-    """Validate CWP's pathless export envelope and return its one manifest."""
+    """Validate CWP's pathless export envelope and return its one manifest.
+
+    RF-G06: the export is a tolerant reader. Required CWP fields must be
+    present, unknown extension fields and non-empty evidence spans are
+    carried through, and no fixed response byte cap applies.
+    """
     ref = _source_ref(expected_ref)
     required = {
         "schema_version", "source_manifest_schema_version", "evidence_span_schema_version",
         "counts", "manifests", "evidence_spans", "bundle_sha256", "export_id",
     }
-    _need(isinstance(bundle, dict) and set(bundle) == required,
+    _need(isinstance(bundle, dict) and required <= set(bundle),
           "source_export_invalid", "CWP SourceExport v2 response fields are invalid")
     _need(bundle.get("schema_version") == SOURCE_EXPORT_SCHEMA,
           "source_export_invalid", "CWP SourceExport v2 version is unsupported")
@@ -118,21 +145,10 @@ def validate_source_export(bundle: dict[str, Any], expected_ref: dict[str, Any])
           and bundle.get("evidence_span_schema_version") == EVIDENCE_SPAN_SCHEMA,
           "source_export_invalid", "CWP SourceExport nested contract version is unsupported")
     manifests = bundle.get("manifests")
-    spans = bundle.get("evidence_spans")
-    counts = bundle.get("counts")
     _need(isinstance(manifests, list) and len(manifests) == 1
           and isinstance(manifests[0], dict), "source_export_invalid", "export must contain one manifest")
-    manifest = manifests[0]
-    _need(set(manifest) == _SOURCE_EXPORT_MANIFEST_FIELDS,
-          "source_export_invalid", "CWP SourceExport manifest fields are invalid")
-    _need(all(manifest[field] is None or isinstance(manifest[field], str)
-              for field in _SOURCE_EXPORT_MANIFEST_TEXT_FIELDS)
-          and (manifest["fiscal_year"] is None or type(manifest["fiscal_year"]) is int)
-          and (manifest["byte_size"] is None or type(manifest["byte_size"]) is int),
-          "source_export_invalid", "CWP SourceExport manifest values are invalid")
-    _need(spans == [] and isinstance(counts, dict)
-          and counts == {"source_manifests": 1, "evidence_spans": 0},
-          "source_export_invalid", "export counts differ from the requested one-source export")
+    manifest = _export_manifest(manifests[0])
+    _export_spans(bundle.get("evidence_spans"), bundle.get("counts"))
     payload = {key: value for key, value in bundle.items() if key not in {"bundle_sha256", "export_id"}}
     digest = canonical_sha256(payload)
     _need(bundle.get("bundle_sha256") == digest
@@ -869,7 +885,7 @@ def load_job_import_deployment(path: Path) -> JobImportDeployment:
     timeout = company.get("timeout_seconds")
     max_output = company.get("max_output_bytes")
     _need(type(timeout) is int and 1 <= timeout <= 120
-          and type(max_output) is int and 4096 <= max_output <= MAX_SOURCE_EXPORT_BYTES,
+          and type(max_output) is int and max_output >= MIN_SOURCE_EXPORT_BYTES,
           "deployment_config_invalid", "company-wiki process bounds are invalid")
     stockwiki_config = configured_path(
         data.get("stockwiki_bridge_config"), "StockWiki bridge config", file=True,

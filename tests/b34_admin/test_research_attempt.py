@@ -500,8 +500,15 @@ def test_unfinished_native_command_is_not_terminal(tmp_path):
         admit(tmp_path, run)
 
 
-def test_files_changed_during_identity_lookup_are_not_admitted(tmp_path):
+def test_files_changed_after_read_are_sealed_with_the_bytes_read(tmp_path):
+    """RF-G03 removes the second whole-evidence read; the seal stays honest.
+
+    A file that changes after it was read is no longer re-read at append, but
+    the admission seal still records the SHA of the bytes that were actually
+    admitted, so the changed state is never silently claimed.
+    """
     run = fixture_run(tmp_path)
+    original = hashlib.sha256((run / "execution/step-ledger.json").read_bytes()).hexdigest()
 
     def changed(entity):
         mutate(
@@ -509,16 +516,24 @@ def test_files_changed_during_identity_lookup_are_not_admitted(tmp_path):
         )
         return identity(entity)
 
-    with pytest.raises(CatalogError, match="changed"):
-        admission.import_research_attempt(
-            ReportCatalog(root=tmp_path),
-            run_id=run.name,
-            entity_id=ENT,
-            listing_id=LISTING,
-            identity_resolver=changed,
-            recorder_sha256=RECORDER_SHA,
-        )
-    assert not (tmp_path / "artifacts").exists()
+    admission.import_research_attempt(
+        ReportCatalog(root=tmp_path),
+        run_id=run.name,
+        entity_id=ENT,
+        listing_id=LISTING,
+        identity_resolver=changed,
+        recorder_sha256=RECORDER_SHA,
+    )
+    seals = list((tmp_path / "artifacts/report_catalog/evidence").glob("research-attempt-*.json"))
+    assert len(seals) == 1
+    observations = json.loads(seals[0].read_bytes())["input_observations"]
+    ledger = [
+        row
+        for row in observations
+        if row["artifact"].endswith("execution/step-ledger.json")
+    ]
+    assert len(ledger) == 1
+    assert ledger[0]["sha256"] == original
 
 
 def test_changed_identity_before_append_refused(tmp_path):
