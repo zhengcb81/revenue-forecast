@@ -116,10 +116,20 @@ def publish_attempt(job_id: str, attempt: dict, *, started: bool = False, cost_s
         reason = _failure_reason(attempt) if status in ("failed", "interrupted") else None
         row = _stage_outcome(row, attempt["stage"], status, reason)
     try:
-        publish(row)
+        delivered = publish(row)
     except (OSError, TypeError, ValueError, RuntimeError) as exc:
-        record_local_error("rf_job_feedback", code="attempt_delivery_unavailable",
-                           job_id=job_id, attempt_id=attempt_id, exception_type=type(exc).__name__)
+        saved = record_local_error("rf_job_feedback", code="attempt_delivery_unavailable",
+                                   job_id=job_id, attempt_id=attempt_id, exception_type=type(exc).__name__)
+        if not saved:
+            print(f"warning: RF attempt feedback {attempt_id} is unavailable "
+                  f"({type(exc).__name__}) and local diagnostics are unavailable", file=sys.stderr)
+    else:
+        if not delivered:
+            saved = record_local_error("rf_job_feedback", code="attempt_delivery_deferred",
+                                       job_id=job_id, attempt_id=attempt_id)
+            if not saved:
+                print(f"warning: RF attempt feedback {attempt_id} was not delivered and local "
+                      "diagnostics are unavailable", file=sys.stderr)
 
 
 def digest(value) -> str:

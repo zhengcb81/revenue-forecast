@@ -329,11 +329,11 @@ def build_lake(
     scan_pid = proc.pid
     try:
         out, err = proc.communicate(timeout=300)
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as exc:
         proc.kill()
         out, err = proc.communicate() or ("", "")
         raise FixtureError(
-            f"public scan timed out after 300s pid={scan_pid}")
+            f"public scan timed out after 300s pid={scan_pid}") from exc
     if proc.returncode != 0:
         raise FixtureError(
             f"public scan failed rc={proc.returncode} pid={scan_pid}: "

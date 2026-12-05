@@ -35,6 +35,7 @@ from rf_forecast.observability.rf_local_diagnostics import (
     child_traceback_facts,
     public_reference,
     record_local_error,
+    warn_local_failure,
     traceback_facts,
 )
 
@@ -156,10 +157,13 @@ def _run_stage(job: dict[str, Any], *, stage: str, store: JobStore, deployment: 
         try:
             read_job_json(artifact)
         except (OSError, json.JSONDecodeError, ValueError, UnicodeDecodeError) as exc:
-            record_local_error("rf_job_compute", code="stage_result_unreadable",
-                               job_id=owner_job_id, attempt_id=record["attempt_id"],
-                               exception_type=type(exc).__name__, cause_chain=traceback_facts(exc),
-                               code_version=record.get("code_version"), input_ref=record.get("input_sha256"))
+            if not record_local_error("rf_job_compute", code="stage_result_unreadable",
+                                      job_id=owner_job_id, attempt_id=record["attempt_id"],
+                                      exception_type=type(exc).__name__,
+                                      cause_chain=traceback_facts(exc),
+                                      code_version=record.get("code_version"),
+                                      input_ref=record.get("input_sha256")):
+                warn_local_failure("job_compute")
             record["status"] = "failed"
             record["failure_code"] = "stage_result_unreadable"
             record["error_detail"] = type(exc).__name__
@@ -211,10 +215,13 @@ def _project_stage_diagnostics(runner: StageRunner, attempt: dict[str, Any], job
             "process_error": attempt.get("error_detail"), "failure_code": attempt.get("failure_code"),
         })
     except (OSError, ValueError, RuntimeError) as exc:
-        record_local_error("rf_job_diagnostics", code="stage_log_unavailable",
-                           job_id=job_id, attempt_id=attempt["attempt_id"], exception_type=type(exc).__name__,
-                           cause_chain=traceback_facts(exc), code_version=attempt.get("code_version"),
-                           input_ref=attempt.get("input_sha256"))
+        if not record_local_error("rf_job_diagnostics", code="stage_log_unavailable",
+                                  job_id=job_id, attempt_id=attempt["attempt_id"],
+                                  exception_type=type(exc).__name__,
+                                  cause_chain=traceback_facts(exc),
+                                  code_version=attempt.get("code_version"),
+                                  input_ref=attempt.get("input_sha256")):
+            warn_local_failure("job_diagnostics")
 
 
 def _enforce_budget(job: dict[str, Any], store: JobStore) -> None:

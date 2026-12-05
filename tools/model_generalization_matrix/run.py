@@ -147,8 +147,13 @@ def run_matrix(out_root: Path, owned_root: Path, *, e2e: bool) -> dict[str, Any]
             engine_versions["FORECAST_SCHEMA_VERSION"] = getattr(
                 revenue_core, "FORECAST_SCHEMA_VERSION", None
             )
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            # Optional engine metadata; the matrix still runs without it, but the
+            # gap must stay visible in the evidence instead of vanishing.
+            engine_versions["SKILL_VERSION"] = None
+            engine_versions["FORECAST_SCHEMA_VERSION"] = None
+            engine_versions["probe_error"] = type(exc).__name__
+            sys.stderr.write(f"warning: engine version probe unavailable ({type(exc).__name__})\n")
 
         results = [run_case(spec, engine) for spec in full_case_list()]
 
@@ -251,8 +256,10 @@ def _run_cli_evidence(runtime: Any, scratch: Path, residuals: list[str]) -> dict
             evidence["support_output_schema"] = json.loads(
                 supp_out.read_text(encoding="utf-8")
             ).get("schema_version")
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            evidence["support_output_schema"] = None
+            evidence["support_output_schema_error"] = type(exc).__name__
+            sys.stderr.write(f"warning: support output schema unreadable ({type(exc).__name__})\n")
     return evidence
 
 

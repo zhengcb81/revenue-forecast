@@ -144,11 +144,13 @@ def _request_ref(argv: object) -> str:
     return "sha256:" + hashlib.sha256(encoded.encode("ascii")).hexdigest()
 
 
-def _resume_delivery() -> None:
+def _resume_delivery(machine_stderr: bool) -> None:
     try:
         flush()
     except Exception as exc:
-        record_local_error("feedback_flush", code="flush_unavailable", cause_chain=traceback_facts(exc))
+        saved = record_local_error("feedback_flush", code="flush_unavailable", cause_chain=traceback_facts(exc))
+        if not saved and not machine_stderr:
+            warn_local_failure("feedback_flush")
 
 
 def _record_failure(invocation: Invocation, code: int) -> None:
@@ -195,7 +197,7 @@ def observed_entry(callback=None, *, machine_stderr: bool = False, owner: bool =
                              _request_ref(sys.argv[1:] if supplied is None else supplied),
                              machine_stderr, not owner)
             if not owner:
-                _resume_delivery()
+                _resume_delivery(machine_stderr)
             return _run_entry(entry, inv, args, kwargs)
         return run
     return decorate if callback is None else decorate(callback)
@@ -208,14 +210,21 @@ def _render_cli_error(error: BaseException) -> int:
 
 
 @contextmanager
-def observe_startup(source: str, *, native_entry: bool):
-    """Retain an installed CLI's business-import failure before its main runs."""
+def observe_startup(source: str, *, native_entry: bool, machine_stderr: bool = False):
+    """Retain an installed CLI's business-import failure before its main runs.
+
+    ``machine_stderr`` is declared explicitly by the few entries whose stderr is
+    a machine protocol.  Everyone else keeps the human channel, so a record that
+    fails while the outbox is also unavailable still reaches the operator
+    instead of disappearing silently.
+    """
     try:
         yield
     except Exception as error:
         if not native_entry:
             raise
-        invocation = Invocation(Path(source), _request_ref(sys.argv[1:]), True, True, stage="startup-imports")
+        invocation = Invocation(Path(source), _request_ref(sys.argv[1:]), machine_stderr, True,
+                                stage="startup-imports")
         invocation.note_native(type(error).__name__, effect="not_started", error=error)
         _record_failure(invocation, 1)
         sys.exit(_render_cli_error(error))

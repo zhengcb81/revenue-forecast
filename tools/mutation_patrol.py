@@ -152,13 +152,19 @@ def patrol(seed: int = 42, samples: int = 3) -> list[dict]:
     results: list[dict] = []
     for kind, mutate in _mutators().items():
         accepted = 0
+        rejections: set[str] = set()
         for index in range(samples):
             mutant = mutate(golden, rng)
             try:
                 validate_forecast_output(mutant)
                 accepted += 1
-            except Exception:
-                pass
+            except Exception as exc:
+                # A rejected mutant is the expected outcome. Keep the reason
+                # visible once per kind (bounded) rather than swallowing it.
+                name = type(exc).__name__
+                if name not in rejections:
+                    rejections.add(name)
+                    sys.stderr.write(f"info: mutation {kind} rejected by the validator ({name})\n")
         results.append(
             {"kind": kind, "samples": samples, "accepted": accepted,
              "semantic": kind in SEMANTIC_KINDS, "ok": accepted == 0}

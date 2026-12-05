@@ -300,11 +300,17 @@ def request_financial_statements(
     except NarrativeTransportError as exc:
         return _statement_error("upstream_error", exc.reason)
     if completed.returncode:
-        record_local_error(
+        saved = record_local_error(
             "filing_fetch_statements", code="upstream_process_exit",
             producer_exit_code=completed.returncode,
             child_errors=child_traceback_facts(completed.stderr.decode("utf-8", errors="replace")),
         )
+        if not saved:
+            # The recorder is itself unavailable. This result's diagnostics field
+            # is the caller's remaining channel, so the double failure must ride
+            # there instead of vanishing.
+            return _statement_result(completed.returncode, completed.stdout,
+                                     completed.stderr + b"\nrf_local_diagnostics_unavailable\n")
     return _statement_result(completed.returncode, completed.stdout, completed.stderr)
 
 

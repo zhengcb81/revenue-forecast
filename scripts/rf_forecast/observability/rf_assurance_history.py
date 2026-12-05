@@ -92,13 +92,22 @@ class AssuranceRun:
                 row.update(disposition="deviation", reason="assurance_check_failed",
                            issue_key=f"assurance/{period}", details_ref=ref)
         try:
-            publish(row)
+            delivered = publish(row)
         except (OSError, TypeError, ValueError, RuntimeError) as exc:
-            record_local_error("assurance_feedback", period=period, run_id=row["run_id"],
-                               attempt_id=row["attempt_id"], cause_chain=traceback_facts(exc),
-                               code_version=self.body["code_version"])
-            print(f"warning: RF assurance feedback {self.run_id} is unavailable ({type(exc).__name__})",
-                  file=sys.stderr)
+            saved = record_local_error("assurance_feedback", period=period, run_id=row["run_id"],
+                                       attempt_id=row["attempt_id"], cause_chain=traceback_facts(exc),
+                                       code_version=self.body["code_version"])
+            double = "" if saved else " and local diagnostics are unavailable"
+            print(f"warning: RF assurance feedback {self.run_id} is unavailable "
+                  f"({type(exc).__name__}){double}", file=sys.stderr)
+        else:
+            if not delivered:
+                saved = record_local_error("assurance_feedback", period=period, run_id=row["run_id"],
+                                           attempt_id=row["attempt_id"], code="delivery_unavailable",
+                                           code_version=self.body["code_version"])
+                if not saved:
+                    print(f"warning: RF assurance feedback {self.run_id} was not delivered and local "
+                          "diagnostics are unavailable", file=sys.stderr)
 
 
 def get_run(ledger: Path, period: str, run_id: str | None = None) -> dict | None:

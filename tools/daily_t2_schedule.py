@@ -8,10 +8,10 @@ from __future__ import annotations
 
 if __package__:
     from .rf_owner_runtime import (DiagnosticParser, Invocation, exit_cli, observed_entry,
-                                  record_local_error, traceback_facts)
+                                  record_local_error, traceback_facts, warn_local_failure)
 else:
     from rf_owner_runtime import (DiagnosticParser, Invocation, exit_cli, observed_entry,
-                                  record_local_error, traceback_facts)
+                                  record_local_error, traceback_facts, warn_local_failure)
 
 import argparse
 import json
@@ -197,12 +197,14 @@ def run_daily(
         try:
             write_json(report_path, report)
         except OSError as exc:
-            record_local_error("daily_report_write", run_id=run_id, cause_chain=traceback_facts(exc))
+            if not record_local_error("daily_report_write", run_id=run_id, cause_chain=traceback_facts(exc)):
+                warn_local_failure("daily_report_write")
             print(f"warning: could not record report {run_id} ({type(exc).__name__})", file=sys.stderr)
     try:
         write_ledger(ledger_path, run_id, started, report.get("triplet", {}), ok, str(report_path))
     except OSError as exc:
-        record_local_error("daily_ledger_write", run_id=run_id, cause_chain=traceback_facts(exc))
+        if not record_local_error("daily_ledger_write", run_id=run_id, cause_chain=traceback_facts(exc)):
+            warn_local_failure("daily_ledger_write")
         print(f"warning: could not refresh daily ledger {run_id} ({type(exc).__name__})", file=sys.stderr)
     status, freshness = freshness_status(read_ledger(ledger_path), now=started)
     if not ok:
@@ -213,7 +215,8 @@ def run_daily(
                 "exit_code": exit_code,
             })
         except OSError as exc:
-            record_local_error("daily_alert_write", run_id=run_id, cause_chain=traceback_facts(exc))
+            if not record_local_error("daily_alert_write", run_id=run_id, cause_chain=traceback_facts(exc)):
+                warn_local_failure("daily_alert_write")
             print(f"warning: could not record daily alert {run_id} ({type(exc).__name__})", file=sys.stderr)
     print(f"run_id={run_id} ok={ok} outcome={outcome} status={status} detail={detail}")
     return exit_code

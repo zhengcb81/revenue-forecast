@@ -69,18 +69,59 @@ def child_traceback_facts(stderr: str | None, *, source: str | None = None) -> l
 
 _LOG_BYTES = 1024 * 1024
 _LOG_LOCK_WAIT = 1.0
+_LOG_BYTES_ENV = "RF_LOCAL_DIAGNOSTICS_LOG_BYTES"
+_LOG_LOCK_WAIT_ENV = "RF_LOCAL_DIAGNOSTICS_LOCK_WAIT"
+
+
+def _bounded_setting(name: str, default: float, minimum: float, maximum: float, cast):
+    """Read one operator knob, clamped so a bad value can never disable retention."""
+    raw = os.environ.get(name, "").strip()
+    try:
+        value = cast(raw)
+    except (TypeError, ValueError):
+        return default
+    return min(max(value, minimum), maximum)
+
+
+def log_limit_bytes() -> int:
+    """Bounded rotation threshold; dense diagnostics may lower it deliberately."""
+    return int(_bounded_setting(_LOG_BYTES_ENV, _LOG_BYTES, 512, 64 * 1024 * 1024, int))
+
+
+def log_lock_wait_seconds() -> float:
+    """Bounded writer wait so a locked peer can never stall a business call."""
+    return _bounded_setting(_LOG_LOCK_WAIT_ENV, _LOG_LOCK_WAIT, 0.05, 30.0, float)
+
+# A value may continue on the next physical line, and it may reach the log
+# either physically folded or repr-escaped (literal "\\r\\n\\t").
+_CONT = r"(?:[ \t]*(?:\\[rnt]|[\r\n\t])[ \t]*)+"
+_SEP = r"(?:[ \t]+|" + _CONT + r")"
+_VALUE = r"[^\s,;\"'<>]+"
+# Any Authorization header value, whichever scheme or raw token it carries.
 _AUTH = re.compile(
-    r"(?i)\b(bearer|basic)(?:[ \t]+|\r?\n[ \t]+)(?:\r?\n[ \t]+)*"
-    r"[^\s,;\"'<>]+(?:[ \t]*\r?\n[ \t]+[^\r\n]*)*"
+    r"(?i)(\b(?:proxy-)?authorization[\"']?[ \t]*:[ \t]*)"
+    r"(?:[A-Za-z][A-Za-z0-9_.+-]*" + _SEP + r")?" + _VALUE
+    + r"(?:" + _CONT + _VALUE + r")*"
 )
-_COOKIE = re.compile(r"(?im)(\b(?:set-cookie|cookie)[\"']?\s*:\s*)[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*")
-_USERINFO = re.compile(r"(?i)(https?://)[^/@\s\"'<>]+@")
+# A bare "Bearer <token>" without a header name.
+_BEARER = re.compile(r"(?i)\bbearer" + _SEP + _VALUE + r"(?:" + _CONT + _VALUE + r")*")
+# A bare "Basic <token>" only when the token looks like a credential; plain
+# prose such as "Basic earnings per share" must survive untouched.
+_BASIC = re.compile(
+    r"(?i)\bbasic" + _SEP + r"(?=[\w+/=.-]{16,})(?=[^\s,;\"'<>]*[0-9=])"
+    r"[\w+/=.-]{16,}(?:" + _CONT + _VALUE + r")*"
+)
+_COOKIE = re.compile(
+    r"(?im)(\b(?:set-cookie|cookie)[\"']?[ \t]*:[ \t]*)[^\r\n\"']*"
+    r"(?:(?:\\[rnt]|[\r\n\t])[^\r\n\"']*)*"
+)
+_USERINFO = re.compile(r"(?i)([a-z][a-z0-9+.-]*://)[^/@\s\"'<>]+@")
 _CREDENTIAL = re.compile(
     r"(?i)(\b(?:[\w-]*[-_])?(?:api[-_]?key|token|password|secret|credential)\b[\"']?\s*[:=]\s*)"
     r"(?:\"[^\"]*\"|'[^']*'|[^\s&,;<>]+)"
 )
-_CLI_SECRET = re.compile(r"(?i)(--(?:[\w-]*[-_])?(?:api[-_]?key|token|password|secret|credential)\b[\s=]+)[^\s,<>]+")
-_PREFIX = re.compile(r"(?<![\w])(?:sk-|tvly-|ghp_|AIza)[A-Za-z0-9_-]{8,}")
+_CLI_SECRET = re.compile(r"(?i)(--(?:[\w-]*[-_])?(?:api[-_]?key|token|password|secret|credential)\b[\s=]+)[^\s,<>\"']+")
+_PREFIX = re.compile(r"(?<![\w])(?:sk-|tvly-|gh[pousr]_|AIza)[A-Za-z0-9_-]{7,}")
 _SENSITIVE_FIELDS = re.compile(
     r"(?i)(?:authorization|proxy-authorization|cookie|set-cookie|(?:[\w-]*[-_])?"
     r"(?:api[-_]?key|token|password|secret|credential))"
@@ -95,11 +136,13 @@ def is_cli_native_code(value: object) -> bool:
 
 
 def redact_text(value: str) -> str:
-    value = _AUTH.sub(r"\1 [REDACTED]", value)
+    value = _AUTH.sub(r"\1[REDACTED]", value)
     value = _COOKIE.sub(r"\1[REDACTED]", value)
     value = _USERINFO.sub(r"\1[REDACTED]@", value)
     value = _CREDENTIAL.sub(r"\1[REDACTED]", value)
     value = _CLI_SECRET.sub(r"\1[REDACTED]", value)
+    value = _BEARER.sub("[REDACTED]", value)
+    value = _BASIC.sub("[REDACTED]", value)
     return _PREFIX.sub("[REDACTED]", value)
 
 
@@ -319,8 +362,8 @@ def local_failure_copies(identifier: str) -> Iterator[dict]:
             continue
 
 
-def _rotate(active: Path, incoming: int) -> None:
-    if not active.exists() or active.stat().st_size + incoming <= _LOG_BYTES:
+def _rotate(active: Path, incoming: int, limit: int) -> None:
+    if not active.exists() or active.stat().st_size + incoming <= limit:
         return
     oldest, pending, newest, _ = _segments(active)
     if pending.exists():
@@ -342,7 +385,7 @@ def record_local_error(operation: str, **facts: Any) -> bool:
     try:
         path = native_path(state_dir() / "logs" / "runtime-errors.jsonl")
         lock = OwnerFileLock(path.with_suffix(".lock"))
-        deadline = monotonic() + _LOG_LOCK_WAIT
+        deadline = monotonic() + log_lock_wait_seconds()
         while not lock.acquire():
             remaining = deadline - monotonic()
             if remaining <= 0:
@@ -358,7 +401,7 @@ def record_local_error(operation: str, **facts: Any) -> bool:
             })
             data = (json.dumps(entry, ensure_ascii=True) + "\n").encode("ascii")
             try:
-                _rotate(path, len(data))
+                _rotate(path, len(data), log_limit_bytes())
             except OSError as error:
                 entry["rotation_deferred"] = type(error).__name__
                 data = (json.dumps(entry, ensure_ascii=True) + "\n").encode("ascii")

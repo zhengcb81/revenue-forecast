@@ -19,4 +19,5 @@ from rf_forecast.observability.rf_local_diagnostics import (  # noqa: E402
     child_traceback_facts as child_traceback_facts,
     record_local_error as record_local_error,
     traceback_facts as traceback_facts,
+    warn_local_failure as warn_local_failure,
 )
