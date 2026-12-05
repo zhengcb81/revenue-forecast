@@ -26,7 +26,8 @@ def test_management_check_cannot_precede_its_actual_source_capture():
     data = forecast_document()
     for record in data["management_communication_coverage"]:
         if record.get("source_ids"):
-            record["checked_date"] = "2026-06-30"
+            # Well outside the ±24h boundary the clock now tolerates.
+            record["checked_date"] = "2026-05-01"
     with pytest.raises(ForecastInputError, match="source_clock_conflict"):
         run_forecast(data)
 

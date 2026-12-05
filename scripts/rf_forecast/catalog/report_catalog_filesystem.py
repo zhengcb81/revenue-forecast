@@ -17,8 +17,6 @@ from rf_forecast.catalog.report_catalog_research_capture import (
 )
 from rf_forecast.catalog.report_catalog_retained_source import retained_response
 
-MAX_BODY = 262144
-
 
 class FilesystemCatalogRepository:
     """Read a registered report's originals within one catalog request."""
@@ -134,141 +132,8 @@ class FilesystemCatalogRepository:
                  and entries[0]["bytes"] == len(raw)
                  and entries[0].get("sha256") == hashlib.sha256(raw).hexdigest(),
                  "registered source response bytes changed")
-            need(0 < len(body) <= MAX_BODY, "captured source exceeds its byte bound",
-                 "lineage_limit_exceeded")
-            obs.recheck()  # Only this selected response, never shared mutable state.
             return body
-        if recovery.get("source_id") != source["source_id"]:
-            return None
-        run_id = report["run_id"]
-        need(
-            re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,191}", run_id),
-            "registered run basename is invalid",
-        )
-        run = self.__root / "delivery" / run_id
-        owned_unlinked_path(self.__root, run)
-        obs = BoundObservation(run)
-        rows = seal.get("input_observations")
-        need(
-            isinstance(rows, list) and len(rows) <= 4096,
-            "registered source observation manifest is invalid",
-        )
-        assert isinstance(rows, list)
-        selected: dict[str, dict] = {}
-        for row in rows:
-            need(
-                isinstance(row, dict) and isinstance(row.get("artifact"), str),
-                "source observation row is invalid",
-            )
-            key = row["artifact"]
-            need(
-                key not in selected,
-                "source observation manifest has duplicate artifacts",
-            )
-            selected[key] = row
-        # These roles are fixed by the admitted schema, never chosen from a
-        # caller path, a directory scan or a filename supplied by the source.
-        names = {
-            "body": "execution/web-capture-q3-2026/source.markdown",
-            "transport": "execution/web-capture-q3-2026/tool-response.json",
-            "observation": "execution/web-capture-q3-2026/acquisition-observation.json",
-            "event": "execution/company-release-capture-event.json",
-            "source": "execution/company-release-q3-2026-source.json",
-        }
-        blobs: dict[str, bytes] = {}
-        for role, relative in names.items():
-            entry = selected.get("delivery/" + run_id + "/" + relative)
-            need(isinstance(entry, dict), "registered source observation is missing")
-            assert isinstance(entry, dict)
-            if role == "body":
-                need(
-                    type(entry.get("bytes")) is int and 0 < entry["bytes"] <= MAX_BODY,
-                    "captured source exceeds its registered byte bound",
-                    "lineage_limit_exceeded",
-                )
-            raw = obs.read(run / relative)
-            need(
-                type(entry.get("bytes")) is int
-                and entry["bytes"] == len(raw)
-                and entry.get("sha256") == hashlib.sha256(raw).hexdigest(),
-                "registered captured source bytes changed",
-            )
-            blobs[role] = raw
-        body = blobs["body"]
-        need(
-            0 < len(body) <= MAX_BODY,
-            "captured source exceeds its byte bound",
-            "lineage_limit_exceeded",
-        )
-        try:
-            decoded = body.decode("utf-8", errors="strict")
-            parsed = {
-                key: read_recorded_object(value) for key, value in blobs.items() if key != "body"
-            }
-        except (ValueError, UnicodeError) as exc:
-            raise CatalogError(
-                "lineage_evidence_mismatch", "captured source is not strict UTF-8 data"
-            ) from exc
-        capture = source.get("capture", {})
-        need(isinstance(capture, dict), "source capture is not typed metadata")
-        assert isinstance(capture, dict)
-        event = parsed["event"]
-        response = parsed["transport"]
-        observation = parsed["observation"]
-        need(
-            isinstance(response, dict)
-            and isinstance(response.get("results"), list)
-            and len(response["results"]) == 1
-            and response.get("failed_results") == [],
-            "captured source response is not complete",
-        )
-        page = response["results"][0]
-        need(
-            isinstance(page, dict)
-            and page.get("raw_content") == decoded
-            and page.get("url") == source.get("url")
-            and page.get("title") == source.get("title"),
-            "captured source does not bind its actual tool body",
-        )
-        body_sha = hashlib.sha256(body).hexdigest()
-        transport_sha = hashlib.sha256(blobs["transport"]).hexdigest()
-        need(
-            canonical_sha256(parsed["source"])
-            == canonical_sha256(source)
-            == recovery.get("source_record_sha256"),
-            "captured source record differs from registered input",
-        )
-        need(
-            body_sha
-            == capture.get("snapshot_sha256")
-            == recovery.get("snapshot_sha256")
-            == event.get("retrieved_markdown_sha256")
-            and transport_sha
-            == recovery.get("transport_sha256")
-            == event.get("response_artifact_sha256")
-            and canonical_sha256(event)
-            == recovery.get("capture_event_sha256")
-            == capture.get("host_receipt", {}).get("event_sha256"),
-            "captured source registered hashes disagree",
-        )
-        request = event.get("request")
-        need(
-            isinstance(request, dict)
-            and request.get("query_omitted") is True
-            and request.get("urls") == [source.get("url")]
-            and request.get("format") == "markdown"
-            and request == observation.get("request"),
-            "captured source observation targets another source",
-        )
-        need(
-            event.get("request_id")
-            == observation.get("request_id")
-            == response.get("request_id")
-            == capture.get("tool_call_id")
-            and event.get("tool") == observation.get("tool") == capture.get("tool_name")
-            and event.get("raw_artifact_kind")
-            == "tool-returned complete markdown; not raw HTML",
-            "captured source event disagrees with its receipt",
-        )
-        obs.recheck()  # Only the five selected source files, not mutable registry/ledger.
+        # RF-G07: one generic source_evidence manifest binding only; no
+        # hardcoded historical capture filenames are recovered here.
+        return None
         return body

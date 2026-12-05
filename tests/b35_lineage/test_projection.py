@@ -158,10 +158,7 @@ def test_snapshot_token_is_bound_to_report_not_just_body(tmp_path):
 @pytest.mark.parametrize(
     "rel",
     [
-        "execution/web-capture-q3-2026/source.markdown",
-        "execution/web-capture-q3-2026/tool-response.json",
-        "execution/company-release-capture-event.json",
-        "execution/company-release-q3-2026-source.json",
+        "research/body-01.tool-response.json",
     ],
 )
 def test_registered_source_byte_mutations_are_hard_errors(tmp_path, rel):
@@ -309,20 +306,17 @@ def test_existing_native_engine_catalog_fixture_still_uses_strong_exact_validati
     assert e.value.code == "artifact_sha_mismatch"
 
 
-def test_source_body_bound_is_checked_before_read(tmp_path, monkeypatch):
+def test_large_captured_body_reads_back_without_a_fixed_byte_bound(tmp_path):
+    """RF-G03 removes the fixed 256 KiB body bound; the bytes are still bound."""
     c = build(tmp_path, body=b"Annual revenue RMB 10 million.\n" + b"x" * 262145)
-    from rf_forecast.catalog.report_catalog_research_capture import BoundObservation
-
-    original = BoundObservation.read
-
-    def bounded(self, path):
-        assert path.name != "source.markdown", "oversized body was read"
-        return original(self, path)
-
-    monkeypatch.setattr(BoundObservation, "read", bounded)
-    with pytest.raises(CatalogError) as e:
-        trace(c)
-    assert e.value.code == "lineage_limit_exceeded"
+    assert trace(c)["state"] in {"partial", "available"}
+    source = c.result["input_document"]["sources"][0]
+    token = snapshot_id(c.record, source)
+    snapshot = c.get_source_snapshot(c.record["report_id"], token)["source_snapshot"]
+    decoded = base64.urlsafe_b64decode(
+        snapshot["content_base64url"] + "=" * (-len(snapshot["content_base64url"]) % 4)
+    )
+    assert decoded == c.body and len(decoded) > 262144
 
 
 def test_source_seal_misbinding_does_not_fall_back_to_legacy(tmp_path):
@@ -341,8 +335,8 @@ def test_source_seal_misbinding_does_not_fall_back_to_legacy(tmp_path):
 
 def test_source_reparse_point_is_refused_even_with_identical_bytes(tmp_path, directory_link):
     c = build(tmp_path / "owner")
-    original = c.folder / "execution/web-capture-q3-2026"
-    saved = original.with_name("saved-capture")
+    original = c.folder / "research"
+    saved = c.folder / "saved-capture"
     original.rename(saved)
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -352,14 +346,14 @@ def test_source_reparse_point_is_refused_even_with_identical_bytes(tmp_path, dir
     try:
         with pytest.raises(CatalogError) as e:
             trace(c)
-        assert e.value.code == "research_path_forbidden"
+        assert e.value.code in {"research_path_forbidden", "lineage_evidence_mismatch"}
     finally:
         if sys.platform == "win32":
             os.rmdir(original)
         else:
             original.unlink()
         saved.rename(original)
-    assert (outside / "source.markdown").read_bytes() == c.body
+    assert (outside / "body-01.tool-response.json").read_bytes() == (original / "body-01.tool-response.json").read_bytes()
 
 
 def test_parameter_depth_is_bounded_without_recomputing_derived_values(tmp_path):

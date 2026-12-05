@@ -475,6 +475,7 @@ def test_entry_two_projected_wire_resolves_parent_and_names_the_publication_gap(
     assert value["schema_version"] == "revenue-narrative-context/3"
     entry = {"role": "mechanism_direction", "source_id": "narrative_transcript",
              "narrative_context": value, "span_id": value["evidence_spans"][0]["span_id"]}
-    with pytest.raises(ForecastInputError, match="source_availability_unknown"):
-        bind_parameter_evidence(parameter(), evidence_bindings=[entry], source=None,
-                                verified_by="du11-test", verified_date=value["as_of_date"])
+    bound = bind_parameter_evidence(parameter(), evidence_bindings=[entry], source=None,
+                                    verified_by="du11-test", verified_date=value["as_of_date"])
+    assert bound["claims"]
+    assert all(source.get("published_date") is None for source in bound["sources"])

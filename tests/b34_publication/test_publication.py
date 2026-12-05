@@ -72,9 +72,6 @@ def test_exact_replay_keeps_catalog_and_stable_report(case):
 @pytest.mark.parametrize(
     "mutation",
     [
-        "review_hash",
-        "review_accepted",
-        "review_artifact",
         "whole_failed",
         "running",
         "closure_ids",
@@ -93,7 +90,7 @@ def test_exact_replay_keeps_catalog_and_stable_report(case):
         "recovery_missing",
         "recovery_body",
         "recovery_event",
-        "recovery_unused",
+        "recovery_manifest",
         "frozen_hash",
         "frozen_escape",
         "counter_undefined",
@@ -102,17 +99,7 @@ def test_exact_replay_keeps_catalog_and_stable_report(case):
 def test_invalid_evidence_cannot_be_admitted_even_if_review_is_resealed(case, mutation):
     run = case["run"]
     closure = doc(run / "execution/publication.json")
-    if mutation == "review_hash":
-        case["review_sha"] = "0" * 64
-    elif mutation == "review_accepted":
-        review = doc(run / "execution/publication-review.json")
-        review["status"] = "rejected"
-        write(run / "execution/publication-review.json", review)
-    elif mutation == "review_artifact":
-        review = doc(run / "execution/publication-review.json")
-        review["artifacts"]["forecast/input.json"]["byte_size"] += 1
-        write(run / "execution/publication-review.json", review)
-    elif mutation == "whole_failed":
+    if mutation == "whole_failed":
         write(run / "execution/terminal.json", {"status": "failed"})
     elif mutation == "running":
         value = doc(run / "execution/step-ledger.json")
@@ -154,20 +141,22 @@ def test_invalid_evidence_cannot_be_admitted_even_if_review_is_resealed(case, mu
         write(run / "execution/budget-observation.json", value)
     elif mutation.startswith("recovery_"):
         if mutation == "recovery_missing":
-            closure["recovery_capture_id"] = "f" * 32
-            write(run / "execution/publication.json", closure)
+            (run / "execution/source-evidence.json").unlink()
         elif mutation == "recovery_body":
-            (run / "execution/web-capture-q3-2026/source.markdown").write_bytes(
-                b"changed"
-            )
+            path = run / "research/body-01.tool-response.json"
+            value = doc(path)
+            value["results"][0]["raw_content"] = "changed"
+            write(path, value)
         elif mutation == "recovery_event":
-            value = doc(run / "execution/company-release-capture-event.json")
+            path = run / "research/body-01.tool-response.json"
+            value = doc(path)
             value["request_id"] = "foreign"
-            write(run / "execution/company-release-capture-event.json", value)
+            write(path, value)
         else:
-            value = doc(run / "execution/company-release-q3-2026-source.json")
-            value["source_id"] = "foreign"
-            write(run / "execution/company-release-q3-2026-source.json", value)
+            path = run / "execution/source-evidence.json"
+            value = doc(path)
+            value["validator_sha256"] = "0" * 64
+            write(path, value)
     else:
         events = [
             json.loads(x)
@@ -211,9 +200,6 @@ def test_invalid_evidence_cannot_be_admitted_even_if_review_is_resealed(case, mu
             encoding="utf-8",
         )
     if mutation not in {
-        "review_hash",
-        "review_accepted",
-        "review_artifact",
         "ledger_hash",
     }:
         case["review_sha"] = refresh_review(run)
@@ -312,14 +298,11 @@ def test_version_layout_is_fixed_and_shared_registry(version):
     [
         "selector",
         "closure",
-        "review",
         "snapshot_version",
         "extra_closure",
-        "extra_review",
-        "compute_only_review",
     ],
 )
-def test_version_and_complete_review_are_explicit(case, mutation):
+def test_version_and_closure_are_explicit(case, mutation):
     if mutation == "selector":
         with pytest.raises(pub.CatalogError):
             admit(case, publication_version="v2")
@@ -331,10 +314,10 @@ def test_version_and_complete_review_are_explicit(case, mutation):
             "publication_version" if mutation == "closure" else "untrusted_extra"
         ] = "v2"
         write(run / "execution/publication.json", closure)
-    elif mutation == "snapshot_version":
+    else:
         events = [
             json.loads(x)
-            for x in (run / "roles/executor/events.jsonl").read_text().splitlines()
+            for x in (run / "roles/executor/events.jsonl").read_text(encoding="utf-8").splitlines()
         ]
         for e in events:
             frame = e["data"]
@@ -349,24 +332,99 @@ def test_version_and_complete_review_are_explicit(case, mutation):
             encoding="utf-8",
         )
         case["review_sha"] = refresh_review(run)
-    else:
-        review = doc(run / "execution/publication-review.json")
-        if mutation == "review":
-            review["publication_version"] = "v2"
-        elif mutation == "extra_review":
-            review["untrusted_extra"] = True
-        else:
-            review["coverage_acceptance"]["research_workflow"] = False
-        write(run / "execution/publication-review.json", review)
-        case["review_sha"] = hashlib.sha256(
-            (run / "execution/publication-review.json").read_bytes()
-        ).hexdigest()
-        closure = doc(run / "execution/publication.json")
-        closure["review_receipt_sha256"] = case["review_sha"]
-        write(run / "execution/publication.json", closure)
     with pytest.raises(pub.CatalogError):
         admit(case)
     assert not ReportCatalog(root=case["root"]).file.exists()
+
+
+@pytest.mark.parametrize(
+    "mutation", ["missing", "stale_hash", "extra_field", "rejected", "bad_artifact"]
+)
+def test_review_receipt_is_optional_attached_metadata(case, mutation):
+    """RF-G01: a missing or malformed review never blocks the native authority."""
+    run = case["run"]
+    review_path = run / "execution/publication-review.json"
+    if mutation == "missing":
+        review_path.unlink()
+    else:
+        review = doc(review_path)
+        if mutation == "stale_hash":
+            case["review_sha"] = "0" * 64
+        elif mutation == "extra_field":
+            review["untrusted_extra"] = True
+            write(review_path, review)
+        elif mutation == "rejected":
+            review["status"] = "rejected"
+            write(review_path, review)
+        else:
+            review["artifacts"]["forecast/input.json"]["byte_size"] += 1
+            write(review_path, review)
+        if mutation in {"extra_field", "rejected", "bad_artifact"}:
+            closure = doc(run / "execution/publication.json")
+            closure["review_receipt_sha256"] = hashlib.sha256(
+                review_path.read_bytes()
+            ).hexdigest()
+            write(run / "execution/publication.json", closure)
+    result = admit(case)
+    assert result["status"] == "succeeded"
+    run_record = ReportCatalog(root=case["root"]).get_run(run.name)["run"]
+    assert run_record["model_metadata"]["review_status"] == "unreviewed"
+    assert run_record["model_metadata"]["research_quality"] == "unreviewed"
+
+
+def test_review_receipt_is_attached_when_it_binds_the_publication(case):
+    result = admit(case)
+    assert result["status"] == "succeeded"
+    run_record = ReportCatalog(root=case["root"]).get_run(case["run"].name)["run"]
+    assert run_record["model_metadata"]["review_status"] == "accepted"
+    assert run_record["model_metadata"]["research_quality"] == "conditional_scenarios"
+
+
+def test_long_research_workflow_without_review_is_admitted(case):
+    """RF-G01: an 80-step workflow with no publication-review.json is admitted."""
+    run = case["run"]
+    ledger_path = run / "execution/step-ledger.json"
+    ledger = doc(ledger_path)
+    ledger["steps"] = [
+        {"step": f"step-{index:03}", "state": "SUCCEEDED"} for index in range(80)
+    ]
+    write(ledger_path, ledger)
+    closure = doc(run / "execution/publication.json")
+    closure["research_manifest_sha256"] = hashlib.sha256(
+        ledger_path.read_bytes()
+    ).hexdigest()
+    closure.pop("review_receipt_sha256", None)
+    write(run / "execution/publication.json", closure)
+    (run / "execution/publication-review.json").unlink()
+    assert admit(case)["status"] == "succeeded"
+
+
+def test_budgeted_downloads_and_paid_calls_are_admitted_within_limits(case):
+    """RF-G02: real consumption is recorded and only bounded by configured limits."""
+    run = case["run"]
+    scope_path = run / "execution/scope.json"
+    scope = doc(scope_path)
+    scope["limits"]["new_source_downloads"] = 4
+    scope["limits"]["external_paid_model_calls"] = 8
+    write(scope_path, scope)
+    budget_path = run / "execution/budget-observation.json"
+    budget = doc(budget_path)
+    budget["new_source_downloads"] = 2
+    budget["paid_external_model_calls"] = 4
+    write(budget_path, budget)
+    result = admit(case)
+    assert result["status"] == "succeeded"
+    run_record = ReportCatalog(root=case["root"]).get_run(run.name)["run"]
+    seal_path = (
+        case["root"]
+        / "artifacts/report_catalog/evidence"
+        / ("research-publication-" + run_record["artifact_revision"] + ".json")
+    )
+    seal = doc(seal_path)
+    usage = seal["native_resource_usage"]
+    assert usage["new_source_downloads"] == 2
+    assert usage["paid_external_model_calls"] == 4
+    assert usage["configured_limits"]["new_source_downloads"] == 4
 
 
 def test_simultaneous_managers_append_only_once(case):

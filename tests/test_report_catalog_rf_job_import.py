@@ -1117,3 +1117,90 @@ def test_stockwiki_public_adapters_round_trip_real_process_dtos(tmp_path: Path) 
     assert proof["receipt_sha256"] == canonical_sha256({
         key: value for key, value in proof.items() if key != "receipt_sha256"
     })
+
+
+def _reseal(bundle: dict) -> dict:
+    payload = {
+        key: value
+        for key, value in bundle.items()
+        if key not in {"bundle_sha256", "export_id"}
+    }
+    digest = canonical_sha256(payload)
+    bundle["bundle_sha256"] = digest
+    bundle["export_id"] = f"urn:company-wiki:source-export:sha256:{digest}"
+    return bundle
+
+
+def test_source_export_tolerates_extension_fields_and_evidence_spans() -> None:
+    """RF-G06: tolerant reader accepts new CWP fields and populated spans."""
+    ref = _source_ref()
+    bundle = _source_bundle(ref)
+    bundle["manifests"][0]["cwp_added_field"] = "tolerated"
+    bundle["new_envelope_field"] = {"note": "tolerated"}
+    bundle["evidence_spans"] = [
+        {
+            "schema_version": "1.0.0",
+            "span_id": "span-0001",
+            "raw_text": "Management targets FY2027 revenue of USD 144 million.",
+            "output_sha256": hashlib.sha256(b"span").hexdigest(),
+        }
+    ]
+    bundle["counts"] = {"source_manifests": 1, "evidence_spans": 1}
+    _reseal(bundle)
+    manifest = validate_source_export(bundle, ref)
+    assert manifest["source_id"] == ref["source_id"]
+    assert manifest["cwp_added_field"] == "tolerated"
+
+
+def test_ten_mebibyte_export_package_is_not_size_capped() -> None:
+    """RF-G06: the 8 MiB export ceiling is gone; the payload validates intact."""
+    ref = _source_ref()
+    bundle = _source_bundle(ref)
+    bundle["evidence_spans"] = [
+        {"schema_version": "1.0.0", "span_id": "span-big", "raw_text": "x" * (10 * 1024 * 1024)}
+    ]
+    bundle["counts"] = {"source_manifests": 1, "evidence_spans": 1}
+    _reseal(bundle)
+    assert len(json.dumps(bundle)) > 8 * 1024 * 1024
+    assert validate_source_export(bundle, ref)["byte_size"] == ref["byte_size"]
+
+
+def test_source_export_still_rejects_wrong_counts() -> None:
+    ref = _source_ref()
+    bundle = _source_bundle(ref)
+    bundle["evidence_spans"] = [{"schema_version": "1.0.0", "span_id": "span-0001"}]
+    bundle["counts"] = {"source_manifests": 1, "evidence_spans": 0}
+    _reseal(bundle)
+    with pytest.raises(CatalogError, match="counts differ"):
+        validate_source_export(bundle, ref)
+
+
+def test_deployment_accepts_a_larger_export_response_budget(tmp_path: Path) -> None:
+    """RF-G06: max_output_bytes is no longer capped at 8 MiB by the importer."""
+    code_root = tmp_path / "cwp"
+    cli_dir = code_root / "src" / "company_wiki" / "source_catalog"
+    cli_dir.mkdir(parents=True)
+    (cli_dir / "source_export_v2_cli.py").write_text("# fixed CWP CLI\n", encoding="utf-8")
+    catalog_config = tmp_path / "catalog.yaml"
+    catalog_config.write_text("catalog: synthetic\n", encoding="utf-8")
+    bridge_config = tmp_path / "bridge.json"
+    bridge_config.write_text("{}\n", encoding="utf-8")
+    deployment_path = tmp_path / "deployment.json"
+    deployment_path.write_text(
+        json.dumps(
+            {
+                "schema_version": job_import.DEPLOYMENT_SCHEMA,
+                "company_wiki": {
+                    "python": sys.executable,
+                    "code_root": str(code_root),
+                    "catalog_config": str(catalog_config),
+                    "timeout_seconds": 30,
+                    "max_output_bytes": 16 * 1024 * 1024,
+                },
+                "stockwiki_bridge_config": str(bridge_config),
+            }
+        ),
+        encoding="utf-8",
+    )
+    deployment = job_import.load_job_import_deployment(deployment_path)
+    assert deployment.company_wiki.max_output_bytes == 16 * 1024 * 1024

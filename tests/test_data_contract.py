@@ -709,15 +709,17 @@ class DataContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ForecastInputError, "does not match"):
             validate_document(data)
 
-    def test_research_coverage_requires_all_nine_dimensions(self) -> None:
+    def test_research_coverage_records_missing_dimension_as_gap(self) -> None:
         data = valid_document()
-        data["research_coverage"].pop()
-        with self.assertRaisesRegex(
-            ForecastInputError, "at least nine core dimensions"
-        ):
-            validate_document(data)
+        missing = data["research_coverage"].pop()["dimension"]
+        validated = validate_document(data)
+        coverage = validated["research_coverage"]
+        assert missing in coverage["missing_dimensions"]
+        assert any(
+            message == f"{missing}: not_checked" for message in coverage["gap_messages"]
+        )
 
-    def test_research_modeled_driver_must_be_used(self) -> None:
+    def test_research_unmodeled_parameter_is_recorded_not_refused(self) -> None:
         data = valid_document()
         record = next(
             item
@@ -731,10 +733,9 @@ class DataContractTests(unittest.TestCase):
                 "source_ids": ["filing"],
             }
         )
-        with self.assertRaisesRegex(
-            ForecastInputError, "not used by the revenue model"
-        ):
-            validate_document(data)
+        validated = validate_document(data)
+        coverage = validated["research_coverage"]
+        assert coverage["unmodeled_parameter_ids"] == ["a_growth_2026_base"]
 
     def test_research_immaterial_dimension_cannot_map_parameters(self) -> None:
         data = valid_document()

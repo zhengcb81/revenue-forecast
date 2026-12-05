@@ -217,7 +217,7 @@ def open_source_version_v2(
     *, source_ref: dict[str, Any], catalog_config: Path,
     as_of_date: str, expected_fiscal_year: int | None,
     timeout_seconds: float = 30.0, source_reader_receipt_version: str = "2.1",
-    reader_command: tuple[str, ...] | None = None,
+    reader_command: tuple[str, ...] | None = None, reverify_bytes: bool = False,
 ) -> VerifiedOriginalRead:
     """Return one immutable verified read; historical tuple unpack remains supported."""
     version = validate_source_reader_receipt_version(source_reader_receipt_version)
@@ -235,7 +235,10 @@ def open_source_version_v2(
     try:
         return verify_original_read(body=opened.stdout, source_ref=source_ref, receipt=bare_receipt,
             manifest=receipt.get("manifest"), as_of=as_of, expected_fiscal_year=expected_fiscal_year,
-            expected_receipt_version=version)
+            expected_receipt_version=version,
+            # Only the internal CWP CLI read may trust its verified receipt; an
+            # external reader command always gets the full byte re-hash.
+            reverify_bytes=reverify_bytes or reader_command is not None)
     except OriginalProvenanceError as exc:
         raise SourceVersionTransportError(str(exc),
             source_failure_reason=validated_source_failure_reason(str(exc).partition(":")[0])) from exc

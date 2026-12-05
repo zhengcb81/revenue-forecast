@@ -126,6 +126,8 @@ def test_verified_open_and_forecast_accept_optional_diagnostics(tmp_path, diagno
 
 
 def test_same_size_tampered_bytes_are_rejected(monkeypatch, tmp_path):
+    """RF-G14: the trusted CWP read trusts its verified receipt by default and
+    re-hashes only when the operator asks for ``--reverify-bytes``."""
     receipt = _receipt()
 
     def fake_run(command, **_kwargs):
@@ -134,8 +136,10 @@ def test_same_size_tampered_bytes_are_rejected(monkeypatch, tmp_path):
         )
 
     monkeypatch.setattr("subprocess.run", fake_run)
+    trusted = _open(tmp_path)
+    assert trusted.body == BODY[:-1] + b"X"
     with pytest.raises(_reader().SourceVersionTransportError, match="SHA-256") as caught:
-        _open(tmp_path)
+        _open(tmp_path, reverify_bytes=True)
     assert caught.value.source_failure_reason == "source_bytes_mismatch"
 
 

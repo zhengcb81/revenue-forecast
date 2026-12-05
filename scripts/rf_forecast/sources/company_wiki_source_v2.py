@@ -64,7 +64,8 @@ def _validate_candidate(
     if candidate.get("status") == "source_candidate":
         expected_fields = {"status", "source_ref", "byte_verification", "document_kind",
                            "fiscal_year", "fiscal_period", "resolution_outcome", "download_events"}
-        if set(candidate) != expected_fields:
+        # RF-G14: new CWP candidate fields are tolerated; required ones still bind.
+        if not expected_fields <= set(candidate):
             raise CompanyWikiSourceError("v2 source candidate fields are invalid")
         _same(candidate["byte_verification"], "pending_verified_open", "byte verification")
         for field in ("document_kind", "fiscal_year", "fiscal_period"):

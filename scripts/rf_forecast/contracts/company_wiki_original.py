@@ -138,7 +138,8 @@ def _aware_datetime(value: Any, label: str) -> datetime:
 
 
 def _validate_ref_schema(ref: dict[str, Any]) -> None:
-    if set(ref) != _REF_FIELDS or ref.get("schema_version") != "2.0":
+    # RF-G14: tolerant reader; new CWP fields are carried through.
+    if not _REF_FIELDS <= set(ref) or ref.get("schema_version") != "2.0":
         raise OriginalProvenanceError("source_ref fields/schema are unsupported")
 
 
@@ -159,6 +160,8 @@ def _validate_ref_digest_and_size(ref: dict[str, Any]) -> None:
 def validate_ref(source_ref: Any) -> dict[str, Any]:
     ref = _object(source_ref, "source_ref")
     _validate_ref_schema(ref)
+    if has_original_location_fields(ref):
+        raise OriginalProvenanceError("source_ref contains a storage location")
     _validate_ref_metadata(ref)
     _validate_ref_digest_and_size(ref)
     return ref
@@ -253,6 +256,7 @@ def _validate_manifest_dates(
     period_end = manifest.get("period_end")
     if (
         period_end is not None
+        and information.available_by is not None
         and _iso_date(period_end, "source manifest period_end")
         > information.available_by
     ):
@@ -284,8 +288,11 @@ def validate_manifest(
     current_read_at: str | None = None,
 ) -> tuple[dict[str, Any], InformationEligibility]:
     manifest = _object(manifest_value, "source_manifest")
-    if set(manifest) != _MANIFEST_FIELDS:
+    # RF-G14: required CWP manifest fields must exist; extensions are tolerated.
+    if not _MANIFEST_FIELDS <= set(manifest):
         raise OriginalProvenanceError("source manifest fields are invalid")
+    if has_original_location_fields(manifest):
+        raise OriginalProvenanceError("source manifest contains a storage location")
     _validate_manifest_identity(manifest, ref)
     _validate_manifest_metadata(manifest)
     published = _validate_manifest_dates(
@@ -338,7 +345,15 @@ class VerifiedOriginalRead:
 def verify_original_read(*, body: bytes, source_ref: dict, receipt: dict,
                          manifest: dict, as_of: date,
                          expected_fiscal_year: Any = _UNSPECIFIED_YEAR,
-                         expected_receipt_version: str | None = None) -> VerifiedOriginalRead:
+                         expected_receipt_version: str | None = None,
+                         reverify_bytes: bool = True) -> VerifiedOriginalRead:
+    """Trust the already verified read receipt only where the caller declares it.
+
+    The trusted CWP CLI path supplies bytes whose ``read_receipt`` was verified
+    upstream and passes ``reverify_bytes=False``; re-hashing a whole (possibly
+    100 MB) original is redundant there. Every other byte source keeps the full
+    SHA-256 check, and ``--reverify-bytes`` restores it explicitly.
+    """
     ref = validate_ref(source_ref)
     read = validate_receipt(receipt, ref, expected_version=expected_receipt_version)
     observed, information = validate_manifest(manifest, ref, as_of,
@@ -346,7 +361,9 @@ def verify_original_read(*, body: bytes, source_ref: dict, receipt: dict,
     if expected_fiscal_year is not _UNSPECIFIED_YEAR:
         if type(observed["fiscal_year"]) is not type(expected_fiscal_year) or observed["fiscal_year"] != expected_fiscal_year:
             raise OriginalProvenanceError("fiscal_year_mismatch: source manifest fiscal_year mismatch")
-    if not isinstance(body, bytes) or len(body) != ref["byte_size"] or hashlib.sha256(body).hexdigest() != ref["content_sha256"]:
+    if not isinstance(body, bytes) or len(body) != ref["byte_size"]:
+        raise OriginalProvenanceError("source_bytes_mismatch: source bytes SHA-256/size mismatch")
+    if reverify_bytes and hashlib.sha256(body).hexdigest() != ref["content_sha256"]:
         raise OriginalProvenanceError("source_bytes_mismatch: source bytes SHA-256/size mismatch")
     result = object.__new__(VerifiedOriginalRead)
     for key, value in (("body", body), ("_ref", ref), ("_receipt", read), ("_manifest", observed),
@@ -356,9 +373,23 @@ def verify_original_read(*, body: bytes, source_ref: dict, receipt: dict,
     return result
 
 
-def has_original_location_fields(metadata: dict[str, Any]) -> bool:
-    """The public original-reference envelope carries no private path."""
-    return not _FORBIDDEN_LOCATION_FIELDS.isdisjoint(metadata)
+def has_original_location_fields(metadata: Any) -> bool:
+    """The public original-reference envelope carries no private path, at any depth.
+
+    RF-G14 makes the readers tolerant of new CWP fields, so the location guard
+    must walk the whole structure instead of only its top-level keys.
+    """
+    pending = [metadata]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict):
+            if not _FORBIDDEN_LOCATION_FIELDS.isdisjoint(value):
+                return True
+            pending.extend(value.keys())
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
+    return False
 
 
 def is_original_resolution_outcome(value: Any) -> bool:

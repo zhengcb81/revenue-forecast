@@ -160,8 +160,9 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
     publication.add_argument("--recorder-sha256", required=True)
     publication.add_argument(
         "--review-receipt-sha256",
-        required=True,
-        help="trusted operator SHA256 of the exact completed independent-review receipt",
+        default=None,
+        help="optional trusted operator SHA256 of a completed independent-review receipt; "
+        "a missing or non-binding receipt only marks the publication unreviewed",
     )
     publication.add_argument("--identity-anchor-capture-id", required=True)
     publication.add_argument(

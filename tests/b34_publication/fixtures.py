@@ -39,6 +39,12 @@ from rf_forecast.reporting.forecast_application import run_forecast  # noqa:E402
 from rf_forecast.reporting.revenue_backtest import create_snapshot  # noqa:E402
 from rf_forecast.reporting.revenue_report import render_markdown  # noqa:E402
 import rf_forecast.catalog.report_catalog_research_publication as pub  # noqa:E402
+from rf_forecast.catalog.report_catalog_retained_source import EVENT_KIND  # noqa:E402
+from rf_forecast.catalog.report_catalog_research_publication_sources import (  # noqa:E402
+    NATIVE_MODULES,
+    SCHEMA as SOURCE_EVIDENCE_SCHEMA,
+    validator_program,
+)
 
 RECOVERY = "e" * 32
 VALIDATE = "1" * 32
@@ -171,12 +177,12 @@ def build(root, monkeypatch, *, real_recorder=False, version="v1"):
     (run / "execution/terminal.json").unlink()
     scope = doc(run / "execution/scope.json")
     anchor = anchor_result["source"]
-    write(run / "execution/annual2025-source-record.json", anchor)
-    web = run / "execution/web-capture-q3-2026"
-    web.mkdir()
-    body = b"Controlled official company release: synthetic operating reference, not real research."
+    body = b"Complete synthetic official company release body for the generic source-evidence profile."
     url = "https://www.wuxiapptec.com/news/controlled-fixture"
+    request_id = "controlled-tool-request"
     response = {
+        "request_id": request_id,
+        "failed_results": [],
         "results": [
             {
                 "url": url,
@@ -184,58 +190,36 @@ def build(root, monkeypatch, *, real_recorder=False, version="v1"):
                 "raw_content": body.decode(),
             }
         ],
-        "failed_results": [],
-        "request_id": "controlled-tool-request",
     }
-    (web / "source.markdown").write_bytes(body)
-    (web / "tool-response.json").write_bytes(raw_json(response))
+    (run / "research").mkdir(exist_ok=True)
+    relative = "research/body-01.tool-response.json"
+    transport = raw_json(response)
+    (run / relative).write_bytes(transport)
     base_time = datetime.fromisoformat(native_events(run)[-1]["data"]["finished_at"])
-    observed_at = base_time + timedelta(seconds=1)
-    observed = observed_at.isoformat()
-    capture_day = observed_at.date().isoformat()
-    request = {"urls": [url], "format": "markdown", "query_omitted": True}
-    observation = {
-        "request_id": response["request_id"],
-        "tool": "controlled-web-tool",
-        "request": request,
-    }
-    write(web / "acquisition-observation.json", observation)
-    event = {
-        "tool": observation["tool"],
-        "request_id": response["request_id"],
-        "request": request,
-        "response_artifact_sha256": hashlib.sha256(
-            (web / "tool-response.json").read_bytes()
-        ).hexdigest(),
-        "retrieved_markdown_sha256": hashlib.sha256(body).hexdigest(),
-        "recorded_at": observed,
-        "raw_artifact_kind": "tool-returned complete markdown; not raw HTML",
-    }
-    write(run / "execution/company-release-capture-event.json", event)
-    host = build_host_receipt(
-        issuer="controlled-fixture",
-        environment="synthetic test",
-        tool_name=event["tool"],
-        action="extract_page",
-        event_sha256=canonical_sha256(event),
-        timestamp=observed,
-    )
+    capture_day = (base_time + timedelta(seconds=1)).date().isoformat()
     cap = {
         "capture_schema_version": "1.0",
         "capture_method": "api_response",
-        "tool_name": event["tool"],
-        "tool_call_id": response["request_id"],
+        "tool_name": "tavily_extract",
+        "tool_call_id": request_id,
         "captured_date": capture_day,
         "snapshot_sha256": hashlib.sha256(body).hexdigest(),
         "content_treatment": "untrusted_data_only",
         "prompt_injection_status": "not_detected",
-        "host_receipt": host,
     }
+    cap["host_receipt"] = build_host_receipt(
+        issuer="controlled-fixture",
+        environment="synthetic test",
+        tool_name="tavily_extract",
+        action="tool_body_read",
+        event_sha256=hashlib.sha256(transport).hexdigest(),
+        timestamp=capture_day,
+    )
     cap["receipt_sha256"] = canonical_sha256(cap)
     source = {
         "source_id": "controlled_release",
         "source_type": "company_release",
-        "title": response["results"][0]["title"],
+        "title": "Controlled synthetic release",
         "publisher": "Controlled source fixture",
         "url": url,
         "published_date": "2026-10-26",
@@ -243,44 +227,6 @@ def build(root, monkeypatch, *, real_recorder=False, version="v1"):
         "page_or_section": "Controlled native contract",
         "capture": cap,
     }
-    write(run / "execution/company-release-q3-2026-source.json", source)
-    builder = run / "execution/build_live_release_source.py"
-    builder.write_text(
-        "# Retained synthetic builder is never executed as admission authority\n",
-        encoding="utf-8",
-    )
-    command = [sys.executable, "-B", str(builder)]
-    args = {
-        "--web-body": web / "source.markdown",
-        "--web-response": web / "tool-response.json",
-        "--web-observation": web / "acquisition-observation.json",
-        "--annual-source": run / "execution/annual2025-source-record.json",
-        "--output": run / "execution/company-release-q3-2026-source.json",
-    }
-    inputs = {}
-    for flag, path in args.items():
-        command += [flag, str(path)]
-        if flag != "--output":
-            inputs[len(command) - 1] = path
-    template = native_events(run)[-1]["data"]
-    output = {
-        "status": "source_record_validated",
-        "sources_validated": [anchor["source_id"], source["source_id"]],
-        "source": source,
-        "body_bytes": len(body),
-        "transport_bytes": len((web / "tool-response.json").read_bytes()),
-    }
-    recovery = freeze_frame(
-        run,
-        template,
-        RECOVERY,
-        command,
-        inputs,
-        (base_time + timedelta(seconds=2)).isoformat(),
-        (base_time + timedelta(seconds=3)).isoformat(),
-        raw_json(output),
-    )
-    save_events(run, native_events(run) + recovery)
     data = forecast_document()
     data.update(
         company_name="药明康德",
@@ -315,6 +261,61 @@ def build(root, monkeypatch, *, real_recorder=False, version="v1"):
     forecast = (run / layout["input"]).parent
     forecast.mkdir(parents=True)
     write(forecast / "input.json", data)
+    # RF-G07: one generic source_evidence manifest binds the retained official
+    # bytes. No historical Q3-2026 capture filenames are recovered by name.
+    program = run / "execution/source_validation.py"
+    program.write_text(validator_program(ROOT.as_posix()), encoding="utf-8")
+    template = native_events(run)[-1]["data"]
+    source_ids = [anchor["source_id"], source["source_id"]]
+    validation_frame = freeze_frame(
+        run,
+        template,
+        RECOVERY,
+        [sys.executable, "-B", str(program), str(forecast / "input.json")],
+        {2: program, 3: forecast / "input.json"},
+        (base_time + timedelta(seconds=2)).isoformat(),
+        (base_time + timedelta(seconds=3)).isoformat(),
+        raw_json(
+            {
+                "status": "SOURCE_VALIDATED",
+                "source_ids": source_ids,
+                "code_root": ROOT.as_posix(),
+                "external_attestation": False,
+            }
+        ),
+    )
+    save_events(run, native_events(run) + validation_frame)
+    write(
+        run / "execution/source-evidence.json",
+        {
+            "schema_version": SOURCE_EVIDENCE_SCHEMA,
+            "run_id": run.name,
+            "publication_version": version,
+            "capture_id": RECOVERY,
+            "validator_sha256": hashlib.sha256(program.read_bytes()).hexdigest(),
+            "native_modules": {
+                name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+                for name in NATIVE_MODULES
+            },
+            "sources": [
+                {
+                    "source_id": anchor["source_id"],
+                    "kind": "company_wiki_anchor",
+                    "source_record_sha256": canonical_sha256(anchor),
+                },
+                {
+                    "source_id": source["source_id"],
+                    "kind": "retained_tool_response",
+                    "source_record_sha256": canonical_sha256(source),
+                    "response_artifact": relative,
+                    "transport_sha256": hashlib.sha256(transport).hexdigest(),
+                    "snapshot_sha256": hashlib.sha256(body).hexdigest(),
+                    "event_reference_kind": EVENT_KIND,
+                    "event_sha256": hashlib.sha256(transport).hexdigest(),
+                },
+            ],
+        },
+    )
     (run / "snapshots").mkdir()
     (run / "registry").mkdir()
     registry = run / "registry/publications.jsonl"

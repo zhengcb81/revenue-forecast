@@ -20,7 +20,6 @@ from typing import TYPE_CHECKING, Any, Callable, cast
 from rf_forecast.catalog.report_catalog_common import CatalogError, assert_pathless
 from rf_forecast.catalog.report_catalog_research_capture import (
     HEX,
-    MAX_FILE,
     matches_capture_path,
 )
 from rf_forecast.catalog.report_catalog_research_capture import (
@@ -587,7 +586,6 @@ def import_research_attempt(
         )
 
     def check_freshness() -> None:
-        obs.recheck()
         _require(
             identity_resolver(entity_id) == identity,
             "identity_unverified",
@@ -608,8 +606,6 @@ def import_research_attempt(
                 "source identity binding changed before admission",
             )
 
-        obs.recheck()
-
     summary["company"] = {
         "entity_id": entity_id,
         "listing_id": listing_id,
@@ -628,11 +624,6 @@ def import_research_attempt(
         )
         + "\n"
     ).encode("utf-8")
-    _require(
-        len(body) <= MAX_FILE,
-        "research_evidence_invalid",
-        "sealed facts exceed their byte bound",
-    )
     seal_sha = _sha(body)
     managed = (catalog.root / "artifacts/report_catalog").resolve()
     _require(
@@ -642,7 +633,6 @@ def import_research_attempt(
     )
     attempt_id = summary["attempt_id"]
     # No directory or lock is created until evidence and the initial identity lookup pass.
-    obs.recheck()
     managed.mkdir(parents=True, exist_ok=True)
     lock = managed / "research-attempt-import.lock"
     fd = _admission_lock(catalog.root, lock)
@@ -672,7 +662,6 @@ def import_research_attempt(
             catalog.get_attempt(run_id, attempt_id)
             check_freshness()
             return _public_receipt(line, run_id, attempt_id, seal_sha)
-        obs.recheck()
         _require(
             identity_resolver(entity_id) == identity,
             "identity_unverified",
@@ -683,7 +672,6 @@ def import_research_attempt(
         _not_linked(catalog.root, evidence_dir)
         seal = evidence_dir / ("research-attempt-" + seal_sha + ".json")
         _publish_seal(catalog.root, seal, body)
-        obs.recheck()
         company = {
             "entity_id": entity_id,
             "listing_id": listing_id,

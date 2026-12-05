@@ -90,6 +90,10 @@ def management_ledger_content(ledger: dict, authored_coverage: list[dict]) -> di
                        if key != "communications_checked"}}
 
 
+def _public_communication_row(row: dict) -> dict:
+    return {key: value for key, value in row.items() if key != "coverage_diagnostic"}
+
+
 def current_management_communications(result: dict) -> list[dict]:
     """Read current scope diagnostics from an already verified result's inputs."""
     published = result["management_target_coverage"]["communications"]
@@ -103,16 +107,40 @@ def current_management_communications(result: dict) -> list[dict]:
     issuer_sources = _issuer_evidence_sources(data, parameters, claims)
     rows = []
     for row in published:
+        authored = original.get(row["category"])
+        view = _public_communication_row(row)
+        if authored is None:
+            # RF-G12: a category the author never supplied stays as published
+            # (not_checked) instead of failing the report or the publication.
+            rows.append(view)
+            continue
         status, diagnostic = _communication_assessment(
-            original[row["category"]], sources, data["as_of_date"], issuer_sources,
+            authored, sources, data["as_of_date"], issuer_sources,
             data.get("audit_communication_coverage", False),
         )
-        view = {key: value for key, value in row.items() if key != "coverage_diagnostic"}
         view["status"] = status
         if diagnostic is not None:
             view["coverage_diagnostic"] = diagnostic
         rows.append(view)
     return rows
+
+
+def _fill_missing_communication_categories(
+    normalized: dict[str, dict[str, Any]], as_of: Any, gap_messages: list[str],
+) -> None:
+    """RF-G12: a never-communicated category is an honest ``not_checked`` gap."""
+    for category in MANAGEMENT_COMMUNICATION_CATEGORIES:
+        if category in normalized:
+            continue
+        normalized[category] = {
+            "category": category,
+            "status": "not_checked",
+            "source_ids": [],
+            "checked_date": as_of.isoformat(),
+            "conclusion": "not_checked",
+            "material_revenue_target_ids": [],
+        }
+        gap_messages.append(f"management_communication:{category}: not_checked")
 
 
 def validate_management_target_coverage(
@@ -127,10 +155,6 @@ def validate_management_target_coverage(
     coverage = data.get("management_communication_coverage")
     require(
         isinstance(coverage, list), "management_communication_coverage must be a list"
-    )
-    require(
-        len(coverage) == len(MANAGEMENT_COMMUNICATION_CATEGORIES),
-        "management_communication_coverage must contain every required category",
     )
     normalized_coverage: dict[str, dict[str, Any]] = {}
     coverage_gaps: list[str] = []
@@ -216,41 +240,40 @@ def validate_management_target_coverage(
                 f"{status} management communication requires rationale: {category}",
             )
             if status == "not_available":
-                require(
-                    isinstance(record.get("search_description"), str)
-                    and record["search_description"].strip(),
-                    f"not_available communication requires search_description: {category}",
-                )
+                # RF-G12: a non-empty rationale is the only hard requirement for
+                # a declared absence. The search receipt is an optional
+                # strengthening fact and is validated only when supplied.
                 search_event = record.get("search_event")
-                require(
-                    isinstance(search_event, dict),
-                    f"not_available communication requires a machine-generated search_event: {category}",
-                )
-                require(
-                    isinstance(search_event.get("query_scope"), str)
-                    and search_event["query_scope"].strip(),
-                    f"search_event.query_scope is required: {category}",
-                )
-                require(
-                    isinstance(search_event.get("query_time"), str)
-                    and search_event["query_time"].strip(),
-                    f"search_event.query_time is required: {category}",
-                )
-                require(
-                    isinstance(search_event.get("event_ids"), list)
-                    and bool(search_event["event_ids"]),
-                    f"search_event.event_ids must be non-empty: {category}",
-                )
-                require(
-                    isinstance(search_event.get("generated_by"), str)
-                    and search_event["generated_by"].strip(),
-                    f"search_event.generated_by is required: {category}",
-                )
-                require(
-                    isinstance(search_event.get("event_sha256"), str)
-                    and search_event["event_sha256"].strip(),
-                    f"search_event.event_sha256 is required: {category}",
-                )
+                if search_event is not None:
+                    require(
+                        isinstance(search_event, dict),
+                        f"not_available communication search_event must be an object: {category}",
+                    )
+                    require(
+                        isinstance(search_event.get("query_scope"), str)
+                        and search_event["query_scope"].strip(),
+                        f"search_event.query_scope is required: {category}",
+                    )
+                    require(
+                        isinstance(search_event.get("query_time"), str)
+                        and search_event["query_time"].strip(),
+                        f"search_event.query_time is required: {category}",
+                    )
+                    require(
+                        isinstance(search_event.get("event_ids"), list)
+                        and bool(search_event["event_ids"]),
+                        f"search_event.event_ids must be non-empty: {category}",
+                    )
+                    require(
+                        isinstance(search_event.get("generated_by"), str)
+                        and search_event["generated_by"].strip(),
+                        f"search_event.generated_by is required: {category}",
+                    )
+                    require(
+                        isinstance(search_event.get("event_sha256"), str)
+                        and search_event["event_sha256"].strip(),
+                        f"search_event.event_sha256 is required: {category}",
+                    )
             if status == "not_applicable":
                 require(
                     isinstance(record.get("reason_code"), str)
@@ -770,6 +793,7 @@ def validate_management_target_coverage(
         referenced_target_ids == set(normalized_targets),
         "management communication target IDs must match management_targets exactly",
     )
+    _fill_missing_communication_categories(normalized_coverage, as_of, gap_messages)
     records = [
         normalized_coverage[category]
         for category in MANAGEMENT_COMMUNICATION_CATEGORIES

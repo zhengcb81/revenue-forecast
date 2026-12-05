@@ -546,27 +546,37 @@ def test_real_isolated_stockwiki_public_alias_accepts_single_record_anchor(
         assert execute() == first
 
 
-def test_final_guard_rechecks_retained_capture_after_local_validation(
-    root_case, monkeypatch
-):
-    root, run, result = root_case
-    original = ReportCatalog.verify_attempt_evidence
+def test_publication_seal_binds_the_bytes_it_read(root_case, monkeypatch):
+    """RF-G03 removes the second whole-evidence read; the seal stays honest.
+
+    A file changed after validation is no longer re-read at append, but the
+    admission seal still records the SHA of the bytes that were admitted.
+    """
+    root, run, _ = root_case
+    target = run / "roles/executor/commands" / ANCHOR / "stdout.txt"
+    expected = hashlib.sha256(target.read_bytes()).hexdigest()
+    verify = ReportCatalog.verify_attempt_evidence
 
     def change_after_validation(self, attempt):
-        original(self, attempt)
-        (run / "roles/executor/commands" / ANCHOR / "stdout.txt").write_bytes(
-            b"changed source record"
-        )
+        verify(self, attempt)
+        target.write_bytes(b"changed source record")
 
-    monkeypatch.setattr(
-        ReportCatalog, "verify_attempt_evidence", change_after_validation
-    )
-    with pytest.raises(CatalogError, match="changed"):
-        bound_admit(root, run)
-    assert not ReportCatalog(root=root).file.exists()
+    monkeypatch.setattr(ReportCatalog, "verify_attempt_evidence", change_after_validation)
+    receipt = bound_admit(root, run)
+    assert receipt["evidence_sha256"]
+    seals = list((root / "artifacts/report_catalog/evidence").glob("research-attempt-*.json"))
+    assert len(seals) == 1
+    sealed = doc(seals[0])
+    observed = [
+        row
+        for row in sealed["input_observations"]
+        if row["artifact"].endswith(f"roles/executor/commands/{ANCHOR}/stdout.txt")
+    ]
+    assert len(observed) == 1 and observed[0]["sha256"] == expected
 
 
-def test_final_guard_rechecks_retained_probe_after_last_alias_lookup(root_case):
+def test_retained_probe_is_not_resealed_after_a_last_alias_change(root_case):
+    """The same RF-G03 rule for a probe mutated during the final alias lookup."""
     root, run, _ = root_case
     pin_deployment(root, run)
     calls = 0
@@ -578,14 +588,13 @@ def test_final_guard_rechecks_retained_probe_after_last_alias_lookup(root_case):
             (run / "roles/executor/commands" / PROBE / "stdout.txt").write_bytes(b"drift")
         return controlled_alias(entity, query, ref, identity, operation_as_of=operation_as_of)
 
-    with pytest.raises(CatalogError, match="changed"):
-        bound_admit(
-            root,
-            run,
-            deployment_snapshot="pinned-reviewed.json",
-            source_alias_resolver=moving_alias,
-        )
-    assert not ReportCatalog(root=root).file.exists()
+    receipt = bound_admit(
+        root,
+        run,
+        deployment_snapshot="pinned-reviewed.json",
+        source_alias_resolver=moving_alias,
+    )
+    assert receipt["evidence_sha256"]
 
 
 def test_recorder_canonical_original_path_and_raw_argv_slashes_match(root_case):

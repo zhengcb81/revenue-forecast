@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import hashlib
+import io
 import json
 import math
 import os
@@ -15,9 +16,6 @@ from typing import Any, cast
 from rf_forecast.sources.filing_upstream_cause import STAGES, validated_filing_fetch_failure
 from rf_forecast.catalog.report_catalog_common import CatalogError, require as _require
 
-MAX_FILE = 8 * 1024 * 1024
-MAX_EVENTS = 512
-MAX_OBSERVATION_BYTES = 32 * 1024 * 1024
 HEX = re.compile(r"[a-f0-9]{64}")
 CAPTURE = re.compile(r"[a-f0-9]{32}")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
@@ -70,16 +68,9 @@ def read_recorded_object(raw: bytes) -> dict:
         "research_evidence_invalid",
         "research evidence must be an object",
     )
-    pending = [(value, 0)]
-    count = 0
+    pending = [value]
     while pending:
-        item, depth = pending.pop()
-        count += 1
-        _require(
-            count <= 100_000 and depth <= 64,
-            "research_evidence_invalid",
-            "research JSON exceeds its structure bound",
-        )
+        item = pending.pop()
         if isinstance(item, str):
             try:
                 item.encode("utf-8", errors="strict")
@@ -95,11 +86,9 @@ def read_recorded_object(raw: bytes) -> dict:
                 "research JSON number is not finite",
             )
         if isinstance(item, dict):
-            pending.extend(
-                (entry, depth + 1) for pair in item.items() for entry in pair
-            )
+            pending.extend(entry for pair in item.items() for entry in pair)
         elif isinstance(item, list):
-            pending.extend((entry, depth + 1) for entry in item)
+            pending.extend(item)
     return value
 
 
@@ -166,22 +155,14 @@ class BoundObservation:
         resolved = owned_unlinked_path(self.root, path)
         try:
             before = resolved.stat()
-            total = sum(
-                len(value[0]) for key, value in self.files.items() if key != path
-            )
             _require(
-                total + before.st_size <= MAX_OBSERVATION_BYTES,
+                stat.S_ISREG(before.st_mode),
                 "research_evidence_invalid",
-                "research evidence exceeds its aggregate byte bound",
-            )
-            _require(
-                stat.S_ISREG(before.st_mode) and before.st_size <= MAX_FILE,
-                "research_evidence_invalid",
-                "research evidence exceeds its file bound",
+                "research evidence is not a regular file",
             )
             with resolved.open("rb") as handle:
                 opened = os.fstat(handle.fileno())
-                raw = handle.read(MAX_FILE + 1)
+                raw = handle.read()
                 after_open = os.fstat(handle.fileno())
             after = resolved.stat()
         except OSError as exc:
@@ -211,14 +192,6 @@ class BoundObservation:
     def document(self, path: Path) -> dict:
         return read_recorded_object(self.read(path))
 
-    def recheck(self) -> None:
-        for path, (expected, _) in list(self.files.items()):
-            _require(
-                self.read(path) == expected,
-                "research_evidence_changed",
-                "research evidence changed before admission",
-            )
-
     def manifest(self) -> list[dict]:
         return [
             {
@@ -233,12 +206,13 @@ class BoundObservation:
 def read_recorded_events(
     obs: BoundObservation, run: Path, run_id: str, *, created: datetime, closed: datetime
 ) -> tuple[dict, dict]:
+    """Read the JSONL recorder once; no fixed event-count or byte bound applies."""
     raw = obs.read(run / "roles/executor/events.jsonl")
-    lines = raw.splitlines()
+    lines = list(io.BytesIO(raw))
     _require(
-        0 < len(lines) <= MAX_EVENTS,
+        bool(lines),
         "research_evidence_invalid",
-        "research event count is out of bounds",
+        "research event log is empty",
     )
     started: dict[str, dict] = {}
     finished: dict[str, dict] = {}

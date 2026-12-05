@@ -17,7 +17,7 @@ import subprocess
 import tempfile
 from datetime import datetime, timezone
 from typing import Any, Callable
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 from rf_forecast.catalog.report_catalog_identity_resolver import (
     BridgeConfig, IdentityBridgeError, resolve_identity,
@@ -116,36 +116,48 @@ def _json(raw: bytes) -> dict[str, Any]:
         raise IdentityBridgeError("source_alias_protocol_invalid", "proof JSON refused") from exc
 
 
-def _assert_proof_pathless(value: Any, depth: int = 0) -> None:
-    _check(depth <= 24, "source_alias_protocol_invalid")
-    if isinstance(value, dict):
-        for key, child in value.items():
-            _assert_proof_pathless(key, depth + 1)
-            _assert_proof_pathless(child, depth + 1)
-    elif isinstance(value, list):
-        for child in value:
-            _assert_proof_pathless(child, depth + 1)
-    elif isinstance(value, str) and value.startswith("https://"):
-        try:
-            url = urlsplit(value)
-            # urlsplit defers port validation until this property is read.
-            # Looking only at hostname would accept :bad, :99999 or :C:.
-            port = url.port
-            _check(url.scheme == "https" and bool(url.hostname)
-                   and not url.username and not url.password
-                   and (port is None or 1 <= port <= 65535)
-                   and not url.netloc.endswith(":")
-                   and not any(ord(char) <= 32 or ord(char) == 127 for char in value),
-                   "source_alias_protocol_invalid")
-            # HTTPS is a public evidence locator, not the `s:/` drive-shaped
-            # substring the legacy identity-only scanner would detect.
-            for part in (url.netloc, url.path, url.query, url.fragment):
-                require_pathless_identity_response(part)
-        except ValueError as exc:
-            raise IdentityBridgeError("source_alias_protocol_invalid", "evidence URL refused") from exc
-    else:
-        _check(not isinstance(value, str) or not value.startswith("/"), "bridge_path_leak")
-        require_pathless_identity_response(value)
+def _https_locator_ok(value: str, url: SplitResult) -> bool:
+    """A public HTTPS locator with no credentials, bad port or control chars."""
+    port = url.port
+    return (url.scheme == "https" and bool(url.hostname)
+            and not url.username and not url.password
+            and (port is None or 1 <= port <= 65535)
+            and not url.netloc.endswith(":")
+            and not any(ord(char) <= 32 or ord(char) == 127 for char in value))
+
+
+def _proof_url_pathless(value: str) -> None:
+    try:
+        url = urlsplit(value)
+        # urlsplit defers port validation until this property is read.
+        # Looking only at hostname would accept :bad, :99999 or :C:.
+        _check(_https_locator_ok(value, url), "source_alias_protocol_invalid")
+        # HTTPS is a public evidence locator, not the `s:/` drive-shaped
+        # substring the legacy identity-only scanner would detect.
+        for part in (url.netloc, url.path, url.query, url.fragment):
+            require_pathless_identity_response(part)
+    except ValueError as exc:
+        raise IdentityBridgeError("source_alias_protocol_invalid", "evidence URL refused") from exc
+
+
+def _proof_leaf_pathless(value: Any) -> None:
+    _check(not isinstance(value, str) or not value.startswith("/"), "bridge_path_leak")
+    require_pathless_identity_response(value)
+
+
+def _assert_proof_pathless(value: Any) -> None:
+    """Walk the bounded proof iteratively; legitimate nesting has no depth cap."""
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            pending.extend(key_or_value for pair in item.items() for key_or_value in pair)
+        elif isinstance(item, list):
+            pending.extend(item)
+        elif isinstance(item, str) and item.startswith("https://"):
+            _proof_url_pathless(item)
+        else:
+            _proof_leaf_pathless(item)
 
 
 def _read_proof(config: BridgeConfig, query: dict[str, Any]) -> dict[str, Any]:
