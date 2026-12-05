@@ -1,17 +1,12 @@
 # RF F4 S3 / S4 边界整改
 
-## 2026-12-04 · 工程验证与批次发布
+## 2026-12-05 · 本仓验证与发布入口（SSOT 精简版）
 
-沿用 [S6 总控模块提交与批次发布规则](https://github.com/zhengcb81/company-wiki/blob/master/docs/plans/ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md#模块提交与批次发布)。以下为 G8 复盘后的本仓执行口径。
+> **全局规则单一事实源（SSOT）**：整仓一卡（1 仓 1 PR）、分级独审（纯 `REMOVE` 免独审 / 单仓 `RELAX` 最多 1 轮 P0/P1 独审）、免切旧版录 RED、废弃审批一刀切（死守落盘历史数据）、PR 即回执（免四件套与事后文档 PR）、开发快检 + 合并前 1 次双平台全量及 4 条底线，统一遵循 [S6 总控执行规则（SSOT）](https://github.com/zhengcb81/company-wiki/blob/master/docs/plans/ecosystem-quality-audit-2026-11-27/priority-and-dispatch-20261202.md#模块提交与批次发布)。本仓只维护下方特有入口，不再复制粘贴总规。
 
-1. **初版和返修。** 初版以实际目标分支为基线，用最小公开入口复现原失败，覆盖正常行为及本次改动的直接消费者。返修以最近实际通过、能够证明相关范围的受测树为基线，合跑本轮差异、上一轮失败组及变动的公开接缝。目标分支、依赖、夹具、工具链或对端变化时补验实际影响。缺少可比证据时扩大到能证明影响的范围。
-2. **RF 的定向入口。** 用 `python .github/scripts/ci_scope.py test --base <基线>` 选择测试，现行默认 smoke 为 `tests/test_data_contract.py`。来源及预测改动先走公开 `rf-prepare` 和 `rf-forecast`，用冻结的 CWP、FF 公开响应核对来源身份、期次、覆盖缺口与预测报告。作业改动走 `rf-job` 查原作业、可恢复状态与实测费用。目录、证据导出或安装改动分别加测直接消费的 Dashboard 或 Audit 及空目录 wheel 的公开入口。重点组合沿用固定对端和隔离夹具。
-3. **冻结和正式发布。** 原问题及必要公开组合定向通过，现有关键节点独审收口后，记录冻结 SHA。已有覆盖充分的正式回执时直接用。需要运行时，由发布负责人对冻结版手动触发一次 [quality](../../../.github/workflows/quality.yml) 的 Windows、Ubuntu Python 3.12 正式离线矩阵。执行 `tools/pre_push_gate.py --ci`，保留实际收集与运行回执，改到安装边界时附空目录 wheel 验证。专用发布 ref 仅承载冻结版本。普通与正式检查统一 UTF-8 I/O、依赖及隔离夹具。正式失败先合并平台共因并定向复验，再冻结新版本。
-4. **复用和交接。** 用本仓可信成功运行核对实际受测树及测试夹具、依赖锁定、工具链、平台、对端版本和运行步骤。PR 的实际 checkout 可能为合并树，单独的 PR head SHA 只作定位。充分覆盖的同版回执可跨 GitHub 触发事件共用，补跑回执未覆盖的独有检查。失败和取消仅用于分诊。只改 PWF 的合并核对文档、链接、差异及现有轻量 CI。
-
-现行普通 PR 自动选择仍比较整个 PR 与目标分支。本地可用 `--base` 指定最近已验候选，用 `--target` 明确用例，或在普通 PR 使用 `S6-Tests:` 补充直接公开用例。手工证据复用按上面的规则执行，跨普通检查和发布的自动去重留在工程改造中。
-
-例如 RF-G09/G10 的合并核对了业务、测试和正式执行步骤，复用同版 Windows 与 Ubuntu 的成功结果。 [原正式回执](https://github.com/zhengcb81/revenue-forecast/actions/runs/47224059539)
+- **开发快检与定向**：`python .github/scripts/ci_scope.py test --base <最近已验基线>`（默认 smoke：`tests/test_data_contract.py`；PR 补测用 `S6-Tests:`）。
+- **核心公开入口与接缝**：`rf-prepare`、`rf-forecast`、`rf-job`（来源身份、覆盖缺口、原作业与实测费用）；目录/导出/安装变动测 Dashboard、Audit 及空目录 wheel。
+- **合并前双平台全量（1 次）**：[`quality.yml`](../../../.github/workflows/quality.yml) 手动触发（Python 3.12 Windows + Ubuntu，`tools/pre_push_gate.py --ci`；同输入成功回执跨事件复用）。
 
 当前切片状态 MERGED。工作从 RF 已发布主线 1b471df4383b41fe319fb292b55b0baa3ee6af4e 起步。主仓既有变动留给原任务。总控计划位于 company-wiki 的 module-boundaries-2026-11-11 审计。
 
