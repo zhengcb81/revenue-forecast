@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 import hashlib
 import io
 import json
@@ -1208,3 +1209,44 @@ def test_deployment_accepts_a_larger_export_response_budget(tmp_path: Path) -> N
     )
     deployment = job_import.load_job_import_deployment(deployment_path)
     assert deployment.company_wiki.max_output_bytes == 16 * 1024 * 1024
+
+
+def test_ten_mebibyte_export_with_extensions_and_spans_is_imported(tmp_path):
+    """RF-G06 end to end: a 10 MiB CWP export imports through the real path."""
+    job_root, metadata = _job_fixture(tmp_path)
+    catalog = ReportCatalog(root=tmp_path / "catalog")
+    export, identity, proof = _adapters(metadata)
+    padding = "x" * (10 * 1024 * 1024)
+
+    def huge(source_ref: dict) -> dict:
+        bundle = deepcopy(export(source_ref))
+        bundle["cwp_extension"] = {"note": "tolerated"}
+        bundle["manifests"][0]["cwp_added_field"] = "tolerated"
+        bundle["evidence_spans"] = [
+            {"schema_version": "1.0.0", "span_id": "span-big", "raw_text": padding}
+        ]
+        bundle["counts"] = {"source_manifests": 1, "evidence_spans": 1}
+        payload = {
+            key: value
+            for key, value in bundle.items()
+            if key not in {"bundle_sha256", "export_id"}
+        }
+        digest = canonical_sha256(payload)
+        bundle["bundle_sha256"] = digest
+        bundle["export_id"] = "urn:company-wiki:source-export:sha256:" + digest
+        return bundle
+
+    result = import_rf_job(
+        catalog,
+        job_root=job_root,
+        job_id=JOB_ID,
+        entity_id=ENTITY_ID,
+        listing_id=LISTING_ID,
+        expected_job_sha256=metadata["job_sha256"],
+        expected_report_sha256=metadata["report_sha256"],
+        source_export=huge,
+        identity_resolver=identity,
+        issuer_proof=proof,
+    )
+    assert result["status"] == "registered"
+    assert len(json.dumps(huge(metadata["ref"]))) > 10 * 1024 * 1024

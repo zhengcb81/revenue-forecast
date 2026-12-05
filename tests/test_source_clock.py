@@ -20,7 +20,11 @@ import rf_forecast.sources.company_wiki_source_reader_v2 as reader  # noqa: E402
 from rf_forecast.sources.company_wiki_source import CompanyWikiSourceError  # noqa: E402
 from rf_forecast.sources.company_wiki_source_v2 import build_revenue_source_record_from_verified_read  # noqa: E402
 from rf_forecast.contracts.document import validate_evidence_claims, validate_sources  # noqa: E402
-from rf_forecast.contracts.source_clock import source_information_eligibility  # noqa: E402
+from rf_forecast.contracts.source_clock import (  # noqa: E402
+    qualify_source_information,
+    source_information_eligibility,
+    validate_source_events,
+)
 from rf_forecast.contracts.evidence import ForecastInputError, build_host_receipt, canonical_sha256, text_sha256  # noqa: E402
 from test_company_wiki_source_v2 import BODY, _inputs, _candidate  # noqa: E402
 from test_company_wiki_source_reader_v2 import _receipt as transport_receipt, _ref as transport_ref, BODY as TRANSPORT_BODY  # noqa: E402
@@ -348,3 +352,17 @@ def test_bad_capability_refused_before_filing_fetch(monkeypatch, tmp_path):
         prep.prepare_source_result({}, company_wiki_catalog_config=config,
                                    source_reader_receipt_version="2.9")
     assert calls == []
+
+
+def test_T16_documented_beijing_midnight_boundary_is_accepted():
+    """RF-G11's literal case: 2026-04-01T17:00:00Z with local day 2026-04-02."""
+    eligibility = qualify_source_information(
+        source_sha256="a" * 64, published_date="2026-04-01", as_of=date(2026, 4, 2)
+    )
+    validate_source_events(
+        eligibility=eligibility,
+        current_read_at="2026-04-01T17:00:00Z",
+        capture_date="2026-04-02",
+        host_timestamp="2026-04-01T17:00:00Z",
+    )
+    assert eligibility.published_date == date(2026, 4, 1)

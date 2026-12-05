@@ -249,3 +249,22 @@ def test_minimal_schema2_candidate_uses_verified_manifest():
     minimal["fiscal_year"] = 2024
     with pytest.raises(CompanyWikiSourceError, match="fiscal_year"):
         _build(ref, receipt, manifest, candidate=minimal)
+
+
+def test_source_candidate_extension_fields_are_tolerated() -> None:
+    """RF-G14: a CWP candidate carrying new fields still binds its core facts."""
+    ref, receipt, manifest = (deepcopy(value) for value in _inputs())
+    candidate = {
+        "status": "source_candidate",
+        "source_ref": ref,
+        "byte_verification": "pending_verified_open",
+        "document_kind": manifest["document_kind"],
+        "fiscal_year": manifest["fiscal_year"],
+        "fiscal_period": manifest["fiscal_period"],
+        "resolution_outcome": "reused_existing",
+        "download_events": 0,
+        "cwp_added_field": {"note": "new"},
+    }
+    record = _build(ref, receipt, manifest, candidate=candidate)
+    assert record["company_wiki_trace"]["source_candidate"]["resolution_outcome"] == "reused_existing"
+    assert record["company_wiki_trace"]["source_candidate"]["download_events"] == 0

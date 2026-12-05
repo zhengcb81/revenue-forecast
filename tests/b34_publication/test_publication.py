@@ -556,3 +556,12 @@ def test_producer_snapshot_can_precede_launch_and_headers_can_append_later(case)
     )
     case["review_sha"] = refresh_review(case["run"])
     assert admit(case)["status"] == "succeeded"
+
+
+def test_publication_admits_without_the_historical_q3_2026_files(case):
+    """RF-G07: the generic manifest replaces the hardcoded Q3-2026 recovery."""
+    run = case["run"]
+    assert not list(run.rglob("*q3-2026*"))
+    assert not (run / "execution/annual2025-source-record.json").exists()
+    assert (run / "execution/source-evidence.json").is_file()
+    assert admit(case)["status"] == "succeeded"
