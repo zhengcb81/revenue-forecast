@@ -1186,12 +1186,16 @@ def test_deployment_accepts_a_larger_export_response_budget(tmp_path: Path) -> N
     bridge_config = tmp_path / "bridge.json"
     bridge_config.write_text("{}\n", encoding="utf-8")
     deployment_path = tmp_path / "deployment.json"
+    # The deployment validator accepts the canonical interpreter basenames only;
+    # the CI Linux runner's sys.executable is python3.12, so name one explicitly.
+    interpreter = tmp_path / ("python.exe" if sys.platform == "win32" else "python3")
+    interpreter.write_bytes(b"")
     deployment_path.write_text(
         json.dumps(
             {
                 "schema_version": job_import.DEPLOYMENT_SCHEMA,
                 "company_wiki": {
-                    "python": sys.executable,
+                    "python": str(interpreter),
                     "code_root": str(code_root),
                     "catalog_config": str(catalog_config),
                     "timeout_seconds": 30,

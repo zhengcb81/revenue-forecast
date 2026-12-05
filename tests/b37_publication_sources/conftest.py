@@ -9,7 +9,10 @@ from b34_release.test_research_identity import anchored
 
 @pytest.fixture
 def case():
-    root = Path(tempfile.gettempdir()) / ("rfms-" + uuid.uuid4().hex[:10])
+    # Resolve once: CI Windows runners hand out 8.3 short temp paths (RUNNER~1)
+    # while the catalog and containment guards compare resolved paths.
+    base = Path(tempfile.gettempdir()).resolve()
+    root = base / ("rfms-" + uuid.uuid4().hex[:10])
     root.mkdir()
     try:
         run, anchor = anchored(root)
