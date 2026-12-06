@@ -65,11 +65,14 @@ class AssuranceRun:
         try:
             write_json(self.path, self.body)
         except OSError as exc:
-            record_local_error("assurance_history", period=self.body["period"], run_id=self.body["feedback_run_id"],
-                               attempt_id=self.body["feedback_attempt_id"], cause_chain=traceback_facts(exc),
-                               code_version=self.body["code_version"])
-            print(f"warning: RF assurance history {self.run_id} is unavailable ({type(exc).__name__})",
-                  file=sys.stderr)
+            saved = record_local_error("assurance_history", period=self.body["period"],
+                                       run_id=self.body["feedback_run_id"],
+                                       attempt_id=self.body["feedback_attempt_id"],
+                                       cause_chain=traceback_facts(exc),
+                                       code_version=self.body["code_version"])
+            double = "" if saved else " and local diagnostics are unavailable"
+            print(f"warning: RF assurance history {self.run_id} is unavailable "
+                  f"({type(exc).__name__}){double}", file=sys.stderr)
             return
         self._project()
 

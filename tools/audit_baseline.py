@@ -41,6 +41,8 @@ def _git(cwd: Path, *args: str) -> str | None:
     except (OSError, subprocess.TimeoutExpired):
         return None
     if proc.returncode != 0:
+        sys.stderr.write(f"warning: git {' '.join(args)} failed in {cwd}: "
+                         f"{proc.stderr.strip()[:400]}\n")
         return None
     return proc.stdout.strip()
 
@@ -68,7 +70,11 @@ def collect_environment() -> dict:
             )
         except (OSError, subprocess.TimeoutExpired):
             return None
-        return proc.stdout.strip().splitlines()[0] if proc.returncode == 0 else None
+        if proc.returncode != 0:
+            sys.stderr.write(f"warning: {' '.join(cmd)} unavailable: "
+                             f"{proc.stderr.strip()[:400]}\n")
+            return None
+        return proc.stdout.strip().splitlines()[0]
 
     return {
         "python": sys.version.split()[0],

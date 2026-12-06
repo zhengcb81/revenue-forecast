@@ -99,6 +99,9 @@ def _head(repo: Path) -> str:
     except OSError:
         return ""
     if result.returncode != 0:
+        sys.stderr.write(
+            f"warning: git rev-parse HEAD failed in {repo}: "
+            f"{result.stderr.decode('utf-8', errors='replace').strip()[:200]}\n")
         return ""
     return result.stdout.decode("ascii", errors="ignore").strip()
 

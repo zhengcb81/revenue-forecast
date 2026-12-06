@@ -53,7 +53,10 @@ def _resolve(request: dict, config: Path) -> float:
     else:
         cmd.extend(["--fiscal-year", str(request["fiscal_year"])])
     t0 = time.perf_counter()
-    subprocess.run(cmd, capture_output=True, timeout=120, check=True)
+    completed = subprocess.run(cmd, capture_output=True, timeout=120, check=False)
+    if completed.returncode != 0:
+        raise subprocess.CalledProcessError(
+            completed.returncode, cmd, completed.stdout, completed.stderr)
     return time.perf_counter() - t0
 
 

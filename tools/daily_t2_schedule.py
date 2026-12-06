@@ -227,9 +227,14 @@ def _head(repo: Path) -> str:
     # refuses "dubious ownership" there and would return an empty HEAD, so the
     # ledger recorded a green run with an empty triplet (2026-09-08, same class
     # as the 56ba0eb manifest cat-file fix).
-    return subprocess.run(["git", "-c", "safe.directory=*", "-C", str(repo),
-                           "rev-parse", "HEAD"],
-                          capture_output=True, text=True).stdout.strip()
+    completed = subprocess.run(["git", "-c", "safe.directory=*", "-C", str(repo),
+                                "rev-parse", "HEAD"],
+                               capture_output=True, text=True)
+    if completed.returncode != 0:
+        print(f"warning: could not read HEAD of {repo} "
+              f"({completed.stderr.strip()[:200]})", file=sys.stderr)
+        return ""
+    return completed.stdout.strip()
 
 
 def _schtasks(args: list[str]) -> subprocess.CompletedProcess:

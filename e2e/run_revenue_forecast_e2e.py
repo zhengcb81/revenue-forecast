@@ -68,6 +68,9 @@ def run_engine(input_path: Path, out_dir: Path) -> int:
         cwd=str(REPO), capture_output=True, text=True, encoding="utf-8",
         errors="replace", timeout=600,
     )
+    if proc.returncode:
+        print(f"ERROR: engine exited {proc.returncode}: {proc.stderr.strip()[-800:]}",
+              file=sys.stderr)
     return proc.returncode
 
 
@@ -155,9 +158,13 @@ def main() -> int:
         "sensitivity_count": len(r.get("sensitivities", [])),
     }
     try:
-        actual["repo_head"] = subprocess.run(
+        head_run = subprocess.run(
             ["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True
-        ).stdout.strip()
+        )
+        if head_run.returncode != 0:
+            print(f"warning: git rev-parse HEAD failed: {head_run.stderr.strip()[:200]}",
+                  file=sys.stderr)
+        actual["repo_head"] = head_run.stdout.strip()
     except Exception:
         actual["repo_head"] = None
 

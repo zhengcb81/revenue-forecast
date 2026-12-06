@@ -295,6 +295,8 @@ def run_test(
         )
         passed = proc.returncode == 0
         summary = proc.stdout.strip().split("\n")[-1] if proc.stdout.strip() else "(no output)"
+        if not passed:
+            summary = f"{summary} | stderr: {(proc.stderr or '').strip()[-300:]}"
         return passed, summary
     except subprocess.TimeoutExpired:
         return False, f"timeout after {timeout}s"

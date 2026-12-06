@@ -24,6 +24,7 @@ from rf_forecast.observability.rf_local_diagnostics import (
     same_reference,
     state_dir,
     traceback_facts,
+    warn_local_failure,
 )
 
 
@@ -288,9 +289,12 @@ def _failure_copies(identifier: str) -> Iterator[dict]:
     try:
         if fallback.is_file() and (detail := _read_detail(fallback.read_bytes(), identifier)) is not None:
             yield detail
-    except (OSError, ValueError, RecursionError):
-        # The original local row remains independently addressable.
-        pass
+    except (OSError, ValueError, RecursionError) as exc:
+        # The original local row remains independently addressable, but the
+        # unreadable fallback copy is still worth one bounded local fact.
+        if not record_local_error("outbox_fallback", code="fallback_unreadable",
+                                  exception_type=type(exc).__name__):
+            warn_local_failure("outbox_fallback")
     yield from local_failure_copies(identifier)
 
 

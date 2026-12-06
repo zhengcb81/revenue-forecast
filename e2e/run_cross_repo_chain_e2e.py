@@ -900,6 +900,7 @@ def main(argv=None) -> int:
     observe.write_json(evidence / "provenance.json", {
         "deployment": deployment.provenance,
         "import_probe": {"stdout": probe.stdout[:400],
+                         "stderr": probe.stderr[:400],
                          "rc": probe.returncode,
                          "company_wiki_file": import_root,
                          "under_frozen_deployment": frozen_import_root},

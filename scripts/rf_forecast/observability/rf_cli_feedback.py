@@ -237,4 +237,7 @@ def exit_cli(entry) -> int:
     except KeyboardInterrupt:
         return 130
     except Exception as error:
+        if not record_local_error("cli_exit", code=type(error).__name__,
+                                  cause_chain=traceback_facts(error)):
+            warn_local_failure("cli_exit")
         return _render_cli_error(error)
