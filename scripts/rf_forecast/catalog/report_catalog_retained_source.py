@@ -26,12 +26,12 @@ def _need(value: object, detail: str) -> None:
 
 def _sequence(value: object, detail: str) -> list:
     _need(isinstance(value, list), detail)
-    return value
+    return cast(list, value)
 
 
 def _text(value: object, detail: str) -> str:
     _need(isinstance(value, str) and bool(value.strip()), detail)
-    return value
+    return cast(str, value)
 
 
 def _object(value: object) -> dict:

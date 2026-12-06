@@ -99,6 +99,14 @@ def recheck_native_modules(scope: dict, hashes: dict) -> None:
               "source validator native module bytes or root changed")
 
 
+def _sequence(value: object, detail: str) -> list:
+    """Require a JSON array, returning it narrowed for the caller."""
+    if isinstance(value, list):
+        return value
+    _need(False, detail)
+    raise AssertionError("unreachable")
+
+
 def _retained_validator(code_root: str, hashes: object) -> str:
     if isinstance(hashes, dict) and set(hashes) == set(_LEGACY_MODULES):
         return _historical_validator_program(code_root)
@@ -149,7 +157,7 @@ def validate_source_evidence(
           and result.get("code_root") == code_root
           and result.get("external_attestation") is False,
           "actual source validation output differs from native sources or code root")
-    rows = manifest.get("sources")
+    rows = _sequence(manifest.get("sources"), "source evidence count is outside its bound")
     _need(isinstance(rows, list) and 2 <= len(rows) <= 16,
           "source evidence count is outside its bound")
     indexed = {}

@@ -11,7 +11,7 @@ import json
 import re
 from datetime import date
 from decimal import Decimal, InvalidOperation, localcontext
-from typing import Any
+from typing import Any, Protocol
 
 from rf_forecast.catalog.report_catalog import CatalogError, ReportCatalog
 
@@ -35,6 +35,18 @@ class CompareError(RuntimeError):
     def __init__(self, code: str, message: str):
         super().__init__(message)
         self.code = code
+
+
+class _CatalogPort(Protocol):
+    """The two read-only owner calls the comparator needs.
+
+    Declared here so a subject-aware adapter can be passed without pretending
+    to be a ReportCatalog or widening the parameter to Any.
+    """
+
+    def get_report(self, report_id: str) -> dict: ...
+
+    def get_run(self, run_id: str) -> dict: ...
 
 
 def _known_text(value: Any, code: str, message: str) -> str:
@@ -101,7 +113,7 @@ def _owner_error(exc: BaseException) -> CompareError:
     return CompareError("incompatible", "the exact catalog or report failed owner validation")
 
 
-def _load_exact(catalog: ReportCatalog, report_id: str) -> tuple[dict[str, Any], dict[str, Any], str]:
+def _load_exact(catalog: _CatalogPort, report_id: str) -> tuple[dict[str, Any], dict[str, Any], str]:
     """Read one exact public report and its exact run identity through owner APIs."""
     try:
         response = catalog.get_report(report_id)
@@ -360,7 +372,7 @@ def _compare_pair(metric_id: str, left: dict[str, Any] | None, right: dict[str, 
             "comparable": comparable, "reasons": reasons}
 
 
-def compare_reports(request: Any, *, catalog: ReportCatalog | None = None) -> dict[str, Any]:
+def compare_reports(request: Any, *, catalog: _CatalogPort | None = None) -> dict[str, Any]:
     """Return the public comparison and exact catalog revisions observed per side."""
     request = validate_request(request)
     catalog = catalog or ReportCatalog()

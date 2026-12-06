@@ -235,8 +235,12 @@ def open_source_version_v2(
     receipt = _one_json_line(opened.stderr)
     bare_receipt = {key: value for key, value in receipt.items() if key != "manifest"}
     try:
+        manifest = receipt.get("manifest")
+        if not isinstance(manifest, dict):
+            raise OriginalProvenanceError(
+                "source_manifest_missing: read receipt carries no manifest")
         return verify_original_read(body=opened.stdout, source_ref=source_ref, receipt=bare_receipt,
-            manifest=receipt.get("manifest"), as_of=as_of, expected_fiscal_year=expected_fiscal_year,
+            manifest=manifest, as_of=as_of, expected_fiscal_year=expected_fiscal_year,
             expected_receipt_version=version,
             # Only the internal CWP CLI read may trust its verified receipt; an
             # external reader command always gets the full byte re-hash.
