@@ -380,6 +380,16 @@ def _rotate(active: Path, incoming: int, limit: int) -> None:
         pending.replace(oldest)
 
 
+def note_local_error(operation: str, **facts: Any) -> None:
+    """Record one diagnostic fact and escalate when the recorder itself is unavailable.
+
+    Callers that only need the fact recorded use this instead of branching on
+    `record_local_error`, so a handler stays a single recognized sink call.
+    """
+    if not record_local_error(operation, **facts):
+        warn_local_failure(operation)
+
+
 def record_local_error(operation: str, **facts: Any) -> bool:
     """Append one durable, sanitized RF fact with a bounded writer wait."""
     try:

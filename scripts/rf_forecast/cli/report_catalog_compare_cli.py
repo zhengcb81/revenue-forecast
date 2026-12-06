@@ -11,11 +11,7 @@ Without the option this CLI keeps its original code-root behaviour.
 from __future__ import annotations
 
 from rf_forecast.observability.rf_cli_feedback import Invocation, exit_cli, observe_startup, observed_entry
-from rf_forecast.observability.rf_local_diagnostics import (
-    record_local_error,
-    redact_text,
-    warn_local_failure,
-)
+from rf_forecast.observability.rf_local_diagnostics import note_local_error, redact_text
 
 import json
 import sys
@@ -115,9 +111,8 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
     except Exception as exc:
         # No exception text from owner libraries is exposed: it may contain a locator.
         # The type alone is safe and keeps the failure observable locally.
-        if not record_local_error("catalog_compare", code="incompatible",
-                                  exception_type=type(exc).__name__):
-            warn_local_failure("catalog_compare")
+        note_local_error("catalog_compare", code="incompatible",
+                         exception_type=type(exc).__name__)
         return _emit_error(runtime, "incompatible", "exact catalog or report validation failed")
 
 
