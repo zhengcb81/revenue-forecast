@@ -137,7 +137,8 @@ def validate_output_envelope(result: dict[str, Any], data: dict[str, Any] | None
     history = result["historical_revenue"]
     require(isinstance(history, list), "historical_revenue must be a list")
     history_years = [
-        record.get("year") for record in history if isinstance(record, dict)
+        record.get("year") for record in history
+        if isinstance(record, dict) and isinstance(record.get("year"), int)
     ]
     require(
         history_years == sorted(history_years),

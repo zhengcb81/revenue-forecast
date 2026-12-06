@@ -39,10 +39,11 @@ def _escape(value: Any) -> str:
 
 def _result_history_years(result: dict[str, Any]) -> list[int]:
     """Ordered distinct years of the published historical sequence."""
-    return [
-        record.get("year") for record in result.get("historical_revenue", [])
-        if isinstance(record, dict) and isinstance(record.get("year"), int)
-    ]
+    years: list[int] = []
+    for record in result.get("historical_revenue", []):
+        if isinstance(record, dict) and isinstance(record.get("year"), int):
+            years.append(record["year"])
+    return years
 
 
 def _coverage_evidence_limit_lines(result: dict[str, Any]) -> list[str]:
@@ -416,7 +417,8 @@ def render_markdown(result: dict[str, Any]) -> str:
         if historical_ids:
             lines.extend(["", "### 历史可比披露"])
             historical = [target for target in targets if target["target_id"] in historical_ids]
-            historical.sort(key=lambda target: disclosures[target["target_id"]], reverse=True)
+            historical.sort(
+                key=lambda target: disclosures[target["target_id"]] or "", reverse=True)
             _append_management_targets(lines, historical, disclosures)
 
     lines.extend(
