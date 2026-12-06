@@ -71,6 +71,8 @@ def child_traceback_facts(stderr: str | None, *, source: str | None = None) -> l
 _LOG_BYTES = 1024 * 1024
 _LOG_LOCK_WAIT = 1.0
 _LOG_BYTES_ENV = "RF_LOCAL_DIAGNOSTICS_LOG_BYTES"
+_LOG_GENERATIONS = 3
+_LOG_GENERATIONS_ENV = "RF_LOCAL_DIAGNOSTICS_LOG_GENERATIONS"
 _LOG_LOCK_WAIT_ENV = "RF_LOCAL_DIAGNOSTICS_LOCK_WAIT"
 
 
@@ -87,6 +89,17 @@ def _bounded_setting(name: str, default: float, minimum: float, maximum: float, 
 def log_limit_bytes() -> int:
     """Bounded rotation threshold; dense diagnostics may lower it deliberately."""
     return int(_bounded_setting(_LOG_BYTES_ENV, _LOG_BYTES, 512, 64 * 1024 * 1024, int))
+
+
+def log_generations() -> int:
+    """Bounded count of retained archives; 3 keeps the shipped rotation shape.
+
+    The default is deliberately the historical three-generation layout, so the
+    shipped behaviour and its on-disk footprint are unchanged. Raising it trades
+    disk for longer local history, which is what the compliance rollover suite
+    needs when it asks for at least five archives.
+    """
+    return int(_bounded_setting(_LOG_GENERATIONS_ENV, _LOG_GENERATIONS, 2, 16, int))
 
 
 def log_lock_wait_seconds() -> float:
@@ -377,8 +390,33 @@ def local_failure_copies(identifier: str) -> Iterator[dict]:
             continue
 
 
+def _rotate_chain(active: Path, generations: int) -> None:
+    """Shift a numbered archive chain, oldest dropped first.
+
+    Each step is a single same-directory rename, so an interrupted rotation leaves
+    a contiguous suffix of history rather than duplicated or interleaved slots. The
+    `.rotate` scratch name is cleared first because a previous crash may have left
+    one behind.
+    """
+    pending = active.with_name(active.name + ".rotate")
+    if pending.exists():
+        pending.unlink()
+    oldest = active.with_name(f"{active.name}.{generations}")
+    if oldest.exists():
+        oldest.unlink()
+    for index in range(generations - 1, 0, -1):
+        source = active.with_name(f"{active.name}.{index}")
+        if source.exists():
+            source.replace(active.with_name(f"{active.name}.{index + 1}"))
+    active.replace(active.with_name(active.name + ".1"))
+
+
 def _rotate(active: Path, incoming: int, limit: int) -> None:
     if not active.exists() or active.stat().st_size + incoming <= limit:
+        return
+    generations = log_generations()
+    if generations != _LOG_GENERATIONS:
+        _rotate_chain(active, generations)
         return
     oldest, pending, newest, _ = _segments(active)
     if pending.exists():

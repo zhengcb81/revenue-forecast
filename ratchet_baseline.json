@@ -49,6 +49,7 @@
     "scripts/rf_forecast/catalog/report_catalog_rf_job_import.py:_OPAQUE_JOB_ID": "3ddfc96df3f615bcd696c9af92a0902eb223e744d9c2ea8810c36f4984886eee",
     "scripts/rf_forecast/catalog/report_catalog_rf_job_import.py:_SOURCE_EXPORT_MANIFEST_FIELDS": "ed5dfa912a034643c24d755b55e81823c2956eb27a078a3423bbf31493669fa9",
     "scripts/rf_forecast/catalog/report_catalog_rf_job_import.py:_SOURCE_SCOPE_FIELDS": "1232b7b7160ec57bdeddb80790a8d12f87bcf344b3a27678c285df10423a03aa",
+    "scripts/rf_forecast/catalog/report_catalog_rf_job_import.py:_T": "5da36a0f789758c7fe5f53ef89167b6d255e2582f61ac3c0f95d11cd5b2a9fb2",
     "scripts/rf_forecast/catalog/report_catalog_scope_binding.py:BINDING_FIELDS": "d5f018d066e194bc3896a4d9d000e1895bb15f3104538e3fd2838cb6ebca2108",
     "scripts/rf_forecast/catalog/report_catalog_scope_binding.py:BINDING_ID": "b4891fe9b4622af56555aeeb9bb48482d16cc0d8ce0bfeeb2d0ec43578678462",
     "scripts/rf_forecast/catalog/report_catalog_scope_binding.py:COORDINATE_FIELDS": "ebb38b3acccba7ae4dd55b12825cceb39b544962919e1d4b14f81a3562c99c21",
@@ -770,6 +771,72 @@
     },
     {
       "count": 1,
+      "path": "e2e/run_cross_repo_chain_e2e.py",
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:e2e/run_cross_repo_chain_e2e.py"
+    },
+    {
+      "count": 1,
+      "path": "e2e/run_p5_rf_real_source_acceptance.py",
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:e2e/run_p5_rf_real_source_acceptance.py"
+    },
+    {
+      "count": 1,
+      "path": "e2e/run_revenue_forecast_e2e.py",
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:e2e/run_revenue_forecast_e2e.py"
+    },
+    {
+      "count": 1,
+      "path": "e2e/run_source_preparation_e2e.py",
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:e2e/run_source_preparation_e2e.py"
+    },
+    {
+      "count": 1,
+      "path": "scripts/processed_artifact_canary.py",
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:scripts/processed_artifact_canary.py"
+    },
+    {
+      "count": 1,
+      "path": "scripts/rf_forecast/entrypoints/report_catalog_cli.py",
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:scripts/rf_forecast/entrypoints/report_catalog_cli.py"
+    },
+    {
+      "count": 1,
+      "path": "scripts/rf_forecast/entrypoints/revenue_forecast.py",
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:scripts/rf_forecast/entrypoints/revenue_forecast.py"
+    },
+    {
+      "count": 1,
+      "path": "scripts/rf_forecast/entrypoints/rf_job_cli.py",
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:scripts/rf_forecast/entrypoints/rf_job_cli.py"
+    },
+    {
+      "count": 1,
+      "path": "scripts/rf_forecast/entrypoints/rf_job_feedback.py",
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:scripts/rf_forecast/entrypoints/rf_job_feedback.py"
+    },
+    {
+      "count": 1,
+      "path": "scripts/rf_forecast/entrypoints/source_preparation.py",
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:scripts/rf_forecast/entrypoints/source_preparation.py"
+    },
+    {
+      "count": 1,
+      "path": "tools/anti_trick_gate_spec/__main__.py",
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:tools/anti_trick_gate_spec/__main__.py"
+    },
+    {
+      "count": 1,
       "path": "tools/anti_trick_gate_spec/static_scan.py",
       "rule": "AT-10",
       "signal": "allowance-member:_WAIVERS:11ca024bad89d1eb9163489ed9e98947f246c75f4904d43e50580cbb015f3729"
@@ -800,123 +867,57 @@
     },
     {
       "count": 1,
-      "path": "e2e/run_cross_repo_chain_e2e.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:e2e/run_cross_repo_chain_e2e.py:__main__"
-    },
-    {
-      "count": 1,
-      "path": "e2e/run_p5_rf_real_source_acceptance.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:e2e/run_p5_rf_real_source_acceptance.py:__main__"
-    },
-    {
-      "count": 1,
-      "path": "e2e/run_revenue_forecast_e2e.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:e2e/run_revenue_forecast_e2e.py:__main__"
-    },
-    {
-      "count": 1,
-      "path": "e2e/run_source_preparation_e2e.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:e2e/run_source_preparation_e2e.py:__main__"
-    },
-    {
-      "count": 1,
-      "path": "scripts/processed_artifact_canary.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:scripts/processed_artifact_canary.py:__main__"
-    },
-    {
-      "count": 1,
-      "path": "scripts/rf_forecast/entrypoints/report_catalog_cli.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:scripts/rf_forecast/entrypoints/report_catalog_cli.py:console_entry"
-    },
-    {
-      "count": 1,
-      "path": "scripts/rf_forecast/entrypoints/revenue_forecast.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:scripts/rf_forecast/entrypoints/revenue_forecast.py:console_entry"
-    },
-    {
-      "count": 1,
-      "path": "scripts/rf_forecast/entrypoints/rf_job_cli.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:scripts/rf_forecast/entrypoints/rf_job_cli.py:console_entry"
-    },
-    {
-      "count": 1,
-      "path": "scripts/rf_forecast/entrypoints/rf_job_feedback.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:scripts/rf_forecast/entrypoints/rf_job_feedback.py:console_entry"
-    },
-    {
-      "count": 1,
-      "path": "scripts/rf_forecast/entrypoints/source_preparation.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:scripts/rf_forecast/entrypoints/source_preparation.py:console_entry"
-    },
-    {
-      "count": 1,
-      "path": "tools/anti_trick_gate_spec/__main__.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:tools/anti_trick_gate_spec/__main__.py:__main__"
-    },
-    {
-      "count": 1,
       "path": "tools/host_signer/keygen.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:tools/host_signer/keygen.py:__main__"
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:tools/host_signer/keygen.py"
     },
     {
       "count": 1,
       "path": "tools/host_signer/sign_events.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:tools/host_signer/sign_events.py:__main__"
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:tools/host_signer/sign_events.py"
     },
     {
       "count": 1,
       "path": "tools/model_generalization_matrix/run.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:tools/model_generalization_matrix/run.py:__main__"
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:tools/model_generalization_matrix/run.py"
     },
     {
       "count": 1,
       "path": "tools/narrative_adoption_audit/cli.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:tools/narrative_adoption_audit/cli.py:__main__"
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:tools/narrative_adoption_audit/cli.py"
     },
     {
       "count": 1,
       "path": "tools/tests/test_audit_baseline.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:tools/tests/test_audit_baseline.py:__main__"
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:tools/tests/test_audit_baseline.py"
     },
     {
       "count": 1,
       "path": "tools/tests/test_complexity_ratchet.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:tools/tests/test_complexity_ratchet.py:__main__"
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:tools/tests/test_complexity_ratchet.py"
     },
     {
       "count": 1,
       "path": "tools/tests/test_g3_skill_package.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:tools/tests/test_g3_skill_package.py:__main__"
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:tools/tests/test_g3_skill_package.py"
     },
     {
       "count": 1,
       "path": "tools/tests/test_slo_probe.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:tools/tests/test_slo_probe.py:__main__"
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:tools/tests/test_slo_probe.py"
     },
     {
       "count": 1,
       "path": "tools/tests/test_sync_installations.py",
-      "rule": "AT-14",
-      "signal": "unwrapped-entrypoint:tools/tests/test_sync_installations.py:__main__"
+      "rule": "AT-10",
+      "signal": "legacy-entry-allowlist:tools/tests/test_sync_installations.py"
     }
   ],
   "internal_import_edges": 713,
