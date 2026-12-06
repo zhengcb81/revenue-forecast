@@ -72,6 +72,12 @@ def _need(condition: bool, code: str, message: str) -> None:
         raise CatalogError(code, message)
 
 
+def _mapping(value: Any, code: str, message: str) -> dict[str, Any]:
+    """Require a JSON object, returning it narrowed so callers can index it."""
+    _need(isinstance(value, dict), code, message)
+    return value
+
+
 def _text(value: Any, code: str = "rf_job_artifact_invalid") -> str:
     _need(isinstance(value, str) and bool(value.strip()) and value == value.strip(),
           code, "required text field is invalid")
@@ -168,12 +174,10 @@ _SOURCE_SCOPE_FIELDS = (
 
 
 def _source_from_input(input_document: dict[str, Any], source_envelope: dict[str, Any]) -> tuple[dict, dict]:
-    envelope_source = source_envelope.get("source")
-    _need(isinstance(envelope_source, dict), "source_identity_mismatch",
-          "source preparation result lacks its source")
-    envelope_trace = envelope_source.get("company_wiki_trace")
-    _need(isinstance(envelope_trace, dict), "source_identity_mismatch",
-          "source preparation result lacks its CWP lineage")
+    envelope_source = _mapping(source_envelope.get("source"), "source_identity_mismatch",
+                               "source preparation result lacks its source")
+    envelope_trace = _mapping(envelope_source.get("company_wiki_trace"), "source_identity_mismatch",
+                              "source preparation result lacks its CWP lineage")
     ref = _source_ref(envelope_trace.get("source_ref"))
     sources = input_document.get("sources")
     _need(isinstance(sources, list), "source_identity_mismatch", "forecast input sources are missing")
@@ -417,10 +421,10 @@ def _read_job(
           and result.get("company_name") == input_document.get("company_name")
           and result.get("as_of_date") == input_document.get("as_of_date"),
           "rf_job_artifact_mismatch", "result identity differs from the executed input")
-    stage_artifacts = job.get("result", {}).get("stage_artifacts")
-    stages = job.get("stages")
-    _need(isinstance(stage_artifacts, dict) and isinstance(stages, dict),
-          "rf_job_artifact_mismatch", "job terminal stage record is incomplete")
+    stage_artifacts = _mapping(job.get("result", {}).get("stage_artifacts"),
+                               "rf_job_artifact_mismatch", "job terminal stage record is incomplete")
+    stages = _mapping(job.get("stages"),
+                      "rf_job_artifact_mismatch", "job terminal stage record is incomplete")
     stage_map = {"source": "source_result", "compute": "compute_result", "publication": "publication_audit"}
     for stage, artifact_key in stage_map.items():
         record = stage_artifacts.get(stage)
@@ -437,13 +441,14 @@ def _read_job(
               "rf_job_artifact_mismatch", f"{stage} has no successful artifact-producing attempt")
     _need(source_result.get("schema_version") == "source-preparation-result/1",
           "source_evidence_invalid", "source stage result schema is unsupported")
-    ff = source_result.get("filing_fetch")
-    _need(isinstance(ff, dict) and ff.get("status") == "source_candidate"
-          and ff.get("downloads") == 0,
+    ff = _mapping(source_result.get("filing_fetch"), "source_evidence_invalid",
+                  "source stage did not retain a reusable filing candidate")
+    _need(ff.get("status") == "source_candidate" and ff.get("downloads") == 0,
           "source_evidence_invalid", "source stage did not retain a reusable filing candidate")
 
-    filing = ff.get("filing")
-    _need(isinstance(filing, dict) and filing.get("status") == "source_candidate"
+    filing = _mapping(ff.get("filing"), "source_evidence_invalid",
+                      "source stage did not prove existing-source reuse")
+    _need(filing.get("status") == "source_candidate"
           and filing.get("resolution_outcome") == "reused_existing"
           and filing.get("download_events") == 0,
           "source_evidence_invalid", "source stage did not prove existing-source reuse")
@@ -857,9 +862,9 @@ def load_job_import_deployment(path: Path) -> JobImportDeployment:
     _need(data.get("schema_version") == DEPLOYMENT_SCHEMA
           and set(data) == {"schema_version", "company_wiki", "stockwiki_bridge_config"},
           "deployment_config_invalid", "import deployment config schema is unsupported")
-    company = data.get("company_wiki")
-    _need(isinstance(company, dict)
-          and set(company) == {"python", "code_root", "catalog_config", "timeout_seconds", "max_output_bytes"},
+    company = _mapping(data.get("company_wiki"), "deployment_config_invalid",
+                       "company-wiki deployment config is incomplete")
+    _need(set(company) == {"python", "code_root", "catalog_config", "timeout_seconds", "max_output_bytes"},
           "deployment_config_invalid", "company-wiki deployment config is incomplete")
     def configured_path(value: Any, label: str, *, file: bool = False) -> Path:
         _need(isinstance(value, str) and value.strip() and Path(value).is_absolute()
