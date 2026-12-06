@@ -6,7 +6,7 @@ from rf_forecast.contracts.forecast_input_shapes import validated_string_list
 
 import math
 import re
-from typing import Any
+from typing import Any, cast
 
 import copy
 
@@ -450,6 +450,7 @@ def validate_growth_driver_tree(
     """Validate a generic causal tree that explains the modeled base-case revenue path."""
     tree = data.get("growth_driver_tree")
     require(isinstance(tree, dict), "growth_driver_tree must be an object")
+    tree = cast("dict[str, Any]", tree)
     status = tree.get("status")
     require(
         status in GROWTH_DRIVER_TREE_STATUSES,

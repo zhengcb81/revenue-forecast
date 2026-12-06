@@ -327,6 +327,8 @@ def guidance_disclosures(
     historical: set[Any] = set()
     for group in group_dates.values():
         if all(group.values()):
-            latest = max(group.values())
-            historical.update(target_id for target_id, published in group.items() if published < latest)
+            latest = max(value for value in group.values() if value is not None)
+            historical.update(
+                target_id for target_id, published in group.items()
+                if published is not None and published < latest)
     return dates, historical
