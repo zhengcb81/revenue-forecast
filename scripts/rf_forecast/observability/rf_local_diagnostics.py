@@ -106,39 +106,67 @@ def log_lock_wait_seconds() -> float:
     """Bounded writer wait so a locked peer can never stall a business call."""
     return _bounded_setting(_LOG_LOCK_WAIT_ENV, _LOG_LOCK_WAIT, 0.05, 30.0, float)
 
-# A value may continue on the next physical line, and it may reach the log
-# either physically folded or repr-escaped (literal "\\r\\n\\t").
-_CONT = r"(?:[ \t]*(?:\\[rnt]|[\r\n\t])[ \t]*)+"
-_SEP = r"(?:[ \t]+|" + _CONT + r")"
-_VALUE = r"[^\s,;\"'<>]+"
-# Any Authorization header value, whichever scheme or raw token it carries.
+# Disjoint folding tokens: horizontal whitespace vs newline breaks never overlap,
+# preventing catastrophic backtracking on repeated whitespace or escape sequences.
+_NL = r"(?:\r\n|\r|\n|\\r\\n|\\r|\\n)"
+_HS = r"(?:[ \t]++|\\t)"
+_SEP = r"(?>(?:" + _HS + r"++(?:" + _NL + _HS + r"++)*+|(?:" + _NL + _HS + r"++)++))"
+_FOLD_CONT = r"(?>(?:" + _HS + r"*+(?:" + _NL + _HS + r"++)++))"
+_VALUE = r"(?>(?:[^\s,;\"'<>\\]++|\\(?![rnt]))++)"
+_BEARER_VAL = r"(?>(?:[^\s,;\"'<>\\\[\]]++|\\(?![rnt]))++)"
+_DQUOTED_VAL = r'"(?>(?:[^"\\\r\n]++|\\.)*+)"'
+_SQUOTED_VAL = r"'(?>(?:[^'\\\r\n]++|\\.)*+)'"
+_EJQUOTED_VAL = r'\\"(?>(?:[^"\\\r\n]++|\\\\.|\\[^"\\])*+)\\"'
+_AUTH_DQUOTED = r'"(?>(?:[^"\\\r\n]++|\\.|(?:\r\n|\r|\n)[ \t]++)*+)"'
+_AUTH_SQUOTED = r"'(?>(?:[^'\\\r\n]++|\\.|(?:\r\n|\r|\n)[ \t]++)*+)'"
+_CRED_KEY = r"(?:[A-Za-z0-9_-]*[-_])?(?:api[-_]?key|token|password|secret|credential)"
+_NL_AT = re.compile(_NL)
+_HS_AT = re.compile(_HS + r"+")
+_COOKIE_HEADER = re.compile(
+    r"(?i)\b(?:set-cookie|cookie)(?P<key_quote>[\"'])?[ \t]*:[ \t]*(?:" + _NL + _HS + r"+)*"
+)
+# Any Authorization header value, whether raw, folded, or JSON/Python quoted.
 _AUTH = re.compile(
-    r"(?i)(\b(?:proxy-)?authorization[\"']?[ \t]*:[ \t]*)"
-    r"(?:[A-Za-z][A-Za-z0-9_.+-]*" + _SEP + r")?" + _VALUE
-    + r"(?:" + _CONT + _VALUE + r")*"
+    r"(?i)(?P<prefix>\b(?:proxy-)?authorization[\"']?[ \t]*:[ \t]*(?:" + _NL + _HS + r"+)*)"
+    r"(?:(?P<dquote>" + _AUTH_DQUOTED + r")"
+    r"|(?P<squote>" + _AUTH_SQUOTED + r")"
+    r"|(?P<ejquote>" + _EJQUOTED_VAL + r")"
+    r"|(?P<raw>(?:[A-Za-z][A-Za-z0-9_.+-]*" + _SEP + r")?"
+    r"(?:" + _AUTH_DQUOTED + r"|" + _AUTH_SQUOTED + r"|" + _EJQUOTED_VAL + r"|[\"']?" + _VALUE + r")"
+    r"(?:" + _FOLD_CONT + _VALUE + r")*))"
 )
-# A bare "Bearer <token>" without a header name.
-_BEARER = re.compile(r"(?i)\bbearer" + _SEP + _VALUE + r"(?:" + _CONT + _VALUE + r")*")
-# A bare "Basic <token>" only when the token looks like a credential; plain
-# prose such as "Basic earnings per share" must survive untouched.
+# A bare "Bearer <token>" without a header name; plain financial/English prose
+# such as "Bearer shares" or "bearer bond" must survive untouched.
+_BEARER = re.compile(
+    r"(?i)\bbearer" + _SEP
+    + r"(?!(?-i:(?:[a-z]{1,19}|[A-Z][a-z]{1,18}|[A-Z]{1,6}))(?=$|[\s,.;:!?)\]'\"<>]))"
+    + _BEARER_VAL + r"(?:" + _FOLD_CONT + _BEARER_VAL + r")*"
+)
+# A bare "Basic <token>" only when the token looks like a Base64 credential;
+# plain prose such as "Basic earnings per share" or "Basic EPS_2026" stays untouched.
 _BASIC = re.compile(
-    r"(?i)\bbasic" + _SEP + r"(?=[\w+/=.-]{16,})(?=[^\s,;\"'<>]*[0-9=])"
-    r"[\w+/=.-]{16,}(?:" + _CONT + _VALUE + r")*"
+    r"(?i)\bbasic" + _SEP
+    + r"(?=[A-Za-z0-9+/=]{16,}(?![A-Za-z0-9_]))(?=[A-Za-z0-9+/=]*[0-9+/=])"
+    + r"[A-Za-z0-9+/=]{16,}(?:" + _FOLD_CONT + r"[A-Za-z0-9+/=]+)*"
 )
-_COOKIE = re.compile(
-    r"(?im)(\b(?:set-cookie|cookie)[\"']?[ \t]*:[ \t]*)[^\r\n\"']*"
-    r"(?:(?:\\[rnt]|[\r\n\t])[^\r\n\"']*)*"
-)
-_USERINFO = re.compile(r"(?i)([a-z][a-z0-9+.-]*://)[^/@\s\"'<>]+@")
+_USERINFO = re.compile(r"(?i)(?<![A-Za-z0-9+.-])([a-z][a-z0-9+.-]{0,31}://)[^/@\s\"'<>]+@")
 _CREDENTIAL = re.compile(
-    r"(?i)(\b(?:[\w-]*[-_])?(?:api[-_]?key|token|password|secret|credential)\b[\"']?\s*[:=]\s*)"
-    r"(?:\"[^\"]*\"|'[^']*'|[^\s&,;<>]+)"
+    r"(?i)(?P<prefix>(?<![A-Za-z0-9_-])" + _CRED_KEY + r"\b[\"']?[ \t]*[:=][ \t]*)"
+    r"(?:(?P<dquote>" + _DQUOTED_VAL + r")"
+    r"|(?P<squote>" + _SQUOTED_VAL + r")"
+    r"|(?P<ejquote>" + _EJQUOTED_VAL + r")"
+    r"|(?P<raw>[\"']?[^\s&,;<>\"']+))"
 )
-_CLI_SECRET = re.compile(r"(?i)(--(?:[\w-]*[-_])?(?:api[-_]?key|token|password|secret|credential)\b[\s=]+)[^\s,<>\"']+")
+_CLI_SECRET = re.compile(
+    r"(?i)(?P<prefix>(?<![A-Za-z0-9_-])--" + _CRED_KEY + r"\b(?:[ \t]*=[ \t]*|[ \t]+))"
+    r"(?:(?P<dquote>" + _DQUOTED_VAL + r")"
+    r"|(?P<squote>" + _SQUOTED_VAL + r")"
+    r"|(?P<ejquote>" + _EJQUOTED_VAL + r")"
+    r"|(?P<raw>[\"']?[^\s,<>\"']+))"
+)
 _PREFIX = re.compile(r"(?<![\w])(?:sk-|tvly-|gh[pousr]_|AIza)[A-Za-z0-9_-]{7,}")
 _SENSITIVE_FIELDS = re.compile(
-    r"(?i)(?:authorization|proxy-authorization|cookie|set-cookie|(?:[\w-]*[-_])?"
-    r"(?:api[-_]?key|token|password|secret|credential))"
+    r"(?i)(?:authorization|proxy-authorization|cookie|set-cookie|" + _CRED_KEY + r")"
 )
 _SYMBOL = re.compile(r"(?:[\w.<>-]{1,160}|<frozen [\w.]{1,120}>)", re.ASCII)
 _CLI_NATIVE_CODE = re.compile(r"[a-zA-Z][a-zA-Z0-9_.-]{0,128}")
@@ -149,12 +177,148 @@ def is_cli_native_code(value: object) -> bool:
     return isinstance(value, str) and _CLI_NATIVE_CODE.fullmatch(value) is not None
 
 
+def _replace_quoted_or_raw(match: re.Match[str]) -> str:
+    prefix = match.group("prefix")
+    if match.group("dquote") is not None:
+        return f'{prefix}"[REDACTED]"'
+    if match.group("squote") is not None:
+        return f"{prefix}'[REDACTED]'"
+    if match.groupdict().get("ejquote") is not None:
+        return f'{prefix}\\"[REDACTED]\\"'
+    return f"{prefix}[REDACTED]"
+
+
+def _nl_end(text: str, pos: int) -> int:
+    match = _NL_AT.match(text, pos)
+    return match.end() if match is not None else -1
+
+
+def _fold_end(text: str, pos: int) -> int:
+    nl_end = _nl_end(text, pos)
+    if nl_end < 0:
+        return -1
+    hs = _HS_AT.match(text, nl_end)
+    return hs.end() if hs is not None else -1
+
+
+def _is_word_char(ch: str) -> bool:
+    return ch.isalnum() or ch == "_"
+
+
+def _open_quote(text: str, idx: int) -> str | None:
+    ch = text[idx]
+    if ch == '"':
+        return '"'
+    if ch == "'" and (idx == 0 or not _is_word_char(text[idx - 1])):
+        return "'"
+    return None
+
+
+def _advance_quote_state(text: str, start: int, end: int, quote: str | None) -> str | None:
+    i = start
+    while i < end:
+        ch = text[i]
+        if ch in "\r\n":
+            quote = None
+            i += 1
+        elif quote is None:
+            quote = _open_quote(text, i)
+            i += 1
+        elif ch == "\\":
+            i += 2
+        else:
+            if ch == quote:
+                quote = None
+            i += 1
+    return quote
+
+
+def _scan_quoted_literal(text: str, start: int) -> int:
+    quote = text[start]
+    i, limit = start + 1, len(text)
+    while i < limit:
+        ch = text[i]
+        if ch == "\\":
+            i += 2
+        elif ch == quote:
+            return i + 1
+        elif ch in "\r\n":
+            folded = _fold_end(text, i)
+            if folded < 0:
+                return -1
+            i = folded
+        else:
+            i += 1
+    return -1
+
+
+def _step_cookie_escape(text: str, pos: int, enclosing_quote: str | None) -> int:
+    folded = _fold_end(text, pos)
+    if folded >= 0:
+        return folded
+    if _nl_end(text, pos) >= 0:
+        return -1
+    if text[pos] == "\\" and enclosing_quote is not None:
+        return pos + 2
+    return pos + 1
+
+
+def _scan_cookie_value(text: str, start: int, enclosing_quote: str | None) -> int:
+    i, limit = start, len(text)
+    while i < limit:
+        ch = text[i]
+        if ch in "\r\n\\":
+            nxt = _step_cookie_escape(text, i, enclosing_quote)
+            if nxt < 0:
+                return i
+            i = nxt
+            continue
+        if ch == enclosing_quote:
+            return i
+        i += 1
+    return limit
+
+
+def _cookie_replacement(
+    text: str, val_start: int, key_quote: str | None, enclosing_quote: str | None,
+) -> tuple[str, int]:
+    if key_quote is not None and val_start < len(text) and text[val_start] in "\"'":
+        end = _scan_quoted_literal(text, val_start)
+        if end >= 0:
+            q = text[val_start]
+            return f"{q}[REDACTED]{q}", end
+    end = _scan_cookie_value(text, val_start, enclosing_quote)
+    return ("[REDACTED]" if end > val_start else ""), end
+
+
+def _redact_cookie_headers(text: str) -> str:
+    if "cookie" not in text.lower():
+        return text
+    out: list[str] = []
+    cursor, quote = 0, None
+    for match in _COOKIE_HEADER.finditer(text):
+        if match.start() < cursor:
+            continue
+        has_key_quote = match.group("key_quote") is not None
+        quote = _advance_quote_state(
+            text, cursor, match.end() if has_key_quote else match.start(), quote,
+        )
+        out.append(text[cursor:match.end()])
+        repl, end = _cookie_replacement(text, match.end(), match.group("key_quote"), quote)
+        out.append(repl)
+        if not has_key_quote:
+            quote = _advance_quote_state(text, match.start(), match.end(), quote)
+        cursor = end
+    out.append(text[cursor:])
+    return "".join(out)
+
+
 def redact_text(value: str) -> str:
-    value = _AUTH.sub(r"\1[REDACTED]", value)
-    value = _COOKIE.sub(r"\1[REDACTED]", value)
+    value = _AUTH.sub(_replace_quoted_or_raw, value)
+    value = _redact_cookie_headers(value)
     value = _USERINFO.sub(r"\1[REDACTED]@", value)
-    value = _CREDENTIAL.sub(r"\1[REDACTED]", value)
-    value = _CLI_SECRET.sub(r"\1[REDACTED]", value)
+    value = _CREDENTIAL.sub(_replace_quoted_or_raw, value)
+    value = _CLI_SECRET.sub(_replace_quoted_or_raw, value)
     value = _BEARER.sub("[REDACTED]", value)
     value = _BASIC.sub("[REDACTED]", value)
     return _PREFIX.sub("[REDACTED]", value)
@@ -294,9 +458,12 @@ def reset_warning_memo() -> None:
         _ALARMED.clear()
 
 
-def _segments(active: Path) -> tuple[Path, Path, Path, Path]:
-    return (active.with_name(active.name + ".2"), active.with_name(active.name + ".rotate"),
-            active.with_name(active.name + ".1"), active)
+def _segments(active: Path) -> tuple[Path, ...]:
+    return (
+        *(active.with_name(f"{active.name}.{index}") for index in range(log_generations(), 0, -1)),
+        active.with_name(active.name + ".rotate"),
+        active,
+    )
 
 
 def _has_text(value: object) -> bool:
@@ -409,25 +576,35 @@ def local_failure_copies(identifier: str) -> Iterator[dict]:
             continue
 
 
-def _rotate_chain(active: Path, generations: int) -> None:
-    """Shift a numbered archive chain, oldest dropped first.
-
-    Each step is a single same-directory rename, so an interrupted rotation leaves
-    a contiguous suffix of history rather than duplicated or interleaved slots. The
-    `.rotate` scratch name is cleared first because a previous crash may have left
-    one behind.
-    """
-    pending = active.with_name(active.name + ".rotate")
-    if pending.exists():
-        pending.unlink()
-    oldest = active.with_name(f"{active.name}.{generations}")
-    if oldest.exists():
-        oldest.unlink()
+def _shift_archives(active: Path, generations: int) -> None:
+    """Shift numbered archives upward by one slot, overwriting the oldest via replace."""
     for index in range(generations - 1, 0, -1):
         source = active.with_name(f"{active.name}.{index}")
         if source.exists():
             source.replace(active.with_name(f"{active.name}.{index + 1}"))
-    active.replace(active.with_name(active.name + ".1"))
+
+
+def _rotate_chain(active: Path, generations: int) -> None:
+    """Stage `active` first so a locked active log never destroys or shifts archives.
+
+    A leftover `.rotate` from an interrupted rotation is recovered into `.1`
+    instead of being unlinked. Existing `.1..N` archives are only shifted once
+    `active` has been safely moved to `.rotate`; if shifting later fails, the
+    staged bytes are restored to `active` before re-raising.
+    """
+    pending = active.with_name(active.name + ".rotate")
+    newest = active.with_name(active.name + ".1")
+    if pending.exists():
+        _shift_archives(active, generations)
+        pending.replace(newest)
+    active.replace(pending)
+    try:
+        _shift_archives(active, generations)
+        pending.replace(newest)
+    except OSError:
+        if pending.exists() and not active.exists():
+            pending.replace(active)
+        raise
 
 
 def _rotate(active: Path, incoming: int, limit: int) -> None:
@@ -437,7 +614,9 @@ def _rotate(active: Path, incoming: int, limit: int) -> None:
     if generations != _LOG_GENERATIONS:
         _rotate_chain(active, generations)
         return
-    oldest, pending, newest, _ = _segments(active)
+    oldest = active.with_name(active.name + ".2")
+    pending = active.with_name(active.name + ".rotate")
+    newest = active.with_name(active.name + ".1")
     if pending.exists():
         pending.replace(oldest if newest.exists() else newest)
     if newest.exists():

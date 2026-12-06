@@ -164,30 +164,6 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
         run: python tools/pre_push_gate.py --ci --revision "${{ github.event.pull_request.head.sha || github.sha }}" --evidence-dir "${{ runner.temp }}/rf-s6" --workers 4
-      - name: Coverage contract (linux assets)
-        if: runner.os == 'Linux'
-        env:
-          PYTHONUTF8: "1"
-        run: >-
-          python -m tools.anti_trick_gate_spec coverage
-          --revision "${{ github.event.pull_request.head.sha || github.sha }}"
-          --policy tools/s6-test-policy.json
-          --platform linux
-          --repo-root .
-          "${{ runner.temp }}/rf-s6/collected.json"
-          "${{ runner.temp }}/rf-s6/executed.json"
-      - name: Coverage contract (windows assets)
-        if: runner.os == 'Windows'
-        env:
-          PYTHONUTF8: "1"
-        run: >-
-          python -m tools.anti_trick_gate_spec coverage
-          --revision "${{ github.event.pull_request.head.sha || github.sha }}"
-          --policy tools/s6-test-policy.json
-          --platform windows
-          --repo-root .
-          "${{ runner.temp }}/rf-s6/collected.json"
-          "${{ runner.temp }}/rf-s6/executed.json"
       - name: Keep test collection and execution receipts
         if: always()
         uses: actions/upload-artifact@v4
@@ -196,9 +172,52 @@ jobs:
           path: ${{ runner.temp }}/rf-s6/
           if-no-files-found: ignore
 
+  coverage:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUTF8: "1"
+      PYTHON_DOTENV_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: "${{ github.event.pull_request.head.sha || github.sha }}"
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download Linux test evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: rf-s6-evidence-ubuntu-latest
+          path: evidence/linux
+      - name: Download Windows test evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: rf-s6-evidence-windows-latest
+          path: evidence/windows
+      - name: Verify anti-trick spec manifest
+        run: python -m tools.anti_trick_gate_spec verify-manifest --spec-dir tools/anti_trick_gate_spec --expected-version 2.0.0
+      - name: Verify CI contract
+        run: python -m tools.anti_trick_gate_spec ci-contract --root . --config ci_contract.json
+      - name: Verify joint dual-platform coverage contract
+        run: >-
+          python -m tools.anti_trick_gate_spec coverage
+          --revision "${{ github.event.pull_request.head.sha || github.sha }}"
+          --policy tools/s6-test-policy.json
+          --platform linux
+          --platform windows
+          --repo-root .
+          evidence/linux/collected.json
+          evidence/linux/executed.json
+          evidence/windows/collected.json
+          evidence/windows/executed.json
+
   release_verified:
     name: Release verified ${{ needs.release_check.outputs.key }}
-    needs: [release_check, verify]
+    needs: [release_check, verify, coverage]
     runs-on: ubuntu-latest
     steps:
       - run: echo 'All required release jobs succeeded.'

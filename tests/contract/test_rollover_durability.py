@@ -301,8 +301,8 @@ def test_r05_unwritable_state_keeps_the_machine_stream_and_still_alerts(tmp_path
     assert blocked.returncode == 3, "the entry must report the degradation, not crash"
 
 # ------------------------------------------------------------------ canonical
-# The frozen v2 suite owns R01-R03 semantics. RF binds its REAL writer to them,
-# so these are the canonical assertions rather than a local re-implementation.
+# The frozen v2 suite owns R01-R05 semantics. RF binds its REAL writer and CLI
+# to assert_rollover_durability so CI-05 verifies the full canonical contract.
 def _canonical_writer_factory(log_path, max_bytes):
     """Adapt record_local_error onto an arbitrary scratch log for the v2 suite."""
     def write(row: dict) -> dict:
@@ -316,24 +316,6 @@ def _canonical_writer_factory(log_path, max_bytes):
     return write
 
 
-def test_canonical_r01_to_r03_bind_the_real_writer(tmp_path):
-    """R01/R02/R03 from the frozen suite, driven by the production writer."""
-    results = {
-        "R01": canonical_rollover.check_r01_windows_shared_read_lock(
-            _canonical_writer_factory, tmp_path / "canonical", max_bytes=2048),
-        "R02": canonical_rollover.check_r02_transient_vs_permanent_error(
-            _canonical_writer_factory, tmp_path / "canonical", max_bytes=2048),
-        "R03": canonical_rollover.check_r03_fsync_and_partial_jsonl_recovery(
-            _canonical_writer_factory, tmp_path / "canonical"),
-    }
-    for name, result in results.items():
-        assert result["passed"] is True, (name, result)
-    assert results["R01"]["sentinel_count"] == 1
-    assert results["R03"]["fsync_calls"] >= 1
-    # A permanently broken directory must alarm, but must not flood stderr.
-    assert 1 <= results["R02"]["permanent_warning_lines"] < 5
-
-
 # R04 needs at least five retained archives, while the shipped rotation keeps two
 # on purpose. The generation count is an operator knob, so the suite raises it for
 # this scenario only and the shipped default stays at three.
@@ -341,7 +323,7 @@ _R04_GENERATIONS = 8
 _R04_LOG_LIMIT = 8192
 
 _CANONICAL_R04_WORKER = """
-import os, sys
+import os, sys, time
 from pathlib import Path
 
 sys.path.insert(0, sys.argv[4])
@@ -350,28 +332,46 @@ from rf_forecast.observability.rf_local_diagnostics import record_local_error
 log = Path(sys.argv[1]) / "rollover-race.jsonl"
 events = int(sys.argv[2])
 limit = int(sys.argv[3])
+barrier_dir = Path(sys.argv[5])
+worker_index = int(sys.argv[6])
+workers_count = int(sys.argv[7])
+
 for seq in range(events):
     if not record_local_error(
         "rollover_race", log_path=log, log_limit=limit, pid=os.getpid(), seq=seq,
     ):
         sys.exit(3)
+
+barrier_dir.mkdir(parents=True, exist_ok=True)
+(barrier_dir / f"done-{worker_index}").write_text(str(os.getpid()), encoding="ascii")
+deadline = time.monotonic() + 15.0
+while time.monotonic() < deadline:
+    if all((barrier_dir / f"done-{idx}").exists() for idx in range(workers_count)):
+        break
+    time.sleep(0.01)
 """
 
 
-def _r04_worker_factory(events, limit):
+def _r04_worker_factory(
+    events: int, limit: int, *, barrier_dir: Path, workers_count: int,
+):
     """Build the canonical R04 worker spec: one command plus its environment.
 
     Each worker drives the REAL writer, so the race exercises the shipped locking,
-    rotation and fsync instead of a stand-in.
+    rotation and fsync instead of a stand-in. After all writes complete, workers
+    synchronize on an external barrier directory so both hold their OS PIDs until
+    both finish, eliminating Windows xdist PID-reuse false positives on exit.
     """
     def factory(index, log_dir, _events):
-        del index
         command = [
             sys.executable, "-B", "-c", _CANONICAL_R04_WORKER,
             str(log_dir), str(events), str(limit),
             str(Path(__file__).resolve().parents[2] / "scripts"),
+            str(barrier_dir), str(index), str(workers_count),
         ]
         env = dict(os.environ)
+        env["PYTHONUTF8"] = "1"
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
         env["RF_LOCAL_DIAGNOSTICS_LOG_GENERATIONS"] = str(_R04_GENERATIONS)
         # Contention is the point of this scenario, so give the writer a generous
         # wait rather than letting a peer's lock turn into a dropped record.
@@ -382,17 +382,150 @@ def _r04_worker_factory(events, limit):
     return factory
 
 
-def test_canonical_r04_binds_the_real_writer(tmp_path):
-    """R04: two OS processes race on the production rotation with zero loss."""
+def _validate_r05_stdout(out: str) -> None:
+    if not isinstance(json.loads(out), dict):
+        raise ValueError("R05 stdout must be a JSON object")
+
+
+def test_canonical_r01_to_r05_bind_the_real_writer(tmp_path):
+    """R01..R05 from the frozen v2 suite, bound to the real RF writer and CLI."""
+    root = Path(__file__).resolve().parents[2]
     events_per_worker = 200
     workers = 2
-    result = canonical_rollover.check_r04_multiprocess_rotation_race(
-        _r04_worker_factory(events_per_worker, _R04_LOG_LIMIT),
-        tmp_path / "canonical-r04",
-        workers=workers,
-        events_per_worker=events_per_worker,
+    barrier_dir = tmp_path / "canonical-r04-barrier"
+
+    r05_base_env = dict(os.environ)
+    r05_base_env["PYTHONPATH"] = str(root / "scripts")
+    r05_base_env["PYTHONUTF8"] = "1"
+    r05_base_env["PYTHONDONTWRITEBYTECODE"] = "1"
+    r05_base_env.pop("RESEARCH_FEEDBACK_RUN_ID", None)
+    r05_base_env.pop("RESEARCH_FEEDBACK_ATTEMPT_ID", None)
+
+    r05_success_cmd = [
+        sys.executable, "-B", str(root / "scripts" / "rf_job_feedback.py"), "flush-feedback",
+    ]
+    r05_failure_cmd = [
+        sys.executable, "-B", str(root / "scripts" / "rf_job_feedback.py"),
+        "get-failure", "rf-cli/1/00000000000000000000000000000000",
+    ]
+
+    diagnostics.reset_warning_memo()
+    try:
+        report = canonical_rollover.assert_rollover_durability(
+            writer_factory=_canonical_writer_factory,
+            worker_cmd_factory=_r04_worker_factory(
+                events_per_worker,
+                _R04_LOG_LIMIT,
+                barrier_dir=barrier_dir,
+                workers_count=workers,
+            ),
+            r05_success_cmd=r05_success_cmd,
+            r05_failure_cmd=r05_failure_cmd,
+            r05_primary_env_var="LOCALAPPDATA",
+            r05_fallback_env_var="XDG_STATE_HOME",
+            r05_base_env=r05_base_env,
+            r05_cwd=root,
+            r05_stdout_validator=_validate_r05_stdout,
+            r05_stderr_mode="human",
+            work_dir=tmp_path / "canonical",
+            max_bytes=2048,
+            workers=workers,
+            events_per_worker=events_per_worker,
+            min_rotations=5,
+        )
+    finally:
+        diagnostics.reset_warning_memo()
+
+    assert report["passed"] is True, report
+    scenarios = report["scenarios"]
+    assert set(scenarios) == {"R01", "R02", "R03", "R04", "R05"}
+    for name, result in scenarios.items():
+        assert result["passed"] is True, (name, result)
+    assert scenarios["R01"]["sentinel_count"] == 1
+    assert 1 <= scenarios["R02"]["permanent_warning_lines"] < 5
+    assert scenarios["R03"]["fsync_calls"] >= 1
+    assert scenarios["R04"]["records"] == workers * events_per_worker
+    assert scenarios["R04"]["distinct_pids"] == workers
+    assert scenarios["R04"]["archive_files"] >= 5
+    assert scenarios["R05"]["success_exit_code"] == 0
+    assert scenarios["R05"]["failure_exit_code"] == 1
+
+
+def test_rotate_chain_preserves_all_archives_when_active_is_locked(tmp_path, monkeypatch):
+    """Active-first staging at generations=8 must never drop or shift archives on lock."""
+    _apply_state(
+        monkeypatch,
+        tmp_path,
+        RF_LOCAL_DIAGNOSTICS_LOG_GENERATIONS="8",
+        RF_LOCAL_DIAGNOSTICS_LOG_BYTES="512",
     )
-    assert result["passed"] is True, result
-    assert result["records"] == workers * events_per_worker
-    assert result["distinct_pids"] == workers
-    assert result["archive_files"] >= 5
+    active = _active_log(tmp_path)
+    active.parent.mkdir(parents=True, exist_ok=True)
+    active_bytes = (json.dumps({"operation": "active_seed", "pad": "a" * 600}) + "\n").encode("ascii")
+    active.write_bytes(active_bytes)
+
+    failure_id = "abcdef0123456789abcdef0123456789"
+    expected_archives: dict[int, bytes] = {}
+    for gen in range(1, 9):
+        row: dict[str, object] = {"operation": "archive_seed", "gen": gen}
+        if gen == 8:
+            row = {
+                "id": failure_id,
+                "run_id": "run-gen-8",
+                "attempt_id": "attempt-gen-8",
+                "entrypoint": "rf_job_cli",
+                "native_code": "archive_fault",
+                "exit_code": 2,
+                "gen": 8,
+            }
+        payload = (json.dumps(row, ensure_ascii=True) + "\n").encode("ascii")
+        active.with_name(f"{active.name}.{gen}").write_bytes(payload)
+        expected_archives[gen] = payload
+
+    segment_names = [path.name for path in diagnostics._segments(active)]
+    assert segment_names == [
+        *(f"{active.name}.{gen}" for gen in range(8, 0, -1)),
+        f"{active.name}.rotate",
+        active.name,
+    ]
+    cold_copies = list(diagnostics.local_failure_copies(failure_id))
+    assert len(cold_copies) == 1 and cold_copies[0]["id"] == failure_id
+
+    real_replace = Path.replace
+    injected = 0
+
+    def locked_active(self, target):  # noqa: ANN001 - mirrors Path.replace
+        nonlocal injected
+        if Path(self).name == active.name:
+            injected += 1
+            raise PermissionError(32, "The process cannot access the file (simulated)")
+        return real_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", locked_active)
+    assert diagnostics.record_local_error(
+        "r04_chain_lock", log_path=active, log_limit=512, sentinel="chain_lock_survivor",
+    )
+    monkeypatch.undo()
+    assert injected == 1, "simulated PermissionError must have fired on active.replace"
+
+    for gen, expected_bytes in expected_archives.items():
+        archive_path = active.with_name(f"{active.name}.{gen}")
+        assert archive_path.is_file(), f"archive .{gen} vanished during locked rotation"
+        assert archive_path.read_bytes() == expected_bytes, f"archive .{gen} was shifted or mutated"
+
+    if sys.platform == "win32":
+        with canonical_rollover._shared_read_lock(active):
+            assert diagnostics.record_local_error(
+                "r04_chain_winlock", log_path=active, log_limit=512, sentinel="chain_winlock_survivor",
+            )
+        for gen, expected_bytes in expected_archives.items():
+            assert active.with_name(f"{active.name}.{gen}").read_bytes() == expected_bytes
+
+    rows = _cold_read_all(active)
+    survivors = [row for row in rows if row.get("sentinel") == "chain_lock_survivor"]
+    assert len(survivors) == 1
+    assert survivors[0]["rotation_deferred"] == "PermissionError"
+    if sys.platform == "win32":
+        win_survivors = [row for row in rows if row.get("sentinel") == "chain_winlock_survivor"]
+        assert len(win_survivors) == 1
+        assert win_survivors[0]["rotation_deferred"] == "PermissionError"

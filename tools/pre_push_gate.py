@@ -123,21 +123,23 @@ def _revision(requested: str | None) -> str:
 def _ci_commands(
     evidence_dir: Path, scratch: Path, revision: str, platform: str, *, workers: int = 1,
 ) -> list[tuple[list[str], str]]:
-    policy = json.loads(TEST_POLICY.read_text(encoding="utf-8"))["platforms"][platform]
+    policy_doc = json.loads(TEST_POLICY.read_text(encoding="utf-8"))
+    policy = policy_doc["platforms"][platform]
+    scratch.mkdir(parents=True, exist_ok=True)
+    single_policy = scratch / f"s6-policy-{platform}.json"
+    single_policy.write_text(
+        json.dumps({**policy_doc, "required_platforms": [platform]}, indent=2) + "\n",
+        encoding="utf-8",
+    )
     collected, executed = [str(evidence_dir / f"{name}.json") for name in ("collected", "executed")]
     pytest = [
         sys.executable, "-m", "pytest", "-q", "--tb=short", "--capture=sys", "-p", "no:cacheprovider",
         "-p", "tools.anti_trick_gate_spec.pytest_probe", "--s6-revision", revision,
-        "-m", policy["markexpr"], "--basetemp", str(scratch), *policy["roots"],
+        "-m", policy["markexpr"], "--basetemp", str(scratch / "pytest"), *policy["roots"],
     ]
     executor = [] if workers == 1 else ["-p", "xdist.plugin", "-n", str(workers), "--dist", "loadfile"]
     return [
-        ([sys.executable, "-m", "mypy", "scripts/rf_forecast/contracts/",
-          "scripts/rf_forecast/observability", "scripts/rf_forecast/common",
-          "scripts/rf_forecast/jobs", "scripts/rf_forecast/entrypoints",
-          "scripts/rf_forecast/cli",
-          "scripts/rf_forecast/sources/filing_fetch_client.py", "scripts/rf_forecast/reporting/trust_anchor.py",
-          "scripts/rf_forecast/sources/company_wiki_narrative_contracts.py"], "public contract types"),
+        ([sys.executable, "-m", "mypy", "scripts/rf_forecast"], "public contract types"),
         ([*pytest, "--collect-only", "--s6-evidence", collected], "owner test inventory"),
         ([*pytest, *executor, "--durations=20", "--s6-evidence", executed], "owner offline behavior"),
         ([sys.executable, "-m", "tools.anti_trick_gate_spec", "scan", "--root", ".",
@@ -155,7 +157,7 @@ def _ci_commands(
           "--zero-rule", "AT-06"],
          "anti-trick static gate"),
         ([sys.executable, "-m", "tools.anti_trick_gate_spec", "coverage", "--revision", revision,
-          "--policy", str(TEST_POLICY), "--platform", platform, collected, executed],
+          "--policy", str(single_policy), "--platform", platform, collected, executed],
          "actual owner test coverage"),
     ]
 

@@ -137,7 +137,7 @@ def _run_reader(
     environment = dict(os.environ)
     environment["PYTHONUTF8"] = "1"
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
-    creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0  # type: ignore[attr-defined]
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         return subprocess.run(
             command, env=environment, stdout=subprocess.PIPE,

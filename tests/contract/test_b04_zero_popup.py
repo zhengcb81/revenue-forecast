@@ -8,8 +8,12 @@ called either, so "R01-R05 + B-04 green" was not actually verified.
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 
@@ -20,6 +24,20 @@ from anti_trick_gate_spec.fixtures import (  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts"
+
+
+def _cli_env(tmp_path: Path) -> dict[str, str]:
+    state = tmp_path / "state"
+    state.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(SCRIPTS)
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["LOCALAPPDATA"] = str(state)
+    env["XDG_STATE_HOME"] = str(state)
+    env.pop("RESEARCH_FEEDBACK_RUN_ID", None)
+    env.pop("RESEARCH_FEEDBACK_ATTEMPT_ID", None)
+    return env
 
 
 def test_b04_no_console_window_from_the_job_worker_spawn() -> None:
@@ -36,37 +54,58 @@ def test_b04_no_console_window_from_the_job_worker_spawn() -> None:
         assert result["checked"] is False
 
 
-def test_b04_no_console_window_from_a_real_child_process() -> None:
-    """A real child process spawned the way RF spawns them must stay windowless."""
-    import subprocess
+@pytest.mark.parametrize(
+    ("label", "script_name", "extra_args", "mode"),
+    [
+        ("rf_job_feedback", "rf_job_feedback.py", ("flush-feedback",), "feedback"),
+        ("rf_job_cli", "rf_job_cli.py", ("list-jobs",), "job_cli"),
+        ("revenue_forecast", "revenue_forecast.py", ("--version",), "version"),
+    ],
+    ids=["rf_job_feedback", "rf_job_cli", "revenue_forecast"],
+)
+def test_b04_no_console_window_from_real_rf_production_clis(
+    tmp_path: Path, label: str, script_name: str, extra_args: tuple[str, ...], mode: str,
+) -> None:
+    """Real RF production CLIs spawned windowless must flash zero console windows."""
+    args = list(extra_args)
+    if mode == "job_cli":
+        owner_root = tmp_path / "owner"
+        owner_root.mkdir(parents=True, exist_ok=True)
+        args = ["--owner-root", str(owner_root), *args]
+    command = [sys.executable, "-B", str(SCRIPTS / script_name), *args]
+    env = _cli_env(tmp_path)
 
-    command = [
-        sys.executable,
-        "-B",
-        "-c",
-        "import sys; sys.path.insert(0, sys.argv[1]); "
-        "import rf_forecast.observability.rf_local_diagnostics as d; "
-        "print(d.log_limit_bytes())",
-        str(SCRIPTS),
-    ]
-
-    def _spawn():
+    def _spawn() -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             command,
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
+            cwd=str(ROOT),
+            env=env,
             timeout=120,
             stdin=subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
 
     result = assert_no_new_console_windows(_spawn)
-    assert result["new_visible_windows"] == 0, result
+    assert result["new_visible_windows"] == 0, (label, result)
+    if sys.platform == "win32":
+        assert result["checked"] is True
+    else:
+        assert result["checked"] is False
     completed = result["result"]
-    assert completed.returncode == 0, completed.stderr
-    assert int(completed.stdout.strip()) > 0
+    assert isinstance(completed, subprocess.CompletedProcess)
+    assert completed.returncode == 0, (label, completed.stdout, completed.stderr)
+    if mode == "feedback":
+        assert json.loads(completed.stdout) == {"found": 0, "remaining": 0}
+    elif mode == "job_cli":
+        payload = json.loads(completed.stdout)
+        assert payload["schema_version"] == "rf-job/1"
+        assert payload["jobs"] == []
+    else:
+        assert "revenue-forecast" in completed.stdout
 
 
 def test_b04_local_loopback_stub_is_isolated_and_reachable() -> None:

@@ -13,6 +13,9 @@ verbatim from the spec and must not be relaxed.
 
 from __future__ import annotations
 
+import json
+import time
+
 import pytest
 
 from tools.anti_trick_gate_spec.compliance_redaction import assert_redaction_compliance
@@ -147,3 +150,206 @@ def test_mapping_and_sequence_facts_are_redacted_in_place() -> None:
     assert "synth_nested_bearer_34" not in projected["nested"][0]
     assert projected["nested"][1]["password"] == "[REDACTED]"
     assert projected["ordinary"] == detail["ordinary"]
+
+
+ADVERSARIAL_CASES: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...], bool], ...] = (
+    (
+        "json_auth_token",
+        '{"Authorization": "Token synth_json_tok_41", "keep": "ok"}',
+        ("synth_json_tok_41",),
+        ('"keep": "ok"',),
+        True,
+    ),
+    (
+        "json_auth_mixed_quote",
+        '{"Authorization": "raw\'synth_mixed_42", "keep": "ok"}',
+        ("synth_mixed_42",),
+        ('"keep": "ok"',),
+        True,
+    ),
+    (
+        "json_auth_escaped_quote",
+        r'{"Authorization": "Bearer \"synth_esc_43\" tail", "keep": "ok"}',
+        ("synth_esc_43", "tail"),
+        ('"keep": "ok"',),
+        True,
+    ),
+    (
+        "py_auth_mixed_quote",
+        "{'Authorization': 'raw\"synth_py_44', 'keep': 'ok'}",
+        ("synth_py_44",),
+        ("'keep': 'ok'",),
+        False,
+    ),
+    (
+        "json_cookie_value",
+        '{"Cookie": "sid=synth_json_ck_45; csrf=synth_json_csrf_46", "keep": "ok"}',
+        ("synth_json_ck_45", "synth_json_csrf_46"),
+        ('"keep": "ok"',),
+        True,
+    ),
+    (
+        "json_set_cookie_escaped_quote",
+        r'{"Set-Cookie": "sid=\"synth_sc_47\"; HttpOnly", "keep": "ok"}',
+        ("synth_sc_47",),
+        ('"keep": "ok"',),
+        True,
+    ),
+    (
+        "json_multi_embedded_cookies",
+        '{"a": "Cookie: k=synth_emb_48", "b": "Set-Cookie: s=synth_emb_49", "c": "keep"}',
+        ("synth_emb_48", "synth_emb_49"),
+        ('"c": "keep"',),
+        True,
+    ),
+    (
+        "json_embedded_cookie_escaped_quotes",
+        r'{"a": "Cookie: sid=\"synth_emb_q_50\"; csrf=synth_emb_c_51", "b": "keep"}',
+        ("synth_emb_q_50", "synth_emb_c_51"),
+        ('"b": "keep"',),
+        True,
+    ),
+    (
+        "rfc6265_quoted_cookie_preserves_next_header",
+        'Cookie: sid="synth_rfc_52"; csrf=synth_rfc_53\r\nHost: keep.example',
+        ("synth_rfc_52", "synth_rfc_53"),
+        ("Host: keep.example",),
+        False,
+    ),
+    (
+        "rfc6265_quoted_set_cookie_preserves_next_header",
+        'Set-Cookie: sid="synth_rfc_54"; HttpOnly\r\nHost: keep.example',
+        ("synth_rfc_54",),
+        ("Host: keep.example",),
+        False,
+    ),
+    (
+        "folded_after_colon_cookie_preserves_next_header",
+        "Cookie:\r\n  sid=synth_fold_55; csrf=synth_fold_56\r\nHost: keep.example",
+        ("synth_fold_55", "synth_fold_56"),
+        ("Host: keep.example",),
+        False,
+    ),
+    (
+        "repr_folded_cookie_preserves_next_header",
+        r"'Cookie: sid=synth_rfold_57;\r\n\tcsrf=synth_rfold_58\r\nHost: keep.example'",
+        ("synth_rfold_57", "synth_rfold_58"),
+        (r"\r\nHost: keep.example",),
+        False,
+    ),
+    (
+        "unclosed_quote_cookie_preserves_next_header",
+        'Cookie: sid="synth_unclosed_59\r\nHost: keep.example',
+        ("synth_unclosed_59",),
+        ("Host: keep.example",),
+        False,
+    ),
+    (
+        "apostrophe_before_cookie_never_leaks_quoted_cookie",
+        "User's request failed: Cookie: sid='synth_apos_60'; csrf=synth_apos_61",
+        ("synth_apos_60", "synth_apos_61"),
+        ("User's request failed:",),
+        False,
+    ),
+    (
+        "json_credential_escaped_and_mixed_quotes",
+        r'{"password": "synth_pw\"62", "api_key": "synth\'ak_63", "keep": "ok"}',
+        ("synth_pw", "62", "synth", "ak_63"),
+        ('"keep": "ok"',),
+        True,
+    ),
+    (
+        "py_credential_mixed_quotes",
+        "{'password': 'synth_py\"pw_64', 'keep': 'ok'}",
+        ("synth_py", "pw_64"),
+        ("'keep': 'ok'",),
+        False,
+    ),
+    (
+        "cli_quoted_and_raw_secrets",
+        '--api-key "synth_cli_65" --token=\'synth_cli_66\' --password synth_cli_67 --api-key=synth_cli_68',
+        ("synth_cli_65", "synth_cli_66", "synth_cli_67", "synth_cli_68"),
+        ("--api-key ", "--token=", "--password ", "--api-key="),
+        False,
+    ),
+    (
+        "json_embedded_cli_quoted_secret",
+        r'{"cmd": "tool --api-key \"synth_cli_69\"", "keep": "ok"}',
+        ("synth_cli_69",),
+        ('"keep": "ok"',),
+        True,
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    ("case_id", "payload", "secrets", "preserved", "valid_json"),
+    ADVERSARIAL_CASES,
+    ids=[row[0] for row in ADVERSARIAL_CASES],
+)
+def test_adversarial_redaction_and_idempotence(
+    case_id: str,
+    payload: str,
+    secrets: tuple[str, ...],
+    preserved: tuple[str, ...],
+    valid_json: bool,
+) -> None:
+    redacted = redact_text(payload)
+    leaked = [secret for secret in secrets if secret in redacted]
+    assert not leaked, f"{case_id} leaked {leaked}: {redacted!r}"
+    for fragment in preserved:
+        assert fragment in redacted, f"{case_id} lost {fragment!r}: {redacted!r}"
+    if valid_json:
+        assert isinstance(json.loads(redacted), dict), redacted
+    second_pass = redact_text(redacted)
+    assert second_pass == redacted, f"{case_id} is not idempotent: {redacted!r} -> {second_pass!r}"
+    assert "[REDACTED]]" not in redacted and "[REDACTED]]" not in second_pass
+
+
+FINANCIAL_PROSE_CASES: tuple[str, ...] = (
+    "Basic earnings per share rose 12% in Q3 2026.",
+    "Basic Understanding of GAAP revenue recognition.",
+    "Basic Authentication failed before token issuance.",
+    "Basic EPS_2026 guidance remained unchanged.",
+    "Bearer shares were converted into registered shares.",
+    "A bearer bond pays coupons to the physical holder.",
+)
+
+
+@pytest.mark.parametrize("prose", FINANCIAL_PROSE_CASES)
+def test_financial_prose_is_never_over_redacted(prose: str) -> None:
+    assert redact_text(prose) == prose
+
+
+@pytest.mark.parametrize(("vector", "payload", "_secrets"), VECTORS, ids=[row[0] for row in VECTORS])
+def test_canonical_vectors_are_idempotent(vector: str, payload: str, _secrets: tuple[str, ...]) -> None:
+    once = redact_text(payload)
+    twice = redact_text(once)
+    assert twice == once, f"{vector} not idempotent: {once!r} -> {twice!r}"
+    assert "[REDACTED]]" not in once
+
+
+REDOS_PAYLOADS: tuple[tuple[str, str], ...] = (
+    ("tabs_4000", "\t" * 4000),
+    ("auth_tabs_8000", "Authorization: Bearer" + "\t" * 4000 + "x" + "\t" * 4000),
+    ("bearer_tabs_4000", "Bearer" + "\t" * 4000 + "x"),
+    ("basic_tabs_4000", "Basic" + "\t" * 4000 + "x"),
+    ("cookie_tabs_4000", "Cookie: " + "\t" * 4000),
+    ("cookie_quotes_4000", "Cookie: " + '"' * 4000),
+    ("cred_dash_8000", "a-" * 4000 + "x"),
+    ("cred_under_8000", "a_" * 4000 + "x"),
+    ("cli_dash_8000", "--a-" * 2000 + "x"),
+    ("userinfo_8000", "a" * 8000 + "://x"),
+    ("fold_spam_8000", "Authorization: x" + "\n " * 4000),
+    ("repr_fold_spam_8000", "Authorization: x" + r"\r\n\t" * 2000),
+    ("unclosed_auth_quote_8000", 'Authorization: "' + "a" * 8000),
+    ("unclosed_cred_quote_8000", 'password: "' + "a" * 8000),
+)
+
+
+@pytest.mark.parametrize(("case_id", "payload"), REDOS_PAYLOADS, ids=[row[0] for row in REDOS_PAYLOADS])
+def test_redaction_is_linear_time_under_redos_inputs(case_id: str, payload: str) -> None:
+    start = time.perf_counter()
+    redact_text(payload)
+    elapsed_ms = (time.perf_counter() - start) * 1000.0
+    assert elapsed_ms < 50.0, f"{case_id} took {elapsed_ms:.2f}ms (budget: 50ms)"
