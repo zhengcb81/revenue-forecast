@@ -5,6 +5,12 @@ researcher-authored native values, typed inventory/calibrations and W04 captures
 Optional narrative bindings perform an actual verified read through W04.
 """
 from __future__ import annotations
+
+if __package__:
+    from .rf_owner_runtime import cli_bootstrap
+else:
+    from rf_owner_runtime import cli_bootstrap
+
 import argparse
 from copy import deepcopy
 import hashlib
@@ -125,4 +131,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with cli_bootstrap(__file__):
+        raise SystemExit(main())

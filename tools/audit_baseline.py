@@ -8,6 +8,19 @@ available from company-wiki's public interface.
 
 from __future__ import annotations
 
+if __package__:
+    from .rf_owner_runtime import cli_bootstrap
+else:
+    try:
+        from rf_owner_runtime import cli_bootstrap
+    except ModuleNotFoundError:  # runpy harness executes this file from elsewhere
+        import sys as _bootstrap_sys
+        from pathlib import Path as _BootstrapPath
+
+        _bootstrap_sys.path.insert(0, str(_BootstrapPath(__file__).resolve().parent))
+        from rf_owner_runtime import cli_bootstrap
+
+
 import argparse
 import hashlib
 import json
@@ -144,4 +157,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with cli_bootstrap(__file__):
+        sys.exit(main())

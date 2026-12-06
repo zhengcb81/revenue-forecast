@@ -13,6 +13,12 @@ Exit 0 = no duplicates; 1 = duplicates found (CI gate).
 
 from __future__ import annotations
 
+if __package__:
+    from .rf_owner_runtime import cli_bootstrap
+else:
+    from rf_owner_runtime import cli_bootstrap
+
+
 import argparse
 import ast
 import sys
@@ -78,4 +84,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with cli_bootstrap(__file__):
+        sys.exit(main())
