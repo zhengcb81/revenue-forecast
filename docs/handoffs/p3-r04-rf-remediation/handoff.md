@@ -1,5 +1,11 @@
 # P3-R04 交接文档（revenue-forecast / S6 Phase-2 根因卡）
 
+> **2026-12-06 Stage-2 收口更新（当前分支最新状态）**：下述历史交接记录中的剩余缺口与审计问题已在本分支全部闭合：
+> - **`CI-05` 已闭合**：`tests/contract/test_rollover_durability.py` 已绑定冻结规范 `assert_rollover_durability(...)`（R01–R05 全覆盖，R05 绑定真实 CLI `scripts/rf_job_feedback.py`），并通过外部写后退出屏障消除 Windows `pytest-xdist -n 4` 的 PID 复用误报；`ci-contract` 返回 `valid: true, errors: []`。
+> - **双平台联合 `coverage` 门禁已恢复**：`tools/s6-test-policy.json` 恢复 `"required_platforms": ["linux", "windows"]`，`.github/workflows/quality.yml` 新增独立 `coverage` 联合校验 job，且 `mypy` 覆盖全量 `scripts/rf_forecast`（163/163 文件，Win32 + Linux 双平台零错误，`warn_unused_ignores = True`，零 `# type: ignore`）。
+> - **红线脱敏与轮转已加固**：`rf_local_diagnostics.py` 消除 O(2^N) ReDoS 并修复 Cookie/Authorization/JSON/CLI/AWS/Bearer 脱敏漏洞（含多参数 `AWS4-HMAC-SHA256`/`Digest` 与 `AKIA` 前缀）；`_rotate_chain` 改为先暂存 `active -> .rotate` 再移位存档，`_segments` 覆盖全量 `log_generations()` 存档。
+> - **`[project.scripts]` 入口导出已恢复并纳管**：全部 7 个 `scripts/rf_forecast/entrypoints/*.py` 恢复模块级 `console_entry` 导出并保留 `__main__` 观测包装，且 `tests/contract/test_b04_zero_popup.py` 新增真实生产 CLI 零弹窗测试与 `pyproject.toml` `[project.scripts]` 可导入/可调用契约测试。
+
 - **分支**：`codex/p3-r04-rf-20261205`（从 `main@3983ee9c` 切出）
 - **工作树**：`C:\Temp\s6a\p3r-rf`
 - **PR**：<https://github.com/zhengcb81/revenue-forecast/pull/18>（40 个提交，mergeable）

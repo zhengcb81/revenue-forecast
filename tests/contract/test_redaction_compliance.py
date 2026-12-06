@@ -279,6 +279,98 @@ ADVERSARIAL_CASES: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...], bool]
         ('"keep": "ok"',),
         True,
     ),
+    (
+        "aws_secret_access_and_private_keys",
+        "AWS_SECRET_ACCESS_KEY=synth_aws_70 SECRET_KEY=synth_sk_71 PRIVATE_KEY=synth_pk_72 AWS_ACCESS_KEY=synth_ak_73",
+        ("synth_aws_70", "synth_sk_71", "synth_pk_72", "synth_ak_73"),
+        ("AWS_SECRET_ACCESS_KEY=", "SECRET_KEY=", "PRIVATE_KEY=", "AWS_ACCESS_KEY="),
+        False,
+    ),
+    (
+        "bare_bearer_dotted_and_colon_tokens",
+        "Bearer abc.def.ghi Bearer prod.secret_token_987654321 Bearer Auth.secret_123 Bearer session:secret_123",
+        ("abc.def.ghi", "secret_token_987654321", "Auth.secret_123", "session:secret_123"),
+        ("[REDACTED]",),
+        False,
+    ),
+    (
+        "bare_bearer_quoted_tokens",
+        'Bearer "synth_bq_74" Bearer \'synth_bq_75\'',
+        ("synth_bq_74", "synth_bq_75"),
+        ('Bearer "[REDACTED]"', "Bearer '[REDACTED]'"),
+        False,
+    ),
+    (
+        "json_embedded_escaped_quoted_bearer",
+        r'{"msg": "Bearer \"synth_bq_76\"", "keep": "ok"}',
+        ("synth_bq_76",),
+        ('"keep": "ok"',),
+        True,
+    ),
+    (
+        "nested_escaped_json_cookie",
+        r'{"payload": "{\"Cookie\": \"sid=synth_nj_ck\", \"keep\": \"ok\"}"}',
+        ("synth_nj_ck",),
+        (r'\"keep\": \"ok\"',),
+        True,
+    ),
+    (
+        "nested_escaped_json_authorization",
+        r'{"payload": "{\"Authorization\": \"Token synth_nj_tok\", \"keep\": \"ok\"}"}',
+        ("synth_nj_tok",),
+        (r'\"keep\": \"ok\"',),
+        True,
+    ),
+    (
+        "nested_escaped_json_password",
+        r'{"payload": "{\"password\": \"synth_nj_pw\", \"keep\": \"ok\"}"}',
+        ("synth_nj_pw",),
+        (r'\"keep\": \"ok\"',),
+        True,
+    ),
+    (
+        "quoted_folded_after_colon_cookie_no_quote_inversion",
+        '"Cookie:\r\n  sid=synth_fp1", "b": "Cookie: sid=synth_fp2", "c": "keep"',
+        ("synth_fp1", "synth_fp2"),
+        ('"c": "keep"',),
+        False,
+    ),
+    (
+        "unbalanced_prose_single_quote_before_raw_cookie",
+        "it's a 'test Cookie: sid='synth_sq_leak'; csrf=synth_sq_csrf",
+        ("synth_sq_leak", "synth_sq_csrf"),
+        ("it's a 'test Cookie: [REDACTED]",),
+        False,
+    ),
+    (
+        "aws4_sigv4_authorization_preserves_next_header",
+        "Authorization: AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20260101/us-east-1/s3/aws4_request, "
+        "SignedHeaders=host;x-amz-date, Signature=synth_sigv4_99\r\nHost: keep.example",
+        ("AKIAIOSFODNN7EXAMPLE", "synth_sigv4_99"),
+        ("Host: keep.example",),
+        False,
+    ),
+    (
+        "digest_authorization_preserves_next_header",
+        'Authorization: Digest username="u", realm="r", response="synth_dig_resp_99"\r\nHost: keep.example',
+        ("synth_dig_resp_99",),
+        ("Host: keep.example",),
+        False,
+    ),
+    (
+        "json_embedded_digest_authorization",
+        r'{"hdr": "Authorization: Digest username=\"u\", realm=\"r\", response=\"synth_dig_resp_99\"", "keep": "ok"}',
+        ("synth_dig_resp_99",),
+        ('"keep": "ok"',),
+        True,
+    ),
+    (
+        "bare_aws_akia_prefix",
+        "failed using key AKIAIOSFODNN7EXAMPLE in region us-east-1",
+        ("AKIAIOSFODNN7EXAMPLE",),
+        ("in region us-east-1",),
+        False,
+    ),
 )
 
 
@@ -312,8 +404,43 @@ FINANCIAL_PROSE_CASES: tuple[str, ...] = (
     "Basic Authentication failed before token issuance.",
     "Basic EPS_2026 guidance remained unchanged.",
     "Bearer shares were converted into registered shares.",
+    "Bearer shares. Next fiscal period begins in January.",
     "A bearer bond pays coupons to the physical holder.",
+    "Bearer bond: coupon 5% payable semi-annually.",
+    '{"msg": "Bearer ", "keep": "ok"}',
 )
+
+
+def test_sensitive_aws_and_key_fields_are_redacted_in_facts() -> None:
+    detail = {
+        "AWS_SECRET_ACCESS_KEY": "synth_aws_fact_1",
+        "SECRET_KEY": "synth_sk_fact_2",
+        "PRIVATE_KEY": "synth_pk_fact_3",
+        "token_count": 4096,
+        "max_tokens": 8192,
+        "secret_sauce_score": 0,
+    }
+    projected = redact_facts(detail)
+    assert projected["AWS_SECRET_ACCESS_KEY"] == "[REDACTED]"
+    assert projected["SECRET_KEY"] == "[REDACTED]"
+    assert projected["PRIVATE_KEY"] == "[REDACTED]"
+    assert projected["token_count"] == 4096
+    assert projected["max_tokens"] == 8192
+    assert projected["secret_sauce_score"] == 0
+
+
+def test_nested_escaped_json_payloads_remain_valid_double_decoded_json() -> None:
+    payloads = (
+        r'{"payload": "{\"Cookie\": \"sid=synth_nj_ck\", \"keep\": \"ok\"}"}',
+        r'{"payload": "{\"Authorization\": \"Token synth_nj_tok\", \"keep\": \"ok\"}"}',
+        r'{"payload": "{\"password\": \"synth_nj_pw\", \"keep\": \"ok\"}"}',
+    )
+    for raw in payloads:
+        redacted = redact_text(raw)
+        outer = json.loads(redacted)
+        inner = json.loads(outer["payload"])
+        assert inner["keep"] == "ok"
+        assert "[REDACTED]" in inner.values()
 
 
 @pytest.mark.parametrize("prose", FINANCIAL_PROSE_CASES)
@@ -344,6 +471,9 @@ REDOS_PAYLOADS: tuple[tuple[str, str], ...] = (
     ("repr_fold_spam_8000", "Authorization: x" + r"\r\n\t" * 2000),
     ("unclosed_auth_quote_8000", 'Authorization: "' + "a" * 8000),
     ("unclosed_cred_quote_8000", 'password: "' + "a" * 8000),
+    ("auth_digest_8000", "Authorization: Digest " + "a=1, " * 1600 + "b=2"),
+    ("auth_digest_bad_8000", "Authorization: Digest " + "a," * 4000),
+    ("bearer_unclosed_quote_8000", 'Bearer "' + "a" * 8000),
 )
 
 

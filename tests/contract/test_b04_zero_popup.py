@@ -148,3 +148,28 @@ def test_b04_loopback_stub_fault_mode_is_observable() -> None:
             pass
         else:  # pragma: no cover - a permissive stub would fail this test
             raise AssertionError("an unsupported fault mode must be refused")
+
+
+def test_pyproject_console_scripts_import_and_expose_callable_entries() -> None:
+    """Every declared [project.scripts] entry must resolve to a callable attribute."""
+    import importlib
+    import tomllib
+
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    scripts = pyproject["project"]["scripts"]
+    assert scripts, "pyproject.toml must declare [project.scripts]"
+    if str(SCRIPTS) not in sys.path:
+        sys.path.insert(0, str(SCRIPTS))
+    for command_name, target_spec in sorted(scripts.items()):
+        module_name, sep, attr_path = target_spec.partition(":")
+        assert sep == ":" and module_name and attr_path, (command_name, target_spec)
+        obj: object = importlib.import_module(module_name)
+        for part in attr_path.split("."):
+            obj = getattr(obj, part)
+        assert callable(obj), f"[project.scripts] {command_name}={target_spec} is not callable"
+    for internal_entry in (
+        "rf_forecast.entrypoints.filing_fetch_client",
+        "rf_forecast.entrypoints.publication_registry",
+    ):
+        module = importlib.import_module(internal_entry)
+        assert callable(getattr(module, "console_entry")), internal_entry

@@ -119,28 +119,51 @@ _SQUOTED_VAL = r"'(?>(?:[^'\\\r\n]++|\\.)*+)'"
 _EJQUOTED_VAL = r'\\"(?>(?:[^"\\\r\n]++|\\\\.|\\[^"\\])*+)\\"'
 _AUTH_DQUOTED = r'"(?>(?:[^"\\\r\n]++|\\.|(?:\r\n|\r|\n)[ \t]++)*+)"'
 _AUTH_SQUOTED = r"'(?>(?:[^'\\\r\n]++|\\.|(?:\r\n|\r|\n)[ \t]++)*+)'"
-_CRED_KEY = r"(?:[A-Za-z0-9_-]*[-_])?(?:api[-_]?key|token|password|secret|credential)"
+_AUTH_KV_VAL = (
+    r"(?:" + _AUTH_DQUOTED + r"|" + _AUTH_SQUOTED + r"|" + _EJQUOTED_VAL
+    + r"|(?>(?:[^\s,\"'<>\\}]++|\\(?![rnt]))++))"
+)
+_AUTH_KV = r"[A-Za-z][A-Za-z0-9_.-]*+=[ \t]*+(?!=)" + _AUTH_KV_VAL
+_AUTH_PARAM_SEP = r"(?>(?:[ \t]*+,(?:" + _SEP + r")?+|" + _SEP + r"))"
+_AUTH_KV_CONT = r"(?:" + _AUTH_PARAM_SEP + _AUTH_KV + r")"
+_CRED_KEY = (
+    r"(?:[A-Za-z0-9_-]*[-_])?"
+    r"(?:api[-_]?key|(?:secret[-_]?)?access[-_]?key|secret[-_]?key|private[-_]?key"
+    r"|token|password|secret|credential)"
+)
+_PROSE_BEARER_WORD = (
+    r"(?-i:(?:[a-z]{1,19}|[A-Z][a-z]{1,18}|[A-Z]{1,6}))"
+    r"(?=$|[\s,;!?)\]'\"<>]|[.:](?=$|\s))"
+)
+_BEARER_DQUOTED = r'"(?![\s,}\]:])(?>(?:[^"\\\r\n]++|\\.)++)"'
+_BEARER_SQUOTED = r"'(?![\s,}\]:])(?>(?:[^'\\\r\n]++|\\.)++)'"
+_BEARER_EJQUOTED = r'\\"(?![\s,}\]:])(?>(?:[^"\\\r\n]++|\\\\.|\\[^"\\])++)\\"'
 _NL_AT = re.compile(_NL)
 _HS_AT = re.compile(_HS + r"+")
+_EJQUOTED_AT = re.compile(_EJQUOTED_VAL)
 _COOKIE_HEADER = re.compile(
-    r"(?i)\b(?:set-cookie|cookie)(?P<key_quote>[\"'])?[ \t]*:[ \t]*(?:" + _NL + _HS + r"+)*"
+    r"(?i)\b(?:set-cookie|cookie)(?P<key_quote>\\\"|[\"'])?[ \t]*:[ \t]*(?:" + _NL + _HS + r"+)*"
 )
-# Any Authorization header value, whether raw, folded, or JSON/Python quoted.
+# Any Authorization header value: raw, folded, multi-param (AWS4/Digest), or JSON/Python quoted.
 _AUTH = re.compile(
-    r"(?i)(?P<prefix>\b(?:proxy-)?authorization[\"']?[ \t]*:[ \t]*(?:" + _NL + _HS + r"+)*)"
+    r"(?i)(?P<prefix>\b(?:proxy-)?authorization(?:\\\"|[\"'])?[ \t]*:[ \t]*(?:" + _NL + _HS + r"+)*)"
     r"(?:(?P<dquote>" + _AUTH_DQUOTED + r")"
     r"|(?P<squote>" + _AUTH_SQUOTED + r")"
     r"|(?P<ejquote>" + _EJQUOTED_VAL + r")"
     r"|(?P<raw>(?:[A-Za-z][A-Za-z0-9_.+-]*" + _SEP + r")?"
-    r"(?:" + _AUTH_DQUOTED + r"|" + _AUTH_SQUOTED + r"|" + _EJQUOTED_VAL + r"|[\"']?" + _VALUE + r")"
-    r"(?:" + _FOLD_CONT + _VALUE + r")*))"
+    r"(?:" + _AUTH_KV + r"(?:" + _AUTH_KV_CONT + r")*"
+    r"|(?:" + _AUTH_DQUOTED + r"|" + _AUTH_SQUOTED + r"|" + _EJQUOTED_VAL + r"|[\"']?" + _VALUE + r")"
+    r"(?:" + _FOLD_CONT + _VALUE + r")*)))"
 )
 # A bare "Bearer <token>" without a header name; plain financial/English prose
 # such as "Bearer shares" or "bearer bond" must survive untouched.
 _BEARER = re.compile(
-    r"(?i)\bbearer" + _SEP
-    + r"(?!(?-i:(?:[a-z]{1,19}|[A-Z][a-z]{1,18}|[A-Z]{1,6}))(?=$|[\s,.;:!?)\]'\"<>]))"
-    + _BEARER_VAL + r"(?:" + _FOLD_CONT + _BEARER_VAL + r")*"
+    r"(?i)(?P<prefix>\bbearer" + _SEP + r")"
+    + r"(?:(?P<dquote>" + _BEARER_DQUOTED + r")"
+    + r"|(?P<squote>" + _BEARER_SQUOTED + r")"
+    + r"|(?P<ejquote>" + _BEARER_EJQUOTED + r")"
+    + r"|(?!" + _PROSE_BEARER_WORD + r")(?P<raw>(?:[\"'](?![\s,}\]:]))?" + _BEARER_VAL
+    + r"(?:" + _FOLD_CONT + _BEARER_VAL + r")*))"
 )
 # A bare "Basic <token>" only when the token looks like a Base64 credential;
 # plain prose such as "Basic earnings per share" or "Basic EPS_2026" stays untouched.
@@ -151,7 +174,7 @@ _BASIC = re.compile(
 )
 _USERINFO = re.compile(r"(?i)(?<![A-Za-z0-9+.-])([a-z][a-z0-9+.-]{0,31}://)[^/@\s\"'<>]+@")
 _CREDENTIAL = re.compile(
-    r"(?i)(?P<prefix>(?<![A-Za-z0-9_-])" + _CRED_KEY + r"\b[\"']?[ \t]*[:=][ \t]*)"
+    r"(?i)(?P<prefix>(?<![A-Za-z0-9_-])" + _CRED_KEY + r"\b(?:\\\"|[\"'])?[ \t]*[:=][ \t]*)"
     r"(?:(?P<dquote>" + _DQUOTED_VAL + r")"
     r"|(?P<squote>" + _SQUOTED_VAL + r")"
     r"|(?P<ejquote>" + _EJQUOTED_VAL + r")"
@@ -164,7 +187,9 @@ _CLI_SECRET = re.compile(
     r"|(?P<ejquote>" + _EJQUOTED_VAL + r")"
     r"|(?P<raw>[\"']?[^\s,<>\"']+))"
 )
-_PREFIX = re.compile(r"(?<![\w])(?:sk-|tvly-|gh[pousr]_|AIza)[A-Za-z0-9_-]{7,}")
+_PREFIX = re.compile(
+    r"(?<![\w])(?:(?:sk-|tvly-|gh[pousr]_|AIza)[A-Za-z0-9_-]{7,}|AKIA[0-9A-Z]{16}(?![0-9A-Za-z]))"
+)
 _SENSITIVE_FIELDS = re.compile(
     r"(?i)(?:authorization|proxy-authorization|cookie|set-cookie|" + _CRED_KEY + r")"
 )
@@ -186,6 +211,17 @@ def _replace_quoted_or_raw(match: re.Match[str]) -> str:
     if match.groupdict().get("ejquote") is not None:
         return f'{prefix}\\"[REDACTED]\\"'
     return f"{prefix}[REDACTED]"
+
+
+def _replace_bearer(match: re.Match[str]) -> str:
+    prefix = match.group("prefix")
+    if match.group("dquote") is not None:
+        return f'{prefix}"[REDACTED]"'
+    if match.group("squote") is not None:
+        return f"{prefix}'[REDACTED]'"
+    if match.group("ejquote") is not None:
+        return f'{prefix}\\"[REDACTED]\\"'
+    return "[REDACTED]"
 
 
 def _nl_end(text: str, pos: int) -> int:
@@ -233,6 +269,21 @@ def _advance_quote_state(text: str, start: int, end: int, quote: str | None) -> 
     return quote
 
 
+def _is_closing_quote_at(text: str, pos: int) -> bool:
+    nxt = pos + 1
+    return nxt >= len(text) or text[nxt] in " \t\r\n,}])"
+
+
+def _effective_enclosing_quote(text: str, match_start: int, quote: str | None) -> str | None:
+    if quote is None:
+        return None
+    if match_start > 0 and text[match_start - 1] == quote:
+        return quote
+    if quote == '"':
+        return '"'
+    return None
+
+
 def _scan_quoted_literal(text: str, start: int) -> int:
     quote = text[start]
     i, limit = start + 1, len(text)
@@ -273,7 +324,7 @@ def _scan_cookie_value(text: str, start: int, enclosing_quote: str | None) -> in
                 return i
             i = nxt
             continue
-        if ch == enclosing_quote:
+        if ch == enclosing_quote and _is_closing_quote_at(text, i):
             return i
         i += 1
     return limit
@@ -282,7 +333,9 @@ def _scan_cookie_value(text: str, start: int, enclosing_quote: str | None) -> in
 def _cookie_replacement(
     text: str, val_start: int, key_quote: str | None, enclosing_quote: str | None,
 ) -> tuple[str, int]:
-    if key_quote is not None and val_start < len(text) and text[val_start] in "\"'":
+    if key_quote == '\\"' and (ej := _EJQUOTED_AT.match(text, val_start)) is not None:
+        return '\\"[REDACTED]\\"', ej.end()
+    if key_quote in {'"', "'"} and val_start < len(text) and text[val_start] in "\"'":
         end = _scan_quoted_literal(text, val_start)
         if end >= 0:
             q = text[val_start]
@@ -299,15 +352,14 @@ def _redact_cookie_headers(text: str) -> str:
     for match in _COOKIE_HEADER.finditer(text):
         if match.start() < cursor:
             continue
-        has_key_quote = match.group("key_quote") is not None
+        key_quote = match.group("key_quote")
         quote = _advance_quote_state(
-            text, cursor, match.end() if has_key_quote else match.start(), quote,
+            text, cursor, match.end() if key_quote is not None else match.start(), quote,
         )
         out.append(text[cursor:match.end()])
-        repl, end = _cookie_replacement(text, match.end(), match.group("key_quote"), quote)
+        enclosing = None if key_quote in {'"', "'"} else _effective_enclosing_quote(text, match.start(), quote)
+        repl, end = _cookie_replacement(text, match.end(), key_quote, enclosing)
         out.append(repl)
-        if not has_key_quote:
-            quote = _advance_quote_state(text, match.start(), match.end(), quote)
         cursor = end
     out.append(text[cursor:])
     return "".join(out)
@@ -319,7 +371,7 @@ def redact_text(value: str) -> str:
     value = _USERINFO.sub(r"\1[REDACTED]@", value)
     value = _CREDENTIAL.sub(_replace_quoted_or_raw, value)
     value = _CLI_SECRET.sub(_replace_quoted_or_raw, value)
-    value = _BEARER.sub("[REDACTED]", value)
+    value = _BEARER.sub(_replace_bearer, value)
     value = _BASIC.sub("[REDACTED]", value)
     return _PREFIX.sub("[REDACTED]", value)
 
