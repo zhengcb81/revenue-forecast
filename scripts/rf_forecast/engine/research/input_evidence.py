@@ -17,7 +17,7 @@ review.
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, cast
 
 from rf_forecast.contracts.constants import (
     DIRECTIONAL_EVIDENCE_ROLES,
@@ -56,7 +56,7 @@ def bind_parameter_evidence(
 ) -> dict[str, Any]:
     """Bind *parameter* to role-tagged evidence; returns the updated parameter,
     the emitted claims, any newly created narrative sources, and a lineage list."""
-    require(isinstance(parameter, dict), "parameter must be an object")
+    parameter = _mapping(parameter, "parameter must be an object")
     require(
         isinstance(verified_by, str) and verified_by.strip(), "verified_by is required"
     )
@@ -68,11 +68,7 @@ def bind_parameter_evidence(
         isinstance(evidence_bindings, list) and evidence_bindings,
         "evidence_bindings must be a non-empty list",
     )
-    parameter_id = parameter.get("parameter_id")
-    require(
-        isinstance(parameter_id, str) and parameter_id.strip(),
-        "parameter_id is required",
-    )
+    parameter_id = _text(parameter.get("parameter_id"), "parameter_id is required")
     classic_capture = None
     if source is not None:
         classic_capture = _validated_capture(source)
@@ -84,8 +80,8 @@ def bind_parameter_evidence(
     trace_dependencies: list[dict[str, Any]] = []
     reading_value: dict[str, Any] | None = None
     for position, binding in enumerate(evidence_bindings):
-        require(isinstance(binding, dict), "evidence binding must be an object")
-        role = binding.get("role")
+        binding = _mapping(binding, "evidence binding must be an object")
+        role = _text(binding.get("role"), f"role is required in binding {position}")
         require(
             role in GROWTH_DRIVER_EVIDENCE_ROLES,
             f"unknown evidence role in binding {position}: {role}",
@@ -153,17 +149,12 @@ def bind_parameter_evidence(
                 source is not None and classic_capture is not None,
                 f"classic evidence binding {position} requires a source",
             )
-            excerpt = binding.get("excerpt")
-            require(
-                isinstance(excerpt, str) and bool(excerpt.strip()),
-                f"binding {position} excerpt must be non-empty",
-            )
-            excerpt = excerpt.strip()
-            locator = binding.get("locator")
-            require(
-                isinstance(locator, str) and locator.strip(),
-                f"binding {position} locator is required",
-            )
+            classic_capture = cast("dict[str, Any]", classic_capture)
+            source = cast("dict[str, Any]", source)
+            excerpt = _text(binding.get("excerpt"),
+                            f"binding {position} excerpt must be non-empty").strip()
+            locator = _text(binding.get("locator"),
+                            f"binding {position} locator is required")
             content_sha = classic_capture["snapshot_sha256"]
             receipt_sha = classic_capture["receipt_sha256"]
             source_label = source["source_id"]
@@ -227,10 +218,33 @@ def bind_parameter_evidence(
             "citation_trace": citation_trace(reading_value, dependencies=trace_dependencies)}
 
 
+def _mapping(value: Any, message: str) -> dict[str, Any]:
+    """Require a mapping and return it narrowed (require() cannot narrow)."""
+    if isinstance(value, dict):
+        return value
+    require(False, message)
+    raise AssertionError("unreachable")
+
+
+def _text(value: Any, message: str) -> str:
+    """Require non-empty text and return it narrowed."""
+    if isinstance(value, str) and value.strip():
+        return value
+    require(False, message)
+    raise AssertionError("unreachable")
+
+
+def _sequence(value: Any, message: str) -> list[Any]:
+    """Require a non-empty sequence and return it narrowed."""
+    if isinstance(value, list) and value:
+        return value
+    require(False, message)
+    raise AssertionError("unreachable")
+
+
 def _validated_capture(source: dict[str, Any]) -> dict[str, Any]:
-    require(isinstance(source, dict), "source must be an object")
-    capture = source.get("capture")
-    require(isinstance(capture, dict), "source capture is required for evidence binding")
+    capture = _mapping(source.get("capture"),
+                       "source capture is required for evidence binding")
     snapshot = capture.get("snapshot_sha256")
     require(
         isinstance(snapshot, str) and re.fullmatch(r"[0-9a-f]{64}", snapshot) is not None,
@@ -267,15 +281,16 @@ def _projected_parent(context: dict[str, Any], span: dict[str, Any]) -> dict[str
     cannot borrow another original.
     """
     parents = context.get("parent_source_refs")
-    require(isinstance(parents, list) and parents,
-            "narrative_context has no parent source references")
-    structured = span.get("structured_value")
-    parent_sha = structured.get("parent_content_sha256") if isinstance(structured, dict) else None
+    parents = _sequence(parents, "narrative_context has no parent source references")
+    structured = _mapping(span.get("structured_value"),
+                          "narrative span has no structured value")
+    parent_sha = structured.get("parent_content_sha256")
     parent = next((item for item in parents if isinstance(item, dict)
                    and item.get("source_id") == span.get("source_id")
                    and item.get("content_sha256") == parent_sha), None)
     require(parent is not None,
             "narrative span does not bind any projected parent source")
+    parent = cast("dict[str, Any]", parent)
     require(isinstance(structured.get("source_locator"), str) and structured["source_locator"].strip()
             and isinstance(structured.get("pointer"), str) and structured["pointer"].strip(),
             "narrative span has no original source locator or pointer")
@@ -292,22 +307,18 @@ def _bind_narrative_span(
     """Validate a NarrativeRef span against the published wire contract, reuse the
     source owner's citation closure and derive a formal revenue source + capture."""
     require(isinstance(context, dict), "narrative_context must be an object")
-    spans = context.get("evidence_spans")
-    require(
-        isinstance(spans, list) and spans, "narrative_context has no evidence spans"
-    )
+    spans = _sequence(context.get("evidence_spans"),
+                      "narrative_context has no evidence spans")
     span_id = binding.get("span_id")
     span = next((s for s in spans if s.get("span_id") == span_id), None)
     require(
         span is not None,
         f"span {span_id} is not part of the validated narrative context for {parameter_id}",
     )
+    span = cast("dict[str, Any]", span)
     raw_text = span.get("raw_text")
     structured = span.get("structured_value")
-    require(
-        isinstance(raw_text, str) and bool(raw_text.strip()),
-        "narrative span text must be non-empty",
-    )
+    raw_text = _text(raw_text, "narrative span text must be non-empty")
     output_sha = hashlib.sha256(
         _canonical_bytes({"raw_text": raw_text, "structured_value": structured})
     ).hexdigest()
@@ -328,15 +339,21 @@ def _bind_narrative_span(
     receipt = context.get("read_receipt")
     narrative_ref = context.get("narrative_ref")
     if projected:
-        require(isinstance(receipt, dict) and isinstance(narrative_ref, dict),
-                "narrative_context is missing its read receipt or narrative reference")
+        receipt = _mapping(receipt,
+                           "narrative_context is missing its read receipt or narrative reference")
+        narrative_ref = _mapping(
+            narrative_ref,
+            "narrative_context is missing its read receipt or narrative reference")
     else:
-        manifest = context.get("manifest")
-        source_ref = context.get("source_ref")
-        require(isinstance(receipt, dict) and isinstance(manifest, dict),
-                "narrative_context is missing its read receipt or manifest")
-        require(isinstance(source_ref, dict) and isinstance(narrative_ref, dict),
-                "narrative_context is missing its source or narrative reference")
+        manifest = _mapping(context.get("manifest"),
+                            "narrative_context is missing its read receipt or manifest")
+        source_ref = _mapping(context.get("source_ref"),
+                              "narrative_context is missing its source or narrative reference")
+        receipt = _mapping(receipt,
+                           "narrative_context is missing its read receipt or manifest")
+        narrative_ref = _mapping(
+            narrative_ref,
+            "narrative_context is missing its source or narrative reference")
     group_id, view = _citation_call(citation_selection, binding)
     resolution = _citation_call(resolve_span, context, span_id=span_id,
                                 group_id=group_id, view=view)
@@ -390,7 +407,7 @@ def _bind_narrative_span(
             tool_name="company-wiki-narrative-reader",
             action="narrative_read",
             event_sha256=hashlib.sha256(artifact_id.encode("utf-8")).hexdigest(),
-            timestamp=read_at,
+            timestamp=cast(str, read_at),
         ),
     }
     capture = dict(capture_payload)
