@@ -28,7 +28,7 @@ When fewer than ``min_windows`` windows can form, the backtest is capped:
 from __future__ import annotations
 
 import copy
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping, Sequence, cast
 
 from rf_forecast.contracts.evidence import (
     canonical_sha256,
@@ -102,7 +102,8 @@ def _mine_volume_evaluation(actuals: Mapping[str, Any]) -> dict[str, Any]:
             "product": op.product,
             "saleable_volume": derive_saleable_volume(op),
         })
-    total = sum(item["saleable_volume"] for item in evaluations)
+    volumes = cast("list[float]", [item["saleable_volume"] for item in evaluations])
+    total = sum(volumes)
     return {"mine_volume_evaluations": evaluations, "total_saleable_volume": total}
 
 
@@ -180,11 +181,11 @@ def _evaluate_window(
     as_of: str,
     level: str,
 ) -> dict[str, Any]:
-    validate_snapshot(snapshot)
+    validate_snapshot(cast("dict[str, Any]", snapshot))
     filtered = _as_of_filtered(actuals, as_of)
     if level == "mine-volume":
         return _mine_volume_window(snapshot, filtered, as_of)
-    evaluation = evaluate_snapshot(snapshot, filtered)
+    evaluation = evaluate_snapshot(cast("dict[str, Any]", snapshot), filtered)
     if level == "segment":
         return _segment_window(evaluation, filtered, as_of)
     return _company_window(evaluation, filtered, as_of)
@@ -203,7 +204,7 @@ def _validate_windows(windows: Sequence[Mapping[str, Any]]) -> list[dict[str, An
             and window.get("actuals") is not None,
             f"window {index} requires as_of/snapshot/actuals",
         )
-    return ordered
+    return cast("list[dict[str, Any]]", ordered)
 
 
 def run_rolling_backtest(
