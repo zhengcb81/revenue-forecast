@@ -23,6 +23,7 @@ No research, model, network, or download runs from here.
 
 from __future__ import annotations
 
+
 from rf_forecast.observability.rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observe_startup, observed_entry
 from rf_forecast.observability.rf_local_diagnostics import redact_text
 
@@ -289,4 +290,5 @@ def console_entry() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(console_entry())
+    with observe_startup(__file__, native_entry=True, machine_stderr=True):
+        raise SystemExit(console_entry())

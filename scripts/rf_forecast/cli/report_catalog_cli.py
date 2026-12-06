@@ -19,6 +19,7 @@ No forecast, model, network call, or artifact discovery runs from this CLI.
 
 from __future__ import annotations
 
+
 import argparse
 import base64
 import hashlib
@@ -193,4 +194,5 @@ def console_entry() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(console_entry())
+    with observe_startup(__file__, native_entry=True, machine_stderr=True):
+        raise SystemExit(console_entry())

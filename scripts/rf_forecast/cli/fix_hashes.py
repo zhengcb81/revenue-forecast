@@ -18,6 +18,8 @@ exit 2 on expected error or detected drift in ``--check`` mode.
 """
 from __future__ import annotations
 
+from rf_forecast.observability.rf_cli_feedback import observe_startup
+
 from rf_forecast.observability.rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observed_entry
 from rf_forecast.observability.rf_local_diagnostics import redact_text
 
@@ -205,4 +207,5 @@ def console_entry() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(console_entry())
+    with observe_startup(__file__, native_entry=True):
+        raise SystemExit(console_entry())

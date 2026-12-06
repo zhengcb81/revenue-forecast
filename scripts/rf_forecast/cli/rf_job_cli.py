@@ -22,6 +22,7 @@ stderr as a named, pathless JSON document.
 
 from __future__ import annotations
 
+
 import json
 import sys
 from pathlib import Path
@@ -175,4 +176,5 @@ def console_entry() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(console_entry())
+    with observe_startup(__file__, native_entry=True, machine_stderr=True):
+        raise SystemExit(console_entry())

@@ -19,6 +19,8 @@ Exit codes: 0 = source record produced; 1 = not found/not admissible;
 
 from __future__ import annotations
 
+from rf_forecast.observability.rf_cli_feedback import observe_startup
+
 from rf_forecast.contracts.company_wiki_original import VerifiedOriginalRead
 from rf_forecast.sources.company_wiki_narrative_reader import read_narrative_context
 from rf_forecast.sources.company_wiki_source_reader_v2 import open_source_version_v2, validate_source_reader_receipt_version
@@ -595,4 +597,5 @@ def console_entry() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(console_entry())
+    with observe_startup(__file__, native_entry=True, machine_stderr=True):
+        raise SystemExit(console_entry())
