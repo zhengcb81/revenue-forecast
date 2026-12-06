@@ -141,6 +141,7 @@ def _ci_commands(
           "--machine-entry", "scripts/rf_job_feedback.py",
           "--log-sink", "record_local_error", "--log-sink", "warn_local_failure",
           "--log-sink", "note_local_error", "--log-writer-bool", "record_local_error",
+          "--bootstrap-fn", "cli_bootstrap", "--bootstrap-fn", "observe_startup",
           "--baseline", "ratchet_baseline.json", "--strict", "--no-slack",
           "--zero-rule", "AT-13", "--zero-rule", "AT-11"],
          "anti-trick static gate"),
