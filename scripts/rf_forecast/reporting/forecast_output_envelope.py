@@ -83,6 +83,14 @@ def validate_output_receipts(
         )
 
 
+def _history_years(history: list[Any]) -> list[int]:
+    """Declared historical years, ignoring records that are not year-tagged."""
+    return [
+        record["year"] for record in history
+        if isinstance(record, dict) and isinstance(record.get("year"), int)
+    ]
+
+
 def validate_output_envelope(result: dict[str, Any], data: dict[str, Any] | None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     if isinstance(result.get("input_document"), dict):
         # R1.1 (N-01): an embedded input document must hash to the claimed
@@ -136,10 +144,7 @@ def validate_output_envelope(result: dict[str, Any], data: dict[str, Any] | None
     # a shuffled year list must be rejected, matching the input-side contract.
     history = result["historical_revenue"]
     require(isinstance(history, list), "historical_revenue must be a list")
-    history_years = [
-        record.get("year") for record in history
-        if isinstance(record, dict) and isinstance(record.get("year"), int)
-    ]
+    history_years = _history_years(history)
     require(
         history_years == sorted(history_years),
         "historical_revenue must be ordered by year",

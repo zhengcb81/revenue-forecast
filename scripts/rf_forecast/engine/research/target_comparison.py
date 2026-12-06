@@ -285,6 +285,19 @@ def target_band_position(row: dict[str, Any]) -> tuple[str, float | None] | None
     return "within", 0.0
 
 
+def _published_before_latest(group: dict[str, Any]) -> set[Any]:
+    """Targets in one comparison group whose disclosure predates its latest one.
+
+    all(group.values()) has already established that every value is a non-None
+    date, so the max() needs no fallback here.
+    """
+    latest = max(value for value in group.values() if value is not None)
+    return {
+        target_id for target_id, published in group.items()
+        if published is not None and published < latest
+    }
+
+
 def guidance_disclosures(
     result: dict[str, Any], targets: list[dict[str, Any]],
 ) -> tuple[dict[str, str | None], set[str]]:
@@ -327,8 +340,5 @@ def guidance_disclosures(
     historical: set[Any] = set()
     for group in group_dates.values():
         if all(group.values()):
-            latest = max(value for value in group.values() if value is not None)
-            historical.update(
-                target_id for target_id, published in group.items()
-                if published is not None and published < latest)
+            historical |= _published_before_latest(group)
     return dates, historical
