@@ -462,14 +462,14 @@ def validate_growth_driver_tree(
         require(not drivers, "growth_driver_tree data_gap cannot contain drivers")
         rationale = tree.get("rationale")
         require(
-            isinstance(rationale, str) and rationale.strip(),
+            isinstance(rationale, str) and cast("str", rationale).strip(),
             "growth_driver_tree data_gap requires rationale",
         )
         return {
             "status": status,
-            "rationale": rationale.strip(),
+            "rationale": cast("str", rationale).strip(),
             "drivers": [],
-            "gap_messages": [f"growth_driver_tree: {rationale.strip()}"],
+            "gap_messages": [f"growth_driver_tree: {cast(str, rationale).strip()}"],
             "limitations": ["No auditable revenue growth-driver tree is available"],
         }
 

@@ -7,7 +7,7 @@ import math
 from rf_forecast.engine.analysis.sensitivity import calculate_sensitivities
 from rf_forecast.contracts.evidence import require
 from rf_forecast.engine.forecast.calc import scenario_forecast_parameter_ids
-from typing import Any
+from typing import Any, cast
 
 
 def validate_output_sensitivity(
@@ -34,7 +34,7 @@ def validate_output_sensitivity(
         require(
             (expected_relative is None and observed_relative is None)
             or math.isclose(
-                float(expected_relative),
+                float(cast("float", expected_relative)),
                 float(observed_relative),
                 rel_tol=1e-9,
                 abs_tol=1e-9,
@@ -52,6 +52,7 @@ def validate_output_sensitivity(
         for sensitivity in result["sensitivities"]:
             expected = expected_by_param.get(sensitivity["parameter_id"])
             require(expected is not None, f"unexpected sensitivity parameter: {sensitivity['parameter_id']}")
+            expected = cast("dict[str, Any]", expected)
             for field in ("requested_values", "effective_values", "clamped", "dependency_recalculation"):
                 require(sensitivity.get(field) == expected.get(field),
                         f"sensitivity {field} recomputation mismatch: {sensitivity['name']}")

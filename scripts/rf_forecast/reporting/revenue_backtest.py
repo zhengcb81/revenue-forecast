@@ -18,7 +18,7 @@ import re
 import sys
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from rf_forecast.engine.revenue_core import (
     ForecastInputError,
@@ -346,6 +346,7 @@ def _validate_actual_claims(
             isinstance(source_capture, dict),
             f"actual claim source capture is missing: {claim_id}",
         )
+        source_capture = cast("dict[str, Any]", source_capture)
         require(
             claim.get("capture_receipt_sha256") == source_capture["receipt_sha256"],
             f"actual claim capture receipt mismatch: {claim_id}",
@@ -406,7 +407,8 @@ def _validate_actual_record(
         )
         require(
             math.isclose(
-                float(claim.get("extracted_value")), value, rel_tol=0, abs_tol=1e-9
+                float(cast("float", claim.get("extracted_value"))), value,
+                rel_tol=0, abs_tol=1e-9
             ),
             f"actual claim value mismatch: {claim_id}",
         )

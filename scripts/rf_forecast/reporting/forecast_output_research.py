@@ -69,8 +69,9 @@ def _model_view_without_comparison_rows(result: dict) -> dict:
          if isinstance(item, dict) else item)
         for item in targets
     ]
+    # Reaching here means coverage was a mapping: `targets` came from it.
     view = dict(result)
-    view["management_target_coverage"] = dict(coverage, targets=stripped)
+    view["management_target_coverage"] = dict(cast("dict[str, Any]", coverage), targets=stripped)
     return view
 
 
@@ -129,7 +130,7 @@ def validate_output_research(
             status in RESEARCH_COVERAGE_STATUSES,
             f"invalid research coverage status: {status}",
         )
-        recomputed_counts[status] += 1
+        recomputed_counts[cast("str", status)] += 1
         require(
             isinstance(record.get("conclusion"), str) and record["conclusion"].strip(),
             f"research coverage conclusion is required for {dim_name}",
