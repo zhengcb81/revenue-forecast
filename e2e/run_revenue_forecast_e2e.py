@@ -27,6 +27,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
+sys.path.insert(0, str(REPO / "scripts"))
+from rf_forecast.reporting.revenue_report import validate_published_forecast  # noqa: E402
 DEFAULT_INPUT = HERE / "fixtures" / "biren_input.json"
 EXPECTED_DIR = HERE / "expected"
 RUNS_DIR = HERE / ".runs"
@@ -68,6 +70,9 @@ def run_engine(input_path: Path, out_dir: Path) -> int:
         cwd=str(REPO), capture_output=True, text=True, encoding="utf-8",
         errors="replace", timeout=600,
     )
+    if proc.returncode:
+        print(f"ERROR: engine exited {proc.returncode}: {proc.stderr.strip()[-800:]}",
+              file=sys.stderr)
     return proc.returncode
 
 
@@ -129,9 +134,7 @@ def main() -> int:
     out_dir = run_root / f"run-{seq + 1}"
 
     # ---- STEP 3: output is a strong-validated formal artifact ----
-    sys.path.insert(0, str(REPO / "scripts"))
     try:
-        from rf_forecast.reporting.revenue_report import validate_published_forecast  # noqa: E402
         validate_published_forecast(r, data)
         _report("  ok   STEP 3: output strong-validated (publication receipt recomputed)")
     except Exception as exc:
@@ -155,10 +158,15 @@ def main() -> int:
         "sensitivity_count": len(r.get("sensitivities", [])),
     }
     try:
-        actual["repo_head"] = subprocess.run(
+        head_run = subprocess.run(
             ["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True
-        ).stdout.strip()
-    except Exception:
+        )
+        if head_run.returncode != 0:
+            print(f"warning: git rev-parse HEAD failed: {head_run.stderr.strip()[:200]}",
+                  file=sys.stderr)
+        actual["repo_head"] = head_run.stdout.strip()
+    except Exception as exc:
+        print(f"E2E-NOTE: repo head unavailable ({type(exc).__name__})", file=sys.stderr)
         actual["repo_head"] = None
 
     c = StepCollector()

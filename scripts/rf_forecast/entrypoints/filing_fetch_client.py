@@ -7,4 +7,5 @@ with observe_owner_startup("sources/filing_fetch_client.py"):
 
 
 if __name__ == "__main__":
-    raise SystemExit(console_entry())
+    with observe_owner_startup("sources/filing_fetch_client.py"):
+        raise SystemExit(console_entry())

@@ -17,6 +17,7 @@ from rf_forecast.jobs.rf_job_store import JobStore
 from rf_forecast.observability.rf_local_diagnostics import (
     record_local_error,
     traceback_facts,
+    warn_local_failure,
 )
 
 PROJECT_ROOT = runtime_directory()
@@ -76,11 +77,13 @@ class SubprocessStageRunner:
             proc = subprocess.Popen(
                 command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 env=full_env, cwd=PROJECT_ROOT,
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
             )
         except OSError as exc:
-            record_local_error("rf_job_worker_launch", stage=stage, job_id=self._owner_job_id,
-                               attempt_id=f"{stage}-{attempt_no}", cause_chain=traceback_facts(exc))
+            if not record_local_error("rf_job_worker_launch", stage=stage, job_id=self._owner_job_id,
+                                      attempt_id=f"{stage}-{attempt_no}",
+                                      cause_chain=traceback_facts(exc)):
+                warn_local_failure("job_worker_launch")
             return AttemptOutcome(exit_code=3, killed=False, elapsed_seconds=time.monotonic() - started,
                                   started=False, process_error=type(exc).__name__)
         with proc:

@@ -8,6 +8,19 @@ available from company-wiki's public interface.
 
 from __future__ import annotations
 
+if __package__:
+    from .rf_owner_runtime import cli_bootstrap
+else:
+    try:
+        from rf_owner_runtime import cli_bootstrap
+    except ModuleNotFoundError:  # runpy harness executes this file from elsewhere
+        import sys as _bootstrap_sys
+        from pathlib import Path as _BootstrapPath
+
+        _bootstrap_sys.path.insert(0, str(_BootstrapPath(__file__).resolve().parent))
+        from rf_owner_runtime import cli_bootstrap
+
+
 import argparse
 import hashlib
 import json
@@ -41,6 +54,8 @@ def _git(cwd: Path, *args: str) -> str | None:
     except (OSError, subprocess.TimeoutExpired):
         return None
     if proc.returncode != 0:
+        sys.stderr.write(f"warning: git {' '.join(args)} failed in {cwd}: "
+                         f"{proc.stderr.strip()[:400]}\n")
         return None
     return proc.stdout.strip()
 
@@ -68,7 +83,11 @@ def collect_environment() -> dict:
             )
         except (OSError, subprocess.TimeoutExpired):
             return None
-        return proc.stdout.strip().splitlines()[0] if proc.returncode == 0 else None
+        if proc.returncode != 0:
+            sys.stderr.write(f"warning: {' '.join(cmd)} unavailable: "
+                             f"{proc.stderr.strip()[:400]}\n")
+            return None
+        return proc.stdout.strip().splitlines()[0]
 
     return {
         "python": sys.version.split()[0],
@@ -138,4 +157,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with cli_bootstrap(__file__):
+        sys.exit(main())

@@ -247,7 +247,7 @@ def read_recorded_events(
         data = event["data"]
         capture_id = data.get("capture_id")
         _require(
-            isinstance(capture_id, str) and CAPTURE.fullmatch(capture_id),
+            isinstance(capture_id, str) and bool(CAPTURE.fullmatch(capture_id)),
             "research_evidence_invalid",
             "capture ID is invalid",
         )

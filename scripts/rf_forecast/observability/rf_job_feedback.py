@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from rf_forecast.observability.rf_cli_feedback import observe_startup
+
 import hashlib
 import json
 import re
@@ -116,10 +118,20 @@ def publish_attempt(job_id: str, attempt: dict, *, started: bool = False, cost_s
         reason = _failure_reason(attempt) if status in ("failed", "interrupted") else None
         row = _stage_outcome(row, attempt["stage"], status, reason)
     try:
-        publish(row)
+        delivered = publish(row)
     except (OSError, TypeError, ValueError, RuntimeError) as exc:
-        record_local_error("rf_job_feedback", code="attempt_delivery_unavailable",
-                           job_id=job_id, attempt_id=attempt_id, exception_type=type(exc).__name__)
+        saved = record_local_error("rf_job_feedback", code="attempt_delivery_unavailable",
+                                   job_id=job_id, attempt_id=attempt_id, exception_type=type(exc).__name__)
+        if not saved:
+            print(f"warning: RF attempt feedback {attempt_id} is unavailable "
+                  f"({type(exc).__name__}) and local diagnostics are unavailable", file=sys.stderr)
+    else:
+        if not delivered:
+            saved = record_local_error("rf_job_feedback", code="attempt_delivery_deferred",
+                                       job_id=job_id, attempt_id=attempt_id)
+            if not saved:
+                print(f"warning: RF attempt feedback {attempt_id} was not delivered and local "
+                      "diagnostics are unavailable", file=sys.stderr)
 
 
 def digest(value) -> str:
@@ -198,7 +210,7 @@ def _stage_attempt(
         return None, reason
     native = next((entry for entry in view["stages"] if entry["stage"] == stage), None)
     attempt = next((entry for entry in native["attempts"] if entry["attempt_id"] == attempt_id), None) if native else None
-    if attempt is None or not _matches_attempt(job_id, attempt, row):
+    if native is None or attempt is None or not _matches_attempt(job_id, attempt, row):
         return None, "native_attempt_mismatch"
     return (view, native, attempt), None
 
@@ -549,4 +561,5 @@ def console_entry() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(console_entry())
+    with observe_startup(__file__, native_entry=True):
+        raise SystemExit(console_entry())

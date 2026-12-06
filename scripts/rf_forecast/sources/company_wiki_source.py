@@ -417,7 +417,7 @@ def build_revenue_source_record(
     location_id = required_source_text(
         handle.get("canonical_location_id"), "canonical_location_id"
     )
-    capture = {
+    capture: dict[str, Any] = {
         "capture_schema_version": "1.0",
         "capture_method": "local_document",
         "tool_name": "revenue-forecast-filing-acquisition",

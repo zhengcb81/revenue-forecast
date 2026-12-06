@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import ast
-from typing import Any
+from typing import Any, cast
 
 import copy
 from datetime import date
@@ -159,7 +159,7 @@ def validate_management_target_coverage(
     normalized_coverage: dict[str, dict[str, Any]] = {}
     coverage_gaps: list[str] = []
     referenced_target_ids: set[str] = set()
-    for position, record in enumerate(coverage):
+    for position, record in enumerate(cast("list[Any]", coverage)):
         prefix = f"management_communication_coverage[{position}]"
         require(isinstance(record, dict), f"{prefix} must be an object")
         category = record.get("category")
@@ -317,7 +317,7 @@ def validate_management_target_coverage(
     }
     normalized_targets: dict[str, dict[str, Any]] = {}
     gap_messages: list[str] = list(coverage_gaps)
-    for position, target in enumerate(targets):
+    for position, target in enumerate(cast("list[Any]", targets)):
         prefix = f"management_targets[{position}]"
         require(isinstance(target, dict), f"{prefix} must be an object")
         target_id = target.get("target_id")
@@ -654,7 +654,7 @@ def validate_management_target_coverage(
                     require(bool(parameter_index[parameter_id].get("claim_ids")),
                             f"run-rate conversion parameter requires checked evidence: {parameter_id}")
                     source_ids.extend(parameter_index[parameter_id].get("source_ids", []))
-                converted = evaluate_derived_formula(conversion_formula, [raw_value] + [
+                converted = evaluate_derived_formula(conversion_formula, [cast(float, raw_value)] + [
                     float(parameter_index[pid]["value"]) for pid in conversion_ids
                 ])
                 formula_names = {node.id for node in ast.walk(ast.parse(conversion_formula, mode="eval"))
@@ -798,7 +798,8 @@ def validate_management_target_coverage(
         normalized_coverage[category]
         for category in MANAGEMENT_COMMUNICATION_CATEGORIES
     ]
-    target_records = [normalized_targets[target["target_id"]] for target in targets]
+    target_records = [
+        normalized_targets[target["target_id"]] for target in cast("list[Any]", targets)]
     benchmark_count = sum(record["treatment"] == "independent_benchmark" for record in target_records)
     return {
         "communications": records,

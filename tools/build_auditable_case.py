@@ -5,6 +5,12 @@ researcher-authored native values, typed inventory/calibrations and W04 captures
 Optional narrative bindings perform an actual verified read through W04.
 """
 from __future__ import annotations
+
+if __package__:
+    from .rf_owner_runtime import cli_bootstrap
+else:
+    from rf_owner_runtime import cli_bootstrap
+
 import argparse
 from copy import deepcopy
 import hashlib
@@ -18,6 +24,7 @@ from rf_forecast.contracts.evidence import canonical_sha256, require  # noqa: E4
 from rf_forecast.engine.revenue_core import validate_document  # noqa: E402
 from rf_forecast.engine.research.evidence_roles import analyze_operating_research  # noqa: E402
 from rf_forecast.engine.research.timing_bridge import build_quarter_delay_bridge, build_shared_recognition_stress  # noqa: E402
+from rf_forecast.sources.source_narrative_context import consume_narrative_input  # noqa: E402
 
 
 def _load(path):
@@ -80,7 +87,6 @@ def main(argv=None):
     consumption = None
     if args.narrative_request is not None:
         require(args.bindings is not None and args.source_id is not None and args.catalog_config is not None, "narrative read requires bindings/source/config")
-        from rf_forecast.sources.source_narrative_context import consume_narrative_input
         data, consumption = consume_narrative_input(data, request=_load(args.narrative_request),
             bindings=_load(args.bindings), source_id=args.source_id,
             catalog_config=args.catalog_config.resolve(),
@@ -125,4 +131,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with cli_bootstrap(__file__):
+        raise SystemExit(main())

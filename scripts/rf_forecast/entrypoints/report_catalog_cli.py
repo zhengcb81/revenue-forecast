@@ -7,4 +7,5 @@ with observe_owner_startup("cli/report_catalog_cli.py"):
 
 
 if __name__ == "__main__":
-    raise SystemExit(console_entry())
+    with observe_owner_startup("cli/report_catalog_cli.py"):
+        raise SystemExit(console_entry())

@@ -11,7 +11,7 @@ import json
 import re
 from datetime import date
 from decimal import Decimal, InvalidOperation, localcontext
-from typing import Any
+from typing import Any, Protocol
 
 from rf_forecast.catalog.report_catalog import CatalogError, ReportCatalog
 
@@ -35,6 +35,30 @@ class CompareError(RuntimeError):
     def __init__(self, code: str, message: str):
         super().__init__(message)
         self.code = code
+
+
+class _CatalogPort(Protocol):
+    """The two read-only owner calls the comparator needs.
+
+    Declared here so a subject-aware adapter can be passed without pretending
+    to be a ReportCatalog or widening the parameter to Any.
+    """
+
+    def get_report(self, report_id: str) -> dict: ...
+
+    def get_run(self, run_id: str) -> dict: ...
+
+
+def _known_text(value: Any, code: str, message: str) -> str:
+    """Require a known string, returning it narrowed for the caller."""
+    _require(_known_string(value), code, message)
+    return value
+
+
+def _mapping(value: Any, code: str, message: str) -> dict[str, Any]:
+    """Require a JSON object, returning it narrowed so callers can index it."""
+    _require(isinstance(value, dict), code, message)
+    return value
 
 
 def _require(condition: bool, code: str, message: str) -> None:
@@ -89,7 +113,7 @@ def _owner_error(exc: BaseException) -> CompareError:
     return CompareError("incompatible", "the exact catalog or report failed owner validation")
 
 
-def _load_exact(catalog: ReportCatalog, report_id: str) -> tuple[dict[str, Any], dict[str, Any], str]:
+def _load_exact(catalog: _CatalogPort, report_id: str) -> tuple[dict[str, Any], dict[str, Any], str]:
     """Read one exact public report and its exact run identity through owner APIs."""
     try:
         response = catalog.get_report(report_id)
@@ -99,15 +123,15 @@ def _load_exact(catalog: ReportCatalog, report_id: str) -> tuple[dict[str, Any],
         raise CompareError("unavailable", "an exact catalog or report artifact is unavailable") from exc
     _require(isinstance(response, dict) and response.get("schema_version") == "rf-report-catalog/1",
              "incompatible", "owner report response schema is unsupported")
-    revision = response.get("catalog_revision")
-    view = response.get("view")
-    _require(_known_string(revision) and isinstance(view, dict), "incompatible",
-             "owner exact report response is incomplete")
-    report = view.get("report")
+    revision = _known_text(response.get("catalog_revision"), "incompatible",
+                           "owner exact report response is incomplete")
+    view = _mapping(response.get("view"), "incompatible",
+                    "owner exact report response is incomplete")
+    report = _mapping(view.get("report"), "incompatible",
+                      "owner exact report reference does not match the request")
     metrics = view.get("metrics")
-    _require(isinstance(report, dict) and report.get("report_id") == report_id and
-             isinstance(report.get("run_id"), str), "incompatible",
-             "owner exact report reference does not match the request")
+    _require(report.get("report_id") == report_id and isinstance(report.get("run_id"), str),
+             "incompatible", "owner exact report reference does not match the request")
     _require(isinstance(metrics, list) and all(isinstance(row, dict) for row in metrics),
              "incompatible", "owner report metrics are malformed")
     try:
@@ -124,7 +148,8 @@ def _load_exact(catalog: ReportCatalog, report_id: str) -> tuple[dict[str, Any],
              run_response.get("schema_version") == "rf-report-catalog/1" and
              isinstance(run_response.get("run"), dict), "incompatible",
              "owner exact run response schema is unsupported")
-    run = run_response["run"]
+    run = _mapping(run_response["run"], "incompatible",
+                   "owner exact run response schema is unsupported")
     report_company = report.get("company")
     _require(run.get("run_id") == report["run_id"] and isinstance(run.get("company"), dict) and
              isinstance(report_company, dict) and run["company"] == report_company and
@@ -347,7 +372,7 @@ def _compare_pair(metric_id: str, left: dict[str, Any] | None, right: dict[str, 
             "comparable": comparable, "reasons": reasons}
 
 
-def compare_reports(request: Any, *, catalog: ReportCatalog | None = None) -> dict[str, Any]:
+def compare_reports(request: Any, *, catalog: _CatalogPort | None = None) -> dict[str, Any]:
     """Return the public comparison and exact catalog revisions observed per side."""
     request = validate_request(request)
     catalog = catalog or ReportCatalog()

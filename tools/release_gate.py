@@ -21,6 +21,12 @@ All paths are under assurance/runs/ (audit output); no production writes.
 from __future__ import annotations
 
 if __package__:
+    from .rf_owner_runtime import cli_bootstrap
+else:
+    from rf_owner_runtime import cli_bootstrap
+
+
+if __package__:
     from .rf_owner_runtime import DiagnosticParser, Invocation, exit_cli, observed_entry
 else:
     from rf_owner_runtime import DiagnosticParser, Invocation, exit_cli, observed_entry
@@ -228,4 +234,5 @@ def main(*, runtime: Invocation) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(exit_cli(main))
+    with cli_bootstrap(__file__):
+        raise SystemExit(exit_cli(main))

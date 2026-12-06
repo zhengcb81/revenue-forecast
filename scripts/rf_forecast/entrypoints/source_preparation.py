@@ -7,4 +7,5 @@ with observe_owner_startup("sources/source_preparation.py"):
 
 
 if __name__ == "__main__":
-    raise SystemExit(console_entry())
+    with observe_owner_startup("sources/source_preparation.py"):
+        raise SystemExit(console_entry())

@@ -6,6 +6,8 @@ This command changes explanations only; native validation remains downstream.
 """
 from __future__ import annotations
 
+from rf_forecast.observability.rf_cli_feedback import observe_startup
+
 from rf_forecast.observability.rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observed_entry
 
 import hashlib
@@ -40,4 +42,5 @@ def console_entry() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(console_entry())
+    with observe_startup(__file__, native_entry=True):
+        raise SystemExit(console_entry())

@@ -22,7 +22,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, TypeVar, Callable
 
 from rf_forecast.common.owner_file_lock import OwnerFileLock
 from rf_forecast.reporting.publication_registry import RegistryError, canonical_sha256, validate_registry_text
@@ -67,9 +67,31 @@ _SOURCE_EXPORT_MANIFEST_TEXT_FIELDS = _SOURCE_EXPORT_MANIFEST_FIELDS - {
 }
 
 
+_T = TypeVar("_T")
+
+
 def _need(condition: bool, code: str, message: str) -> None:
     if not condition:
         raise CatalogError(code, message)
+
+
+def _mapping(value: Any, code: str, message: str) -> dict[str, Any]:
+    """Require a JSON object, returning it narrowed so callers can index it."""
+    _need(isinstance(value, dict), code, message)
+    return value
+
+
+def _sequence(value: Any, code: str, message: str) -> list[Any]:
+    """Require a JSON array, returning it narrowed so callers can index it."""
+    _need(isinstance(value, list), code, message)
+    return value
+
+
+def _present(value: _T | None, code: str, message: str) -> _T:
+    """Require a value, returning it narrowed to its non-None type."""
+    if value is None:
+        raise CatalogError(code, message)
+    return value
 
 
 def _text(value: Any, code: str = "rf_job_artifact_invalid") -> str:
@@ -144,9 +166,10 @@ def validate_source_export(bundle: dict[str, Any], expected_ref: dict[str, Any])
     _need(bundle.get("source_manifest_schema_version") == SOURCE_MANIFEST_SCHEMA
           and bundle.get("evidence_span_schema_version") == EVIDENCE_SPAN_SCHEMA,
           "source_export_invalid", "CWP SourceExport nested contract version is unsupported")
-    manifests = bundle.get("manifests")
-    _need(isinstance(manifests, list) and len(manifests) == 1
-          and isinstance(manifests[0], dict), "source_export_invalid", "export must contain one manifest")
+    manifests = _sequence(bundle.get("manifests"), "source_export_invalid",
+                          "export must contain one manifest")
+    _need(len(manifests) == 1 and isinstance(manifests[0], dict),
+          "source_export_invalid", "export must contain one manifest")
     manifest = _export_manifest(manifests[0])
     _export_spans(bundle.get("evidence_spans"), bundle.get("counts"))
     payload = {key: value for key, value in bundle.items() if key not in {"bundle_sha256", "export_id"}}
@@ -168,27 +191,26 @@ _SOURCE_SCOPE_FIELDS = (
 
 
 def _source_from_input(input_document: dict[str, Any], source_envelope: dict[str, Any]) -> tuple[dict, dict]:
-    envelope_source = source_envelope.get("source")
-    _need(isinstance(envelope_source, dict), "source_identity_mismatch",
-          "source preparation result lacks its source")
-    envelope_trace = envelope_source.get("company_wiki_trace")
-    _need(isinstance(envelope_trace, dict), "source_identity_mismatch",
-          "source preparation result lacks its CWP lineage")
+    envelope_source = _mapping(source_envelope.get("source"), "source_identity_mismatch",
+                               "source preparation result lacks its source")
+    envelope_trace = _mapping(envelope_source.get("company_wiki_trace"), "source_identity_mismatch",
+                              "source preparation result lacks its CWP lineage")
     ref = _source_ref(envelope_trace.get("source_ref"))
-    sources = input_document.get("sources")
-    _need(isinstance(sources, list), "source_identity_mismatch", "forecast input sources are missing")
+    sources = _sequence(input_document.get("sources"), "source_identity_mismatch",
+                        "forecast input sources are missing")
     matches = [source for source in sources
                if isinstance(source, dict) and source.get("source_id") == ref["source_id"]]
     _need(len(matches) == 1, "source_identity_mismatch",
           "the selected FF filing must identify one source in the frozen forecast input")
     source = matches[0]
-    trace = source.get("company_wiki_trace")
-    _need(isinstance(trace, dict) and trace.get("source_ref") == ref,
+    trace = _mapping(source.get("company_wiki_trace"), "source_identity_mismatch",
+                     "source preparation SourceRef differs from forecast input")
+    _need(trace.get("source_ref") == ref,
           "source_identity_mismatch", "source preparation SourceRef differs from forecast input")
-    manifest = trace.get("source_manifest")
-    envelope_manifest = envelope_trace.get("source_manifest")
-    _need(isinstance(manifest, dict) and isinstance(envelope_manifest, dict),
-          "source_identity_mismatch", "the frozen source manifest is missing")
+    manifest = _mapping(trace.get("source_manifest"), "source_identity_mismatch",
+                        "the frozen source manifest is missing")
+    envelope_manifest = _mapping(envelope_trace.get("source_manifest"), "source_identity_mismatch",
+                                 "the frozen source manifest is missing")
     _need(envelope_source.get("source_id") == ref["source_id"]
           and envelope_source.get("url") == source.get("url") == manifest.get("source_url"),
           "source_identity_mismatch", "source preparation locator differs from the forecast source")
@@ -230,18 +252,18 @@ def _validate_issuer_proof(
     identity_receipt = identity.get("lookup_receipt_sha256")
     _need(isinstance(identity_receipt, str) and _HEX64.fullmatch(identity_receipt) is not None,
           "identity_unverified", "StockWiki identity receipt is invalid")
-    identity_entity = identity.get("entity")
-    _need(isinstance(identity_entity, dict)
-          and identity_entity.get("entity_id") == entity_id
+    identity_entity = _mapping(identity.get("entity"), "identity_unverified",
+                               "StockWiki entity is not verified")
+    _need(identity_entity.get("entity_id") == entity_id
           and identity_entity.get("identity_state") == "verified",
           "identity_unverified", "StockWiki entity is not verified")
     canonical_name = _text(identity_entity.get("canonical_name"), "identity_unverified")
     _need(_normalized_name(canonical_name) == _normalized_name(company_name)
           and manifest.get("canonical_entity_id") in (None, entity_id),
           "source_identity_mismatch", "RF input and CWP source do not match the verified issuer")
-    listing = _one_listing(identity_entity.get("listings"), listing_id)
-    _need(listing is not None and listing.get("entity_id") == entity_id
-          and listing.get("listing_status") == "active",
+    listing = _present(_one_listing(identity_entity.get("listings"), listing_id),
+                       "identity_unverified", "requested StockWiki listing is not uniquely active")
+    _need(listing.get("entity_id") == entity_id and listing.get("listing_status") == "active",
           "identity_unverified", "requested StockWiki listing is not uniquely active")
     coordinates = _listing_coordinates(listing)
     _need(all(isinstance(value, str) and bool(value.strip()) for value in coordinates),
@@ -262,28 +284,31 @@ def _validate_issuer_proof(
           and receipt_sha == canonical_sha256(
               {key: value for key, value in proof.items() if key != "receipt_sha256"}
           ), "issuer_proof_invalid", "StockWiki issuer proof receipt hash does not verify")
-    package = proof.get("owner_package")
-    _need(isinstance(package, dict) and package.get("object_type") == "entity",
+    package = _mapping(proof.get("owner_package"), "issuer_proof_invalid",
+                       "StockWiki issuer proof package is incompatible")
+    _need(package.get("object_type") == "entity",
           "issuer_proof_invalid", "StockWiki issuer proof package is incompatible")
-    payload = package.get("payload")
-    context = package.get("trusted_context")
-    _need(isinstance(payload, dict) and isinstance(context, dict)
-          and payload.get("identity_state") == "verified"
+    payload = _mapping(package.get("payload"), "issuer_proof_invalid",
+                       "StockWiki issuer proof identity differs from fresh resolution")
+    context = _mapping(package.get("trusted_context"), "issuer_proof_invalid",
+                       "StockWiki issuer proof identity differs from fresh resolution")
+    _need(payload.get("identity_state") == "verified"
           and payload.get("entity_id") == entity_id
           and type(payload.get("identity_revision")) is int and payload["identity_revision"] == revision
           and type(proof.get("identity_revision")) is int and proof["identity_revision"] == revision,
           "issuer_proof_invalid", "StockWiki issuer proof identity differs from fresh resolution")
-    proof_listings = payload.get("listings")
+    proof_listings = _sequence(payload.get("listings"), "issuer_proof_invalid",
+                               "StockWiki issuer proof listing differs from fresh resolution")
     proof_listing = _one_listing(proof_listings, listing_id)
     _need(proof_listing is not None and proof_listing.get("entity_id") == entity_id
           and _listing_coordinates(proof_listing) == coordinates,
           "issuer_proof_invalid", "StockWiki issuer proof listing differs from fresh resolution")
     receipt_id = _text(payload.get("verified_issuer_receipt_id"), "issuer_proof_invalid")
-    receipts = context.get("identity_receipts")
-    _need(isinstance(receipts, dict), "issuer_proof_invalid", "issuer receipt is missing")
-    receipt = receipts.get(receipt_id)
-    _need(isinstance(receipt, dict)
-          and receipt.get("receipt_id") == receipt_id
+    receipts = _mapping(context.get("identity_receipts"), "issuer_proof_invalid",
+                        "issuer receipt is missing")
+    receipt = _mapping(receipts.get(receipt_id), "source_identity_mismatch",
+                       "the issuer receipt does not cover the requested listing")
+    _need(receipt.get("receipt_id") == receipt_id
           and receipt.get("kind") == "verified_issuer"
           and receipt.get("effective_status") == "active"
           and receipt.get("same_legal_issuer") is True
@@ -291,8 +316,9 @@ def _validate_issuer_proof(
           and type(receipt.get("identity_revision")) is int and receipt["identity_revision"] == revision
           and isinstance(receipt.get("listing_ids"), list) and listing_id in receipt["listing_ids"],
           "source_identity_mismatch", "the issuer receipt does not cover the requested listing")
-    listing_attributes = receipt.get("listing_attributes")
-    receipt_listing = listing_attributes.get(listing_id) if isinstance(listing_attributes, dict) else None
+    listing_attributes = _mapping(receipt.get("listing_attributes"), "issuer_proof_invalid",
+                                  "verified issuer receipt listing identity differs")
+    receipt_listing = listing_attributes.get(listing_id)
     _need(isinstance(receipt_listing, dict) and _listing_coordinates(receipt_listing) == coordinates,
           "issuer_proof_invalid", "verified issuer receipt listing identity differs")
     # The issuer proof may cite an older filing than the selected FF source.
@@ -417,33 +443,36 @@ def _read_job(
           and result.get("company_name") == input_document.get("company_name")
           and result.get("as_of_date") == input_document.get("as_of_date"),
           "rf_job_artifact_mismatch", "result identity differs from the executed input")
-    stage_artifacts = job.get("result", {}).get("stage_artifacts")
-    stages = job.get("stages")
-    _need(isinstance(stage_artifacts, dict) and isinstance(stages, dict),
-          "rf_job_artifact_mismatch", "job terminal stage record is incomplete")
+    stage_artifacts = _mapping(job.get("result", {}).get("stage_artifacts"),
+                               "rf_job_artifact_mismatch", "job terminal stage record is incomplete")
+    stages = _mapping(job.get("stages"),
+                      "rf_job_artifact_mismatch", "job terminal stage record is incomplete")
     stage_map = {"source": "source_result", "compute": "compute_result", "publication": "publication_audit"}
     for stage, artifact_key in stage_map.items():
-        record = stage_artifacts.get(stage)
-        stage_state = stages.get(stage)
-        _need(isinstance(record, dict) and isinstance(stage_state, dict)
-              and record.get("sha256") == artifact_sha256(raw[artifact_key])
+        record = _mapping(stage_artifacts.get(stage), "rf_job_artifact_mismatch",
+                          f"{stage} stage does not bind its retained artifact")
+        stage_state = _mapping(stages.get(stage), "rf_job_artifact_mismatch",
+                               f"{stage} stage does not bind its retained artifact")
+        _need(record.get("sha256") == artifact_sha256(raw[artifact_key])
               and stage_state.get("status") == "completed",
               "rf_job_artifact_mismatch", f"{stage} stage does not bind its retained artifact")
-        attempts = stage_state.get("attempts")
+        attempts = _sequence(stage_state.get("attempts"), "rf_job_artifact_mismatch",
+                             f"{stage} has no successful artifact-producing attempt")
         successful = [item for item in attempts if isinstance(item, dict)
                       and item.get("status") == "completed" and item.get("exit_code") == 0
                       and item.get("result_sha256") == artifact_sha256(raw[artifact_key])]
-        _need(isinstance(attempts, list) and len(successful) >= 1,
+        _need(len(successful) >= 1,
               "rf_job_artifact_mismatch", f"{stage} has no successful artifact-producing attempt")
     _need(source_result.get("schema_version") == "source-preparation-result/1",
           "source_evidence_invalid", "source stage result schema is unsupported")
-    ff = source_result.get("filing_fetch")
-    _need(isinstance(ff, dict) and ff.get("status") == "source_candidate"
-          and ff.get("downloads") == 0,
+    ff = _mapping(source_result.get("filing_fetch"), "source_evidence_invalid",
+                  "source stage did not retain a reusable filing candidate")
+    _need(ff.get("status") == "source_candidate" and ff.get("downloads") == 0,
           "source_evidence_invalid", "source stage did not retain a reusable filing candidate")
 
-    filing = ff.get("filing")
-    _need(isinstance(filing, dict) and filing.get("status") == "source_candidate"
+    filing = _mapping(ff.get("filing"), "source_evidence_invalid",
+                      "source stage did not prove existing-source reuse")
+    _need(filing.get("status") == "source_candidate"
           and filing.get("resolution_outcome") == "reused_existing"
           and filing.get("download_events") == 0,
           "source_evidence_invalid", "source stage did not prove existing-source reuse")
@@ -512,7 +541,9 @@ def _validate_source_period(
               "source_period_mismatch", "CWP manifest period differs from the FF source candidate")
     try:
         published = date.fromisoformat(manifest["published_date"])
-        information_cutoff = date.fromisoformat(as_of)
+        information_cutoff = date.fromisoformat(
+            _present(as_of, "source_period_mismatch",
+                     "source or forecast information date is invalid"))
     except (KeyError, TypeError, ValueError) as exc:
         raise CatalogError("source_period_mismatch", "source or forecast information date is invalid") from exc
     _need(published <= information_cutoff,
@@ -653,7 +684,12 @@ def _register_import_records(
                   and existing_attempt == attempt and existing_report == report,
                   "rf_job_import_conflict", "this immutable job ID is already bound to different evidence")
             verify_current()
-            catalog.verify_registered_binding(existing_attempt, existing_report)
+            catalog.verify_registered_binding(
+                _present(existing_attempt, "rf_job_import_conflict",
+                         "this immutable job ID is already bound to different evidence"),
+                _present(existing_report, "rf_job_import_conflict",
+                         "this immutable job ID is already bound to different evidence"),
+            )
             return {
                 "schema_version": IMPORT_SCHEMA,
                 "status": "already_registered",
@@ -755,7 +791,8 @@ def import_rf_job(
     proof = issuer_proof(query)
     composite = _validate_issuer_proof(
         identity, proof, entity_id=entity_id, listing_id=listing_id, query=query,
-        manifest=manifest, company_name=result.get("company_name"),
+        manifest=manifest, company_name=_present(result.get("company_name"), "rf_job_invalid",
+                                                 "forecast company name is missing"),
     )
     composite["source_export_id"] = source_bundle["export_id"]
     composite["source_export_sha256"] = source_bundle["bundle_sha256"]
@@ -772,9 +809,9 @@ def import_rf_job(
         for segment in result.get("segments", []) if isinstance(segment, dict)
         for scenario in (segment.get("scenarios") or {})
     })
-    _need(scenario_set, "rf_job_invalid", "forecast has no scenarios")
+    _need(bool(scenario_set), "rf_job_invalid", "forecast has no scenarios")
     forecast_years = result.get("forecast_years")
-    _need(isinstance(forecast_years, list) and forecast_years
+    _need(isinstance(forecast_years, list) and bool(forecast_years)
           and all(type(year) is int for year in forecast_years),
           "rf_job_invalid", "forecast horizon is invalid")
     run_id = job_id
@@ -807,13 +844,18 @@ def import_rf_job(
         current_proof = issuer_proof(query)
         current = _validate_issuer_proof(
             current_identity, current_proof, entity_id=entity_id, listing_id=listing_id,
-            query=query, manifest=current_manifest, company_name=result.get("company_name"),
+            query=query, manifest=current_manifest,
+            company_name=_present(result.get("company_name"), "rf_job_invalid",
+                                  "forecast company name is missing"),
         )
         initial_listing = _one_listing(identity["entity"]["listings"], listing_id)
         current_listing = _one_listing(current_identity["entity"]["listings"], listing_id)
         _need(all(current_manifest.get(field) == manifest.get(field) for field in source_scope_fields)
               and _identity_binding_scope(current) == _identity_binding_scope(composite)
-              and _listing_coordinates(current_listing) == _listing_coordinates(initial_listing),
+              and _listing_coordinates(_present(current_listing, "source_identity_changed",
+                                                 "owner source or issuer proof changed before admission"))
+              == _listing_coordinates(_present(initial_listing, "source_identity_changed",
+                                               "owner source or issuer proof changed before admission")),
               "source_identity_changed", "owner source or issuer proof changed before admission")
 
     # The same job-ID lock covers staging, admission, replay and cleanup; the
@@ -857,12 +899,12 @@ def load_job_import_deployment(path: Path) -> JobImportDeployment:
     _need(data.get("schema_version") == DEPLOYMENT_SCHEMA
           and set(data) == {"schema_version", "company_wiki", "stockwiki_bridge_config"},
           "deployment_config_invalid", "import deployment config schema is unsupported")
-    company = data.get("company_wiki")
-    _need(isinstance(company, dict)
-          and set(company) == {"python", "code_root", "catalog_config", "timeout_seconds", "max_output_bytes"},
+    company = _mapping(data.get("company_wiki"), "deployment_config_invalid",
+                       "company-wiki deployment config is incomplete")
+    _need(set(company) == {"python", "code_root", "catalog_config", "timeout_seconds", "max_output_bytes"},
           "deployment_config_invalid", "company-wiki deployment config is incomplete")
     def configured_path(value: Any, label: str, *, file: bool = False) -> Path:
-        _need(isinstance(value, str) and value.strip() and Path(value).is_absolute()
+        _need(isinstance(value, str) and bool(value.strip()) and Path(value).is_absolute()
               and "\x00" not in value,
               "deployment_config_invalid", f"{label} must be an absolute path")
         try:
@@ -882,8 +924,10 @@ def load_job_import_deployment(path: Path) -> JobImportDeployment:
     _need(source_export_cli.is_file() and source_export_cli.is_relative_to(code_root),
           "deployment_config_invalid", "fixed CWP SourceExport v2 CLI is unavailable")
     catalog_config = configured_path(company.get("catalog_config"), "company-wiki catalog config", file=True)
-    timeout = company.get("timeout_seconds")
-    max_output = company.get("max_output_bytes")
+    timeout = _present(company.get("timeout_seconds"), "deployment_config_invalid",
+                       "company-wiki process bounds are invalid")
+    max_output = _present(company.get("max_output_bytes"), "deployment_config_invalid",
+                          "company-wiki process bounds are invalid")
     _need(type(timeout) is int and 1 <= timeout <= 120
           and type(max_output) is int and max_output >= MIN_SOURCE_EXPORT_BYTES,
           "deployment_config_invalid", "company-wiki process bounds are invalid")

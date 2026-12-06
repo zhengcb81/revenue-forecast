@@ -11,6 +11,7 @@ neighbouring databases are never imported.
 """
 from __future__ import annotations
 
+
 import argparse
 import json
 import sys
@@ -143,4 +144,5 @@ def console_entry() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(console_entry())
+    with observe_startup(__file__, native_entry=True, machine_stderr=True):
+        raise SystemExit(console_entry())

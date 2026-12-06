@@ -9,7 +9,7 @@ from __future__ import annotations
 import ast
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterable, Iterator, cast
 
 from rf_forecast.contracts.constants import SCENARIOS
 from rf_forecast.engine.model_registry import MODEL_REGISTRY
@@ -106,7 +106,9 @@ def segment_parameter_uses(data: dict[str, Any], segment: dict[str, Any], scenar
     if not isinstance(recognition, dict):
         return
     if recognition.get("timing") == "over_time":
-        fields = [("progress_parameter_ids", "progress", None)]
+        fields: list[tuple[str, str, int | None]] = [
+            ("progress_parameter_ids", "progress", None),
+        ]
     elif recognition.get("mode") == "lagged_activity":
         lag = recognition.get("lag_years")
         if type(lag) is not int or lag < 1:
@@ -220,8 +222,8 @@ def exclusive_parameter_segment_scopes(
         for scenario in SCENARIOS:
             for segment, cells in effective_segment_dependencies(data, scenario).items():
                 roots = set().union(*(cell.value_parameter_ids for cell in cells.values()))
-                for root in roots:
-                    for parameter_id in used_inputs(root):
+                for root_id in roots:
+                    for parameter_id in used_inputs(root_id):
                         if parameter_id in scopes:
                             scopes[parameter_id].add(segment)
 
@@ -232,7 +234,8 @@ def exclusive_parameter_segment_scopes(
         if isinstance(root, str):
             for parameter_id in used_inputs(root):
                 scopes[parameter_id].add(None)
-    return {parameter_id: next(iter(owners)) for parameter_id, owners in scopes.items()
+    return {parameter_id: cast("str", next(iter(owners)))
+            for parameter_id, owners in scopes.items()
             if len(owners) == 1 and None not in owners}
 
 

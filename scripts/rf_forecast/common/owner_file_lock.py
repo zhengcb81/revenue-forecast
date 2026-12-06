@@ -20,11 +20,14 @@ class OwnerFileLock:
             if os.name == "nt":
                 import msvcrt
 
-                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                getattr(msvcrt, "locking")(fd, getattr(msvcrt, "LK_NBLCK", 1), 1)
             else:
                 import fcntl
 
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                # flock/LOCK_EX/LOCK_NB are POSIX-only; read them off the module
+                # in the POSIX branch so the portable type stubs stay satisfied.
+                getattr(fcntl, "flock")(
+                    fd, getattr(fcntl, "LOCK_EX", 2) | getattr(fcntl, "LOCK_NB", 4))
         except OSError as exc:
             if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
                 raise

@@ -18,6 +18,14 @@ from rf_forecast.catalog.report_catalog_research_capture import (
 from rf_forecast.catalog.report_catalog_retained_source import retained_response
 
 
+def _registered_run(run: object) -> dict:
+    """Require the journal run record, returning it narrowed for the caller."""
+    if isinstance(run, dict):
+        return run
+    need(False, "report run is absent")
+    raise AssertionError("unreachable")
+
+
 class FilesystemCatalogRepository:
     """Read a registered report's originals within one catalog request."""
 
@@ -38,8 +46,7 @@ class FilesystemCatalogRepository:
 
     def _read_publication_seal(self, report: dict) -> dict | None:
         runs, _, _, _ = self.__journal.registered_snapshot()
-        run = runs.get(report["run_id"])
-        need(isinstance(run, dict), "report run is absent")
+        run = _registered_run(runs.get(report["run_id"]))
         ref = run.get("source_evidence")
         if not isinstance(ref, dict) or set(ref) != {"relative_path", "bytes_sha256"}:
             return None

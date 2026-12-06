@@ -15,6 +15,12 @@ checkout), so the same tests run identically in CI and locally.
 
 from __future__ import annotations
 
+if __package__:
+    from .rf_owner_runtime import cli_bootstrap
+else:
+    from rf_owner_runtime import cli_bootstrap
+
+
 import argparse
 import json
 import subprocess
@@ -23,7 +29,10 @@ from pathlib import Path
 
 
 def _run(args: list[str], *, cwd: Path) -> None:
-    subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True)
+    completed = subprocess.run(args, cwd=cwd, check=False, capture_output=True, text=True)
+    if completed.returncode != 0:
+        raise subprocess.CalledProcessError(
+            completed.returncode, args, completed.stdout, completed.stderr)
 
 
 def checkout_siblings(
@@ -65,4 +74,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with cli_bootstrap(__file__):
+        sys.exit(main())

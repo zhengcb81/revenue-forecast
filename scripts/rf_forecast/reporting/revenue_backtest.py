@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from rf_forecast.observability.rf_cli_feedback import observe_startup
+
 from rf_forecast.engine.research.revenue_basis import history_basis_status
 from rf_forecast.reporting.publication_registry import RegistryError, register_snapshot
 
@@ -16,7 +18,7 @@ import re
 import sys
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from rf_forecast.engine.revenue_core import (
     ForecastInputError,
@@ -344,6 +346,7 @@ def _validate_actual_claims(
             isinstance(source_capture, dict),
             f"actual claim source capture is missing: {claim_id}",
         )
+        source_capture = cast("dict[str, Any]", source_capture)
         require(
             claim.get("capture_receipt_sha256") == source_capture["receipt_sha256"],
             f"actual claim capture receipt mismatch: {claim_id}",
@@ -404,7 +407,8 @@ def _validate_actual_record(
         )
         require(
             math.isclose(
-                float(claim.get("extracted_value")), value, rel_tol=0, abs_tol=1e-9
+                float(cast("float", claim.get("extracted_value"))), value,
+                rel_tol=0, abs_tol=1e-9
             ),
             f"actual claim value mismatch: {claim_id}",
         )
@@ -758,4 +762,5 @@ def console_entry() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(console_entry())
+    with observe_startup(__file__, native_entry=True):
+        raise SystemExit(console_entry())

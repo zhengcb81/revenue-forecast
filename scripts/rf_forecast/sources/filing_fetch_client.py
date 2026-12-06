@@ -18,6 +18,8 @@ or with an explicit request file::
 
 from __future__ import annotations
 
+from rf_forecast.observability.rf_cli_feedback import observe_startup
+
 from rf_forecast.observability.rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observed_entry
 from rf_forecast.common.runtime_layout import runtime_directory
 
@@ -300,11 +302,17 @@ def request_financial_statements(
     except NarrativeTransportError as exc:
         return _statement_error("upstream_error", exc.reason)
     if completed.returncode:
-        record_local_error(
+        saved = record_local_error(
             "filing_fetch_statements", code="upstream_process_exit",
             producer_exit_code=completed.returncode,
             child_errors=child_traceback_facts(completed.stderr.decode("utf-8", errors="replace")),
         )
+        if not saved:
+            # The recorder is itself unavailable. This result's diagnostics field
+            # is the caller's remaining channel, so the double failure must ride
+            # there instead of vanishing.
+            return _statement_result(completed.returncode, completed.stdout,
+                                     completed.stderr + b"\nrf_local_diagnostics_unavailable\n")
     return _statement_result(completed.returncode, completed.stdout, completed.stderr)
 
 
@@ -350,7 +358,7 @@ def resolve_filing_result(
     cmd.extend(["--timeout-seconds", str(timeout_seconds)])
     environment = dict(os.environ)
     environment["PYTHONUTF8"] = "1"
-    creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0  # type: ignore[attr-defined]
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         completed = subprocess.run(
             cmd,
@@ -639,4 +647,5 @@ def console_entry() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(console_entry())
+    with observe_startup(__file__, native_entry=True, machine_stderr=True):
+        raise SystemExit(console_entry())

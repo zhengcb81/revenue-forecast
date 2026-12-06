@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 if __package__:
+    from .rf_owner_runtime import cli_bootstrap
+else:
+    from rf_owner_runtime import cli_bootstrap
+
+
+if __package__:
     from .rf_owner_runtime import (DiagnosticParser, Invocation, exit_cli, observed_entry,
-                                  record_local_error, traceback_facts)
+                                  record_local_error, traceback_facts, warn_local_failure)
 else:
     from rf_owner_runtime import (DiagnosticParser, Invocation, exit_cli, observed_entry,
-                                  record_local_error, traceback_facts)
+                                  record_local_error, traceback_facts, warn_local_failure)
 
 import argparse
 import subprocess
@@ -48,7 +54,8 @@ def _write_report(ledger_path: Path, run_id: str, body: dict) -> str:
     try:
         write_json(target, body)
     except OSError as exc:
-        record_local_error("weekly_report_write", run_id=run_id, cause_chain=traceback_facts(exc))
+        if not record_local_error("weekly_report_write", run_id=run_id, cause_chain=traceback_facts(exc)):
+            warn_local_failure("weekly_report_write")
         print(f"warning: could not persist the weekly receipt report: {type(exc).__name__}",
               file=sys.stderr)
         return f"{target.name} (NOT WRITTEN: {type(exc).__name__})"
@@ -83,7 +90,8 @@ def run_weekly(
     try:
         write_ledger(ledger_path, run_id, result.ledger_time, triplet, result.ok, report)
     except OSError as exc:
-        record_local_error("weekly_ledger_write", run_id=run_id, cause_chain=traceback_facts(exc))
+        if not record_local_error("weekly_ledger_write", run_id=run_id, cause_chain=traceback_facts(exc)):
+            warn_local_failure("weekly_ledger_write")
         print(f"warning: could not refresh weekly ledger {run_id} ({type(exc).__name__})", file=sys.stderr)
     if not result.ok:
         try:
@@ -96,7 +104,8 @@ def run_weekly(
                 "owner_run_id": (result.receipt or {}).get("run_id"),
             })
         except OSError as exc:
-            record_local_error("weekly_alert_write", run_id=run_id, cause_chain=traceback_facts(exc))
+            if not record_local_error("weekly_alert_write", run_id=run_id, cause_chain=traceback_facts(exc)):
+                warn_local_failure("weekly_alert_write")
             print(f"warning: could not record weekly alert {run_id} ({type(exc).__name__})", file=sys.stderr)
     print(f"run_id={run_id} ok={result.ok} status={result.status} detail={result.detail}")
     return exit_code
@@ -195,4 +204,5 @@ def main(*, runtime: Invocation) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(exit_cli(main))
+    with cli_bootstrap(__file__):
+        raise SystemExit(exit_cli(main))

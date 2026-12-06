@@ -16,7 +16,7 @@ from rf_forecast.contracts.evidence import ForecastInputError, parse_iso_date, r
 from rf_forecast.reporting.forecast_output_paths import ValidatedPaths, effective_revenue_path
 from rf_forecast.engine.research.drivers import calculate_growth_driver_analysis, validate_growth_driver_tree
 from rf_forecast.contracts.schema_compatibility import BOUND_INPUT_SCHEMA_VERSIONS
-from typing import Any
+from typing import Any, cast
 
 
 def _validate_confidence_block(confidence: Any, *, research_complete: bool = True) -> None:
@@ -97,7 +97,7 @@ def _validate_theme_analysis(
                 and values["theme_elasticity_to_company_base"] is None
             )
             or math.isclose(
-                float(expected_elasticity),
+                float(cast("float", expected_elasticity)),
                 float(values["theme_elasticity_to_company_base"]),
                 rel_tol=1e-9,
                 abs_tol=1e-9,
@@ -126,7 +126,7 @@ def _require_stored_coverage_gaps_match_recompute(
     """
     require(
         result.get("coverage_gaps", []) == validate_source_coverage(
-            data,
+            cast("dict[str, Any]", data),
             parameter_index,
             {source["source_id"]: source for source in result["sources"]},
         ),
@@ -281,9 +281,9 @@ def validate_output_confidence(
         }
         validated_growth_tree = validate_growth_driver_tree(
             growth_data,
-            reconstructed_validated["source_index"],
+            cast("dict[str, dict[str, Any]]", reconstructed_validated["source_index"]),
             parameter_index,
-            reconstructed_validated["claim_index"],
+            cast("dict[str, dict[str, Any]]", reconstructed_validated["claim_index"]),
         )
         reconstructed_validated["growth_driver_tree"] = validated_growth_tree
         expected_growth_analysis = calculate_growth_driver_analysis(

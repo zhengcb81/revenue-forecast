@@ -60,7 +60,7 @@ def _recompute_consolidated_paths(
             (expected_cagr is None and forecast["cagr"] is None)
             or math.isclose(
                 float(forecast["cagr"]),
-                float(expected_cagr),
+                float(cast("float", expected_cagr)),
                 rel_tol=1e-9,
                 abs_tol=1e-9,
             ),
@@ -80,7 +80,7 @@ def _recompute_consolidated_paths(
                 (expected_growth is None and observed_growth is None)
                 or math.isclose(
                     float(observed_growth),
-                    float(expected_growth),
+                    float(cast("float", expected_growth)),
                     rel_tol=1e-9,
                     abs_tol=1e-9,
                 ),
@@ -254,7 +254,7 @@ def _validate_output_source_bindings(
     _validate_draft_source_trace(result, data, draft=draft)
     sources = result["sources"]
     as_of = parse_iso_date(result["as_of_date"], "as_of_date")
-    captures = {}
+    captures: dict[str, dict[str, Any] | None] = {}
     for source in sources:
         unbound = draft and source.get("capture") is None and source.get("url") is not None
         if not unbound:
@@ -447,7 +447,7 @@ def validate_output_paths(
     if weighted is not None:
         for year in years:
             expected = sum(
-                float(probabilities[scenario])
+                float(cast("dict[str, float]", probabilities)[scenario])
                 * consolidated[scenario]["annual_revenue"][year]
                 for scenario in SCENARIOS
             )
@@ -477,7 +477,7 @@ def validate_output_paths(
                 and weighted["expected_terminal_implied_cagr"] is None
             )
             or math.isclose(
-                float(expected_cagr),
+                float(cast("float", expected_cagr)),
                 float(weighted["expected_terminal_implied_cagr"]),
                 rel_tol=1e-9,
                 abs_tol=1e-9,

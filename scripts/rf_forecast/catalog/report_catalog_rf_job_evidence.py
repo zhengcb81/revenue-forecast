@@ -18,6 +18,12 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _mapping(value: Any, code: str, message: str) -> dict[str, Any]:
+    """Require a JSON object, returning it narrowed so callers can index it."""
+    require(isinstance(value, dict), code, message)
+    return value
+
+
 def read_artifact_object(raw: bytes, code: str = "rf_job_artifact_invalid") -> dict[str, Any]:
     def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
         result: dict[str, Any] = {}
@@ -40,17 +46,19 @@ def read_artifact_object(raw: bytes, code: str = "rf_job_artifact_invalid") -> d
 def validate_retained_attempt(
     attempt: dict[str, Any], read_artifact: Callable[[dict[str, Any]], bytes],
 ) -> None:
-    evidence = attempt.get("source_evidence")
-    require(isinstance(evidence, dict) and evidence.get("kind") == "rf_job_record",
+    evidence = _mapping(attempt.get("source_evidence"), "attempt_unverified",
+                        "attempt lacks rf-job evidence")
+    require(evidence.get("kind") == "rf_job_record",
           "attempt_unverified", "attempt lacks rf-job evidence")
+    artifacts = _mapping(evidence.get("artifacts"), "attempt_unverified",
+                         "rf-job evidence artifact set is incomplete")
     require(set(evidence) == {"kind", "job_id", "artifacts", "report_sha256"}
-          and isinstance(evidence.get("artifacts"), dict)
-          and set(evidence["artifacts"]) == set(RETAINED_ARTIFACTS),
+          and set(artifacts) == set(RETAINED_ARTIFACTS),
           "attempt_unverified", "rf-job evidence artifact set is incomplete")
     require(evidence.get("job_id") == attempt.get("run_id"),
           "attempt_unverified", "rf-job evidence ID differs from the registered run")
     raw: dict[str, bytes] = {}
-    for key, ref in evidence["artifacts"].items():
+    for key, ref in artifacts.items():
         require(isinstance(ref, dict), "attempt_unverified", "rf-job artifact reference is invalid")
         raw[key] = read_artifact(ref)
     job = read_artifact_object(raw["job"])

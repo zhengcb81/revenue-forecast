@@ -35,8 +35,23 @@ from rf_forecast.observability.rf_local_diagnostics import (
     child_traceback_facts,
     public_reference,
     record_local_error,
+    warn_local_failure,
     traceback_facts,
 )
+
+
+def _note_diagnostic(operation: str, **facts: Any) -> None:
+    """Keep one stage diagnostic and warn the operator if the recorder itself failed."""
+    if not record_local_error(operation, **facts):
+        warn_local_failure(operation)
+
+
+def _acquisition_usage(envelope: dict[str, Any]) -> tuple[bool, Any | None]:
+    """Split the optional filing-fetch acquisition observation out of the envelope."""
+    filing = envelope.get("filing_fetch")
+    if not isinstance(filing, dict) or "acquisition_observation" not in filing:
+        return False, None
+    return True, validated_acquisition_observation(filing["acquisition_observation"])
 
 
 def _mark_stage_failed(job: dict[str, Any], store: JobStore, stage: str) -> None:
@@ -156,10 +171,12 @@ def _run_stage(job: dict[str, Any], *, stage: str, store: JobStore, deployment: 
         try:
             read_job_json(artifact)
         except (OSError, json.JSONDecodeError, ValueError, UnicodeDecodeError) as exc:
-            record_local_error("rf_job_compute", code="stage_result_unreadable",
-                               job_id=owner_job_id, attempt_id=record["attempt_id"],
-                               exception_type=type(exc).__name__, cause_chain=traceback_facts(exc),
-                               code_version=record.get("code_version"), input_ref=record.get("input_sha256"))
+            _note_diagnostic("rf_job_compute", code="stage_result_unreadable",
+                             job_id=owner_job_id, attempt_id=record["attempt_id"],
+                             exception_type=type(exc).__name__,
+                             cause_chain=traceback_facts(exc),
+                             code_version=record.get("code_version"),
+                             input_ref=record.get("input_sha256"))
             record["status"] = "failed"
             record["failure_code"] = "stage_result_unreadable"
             record["error_detail"] = type(exc).__name__
@@ -171,15 +188,14 @@ def _run_stage(job: dict[str, Any], *, stage: str, store: JobStore, deployment: 
     record["result_artifact"] = artifact.name
     record["result_sha256"] = hash_job_artifact(artifact)
     if stage == "source":
+        assert envelope is not None  # the unreadable case raised above
         observations = source_observations(envelope)
         if observations is None:
             record["status"] = "failed"
             _mark_stage_failed(job, store, stage)
             raise JobFacadeError("stage_failed",
                                  "the source result envelope does not carry a usable reuse receipt")
-        filing = envelope.get("filing_fetch")
-        has_usage = isinstance(filing, dict) and "acquisition_observation" in filing
-        usage = validated_acquisition_observation(filing["acquisition_observation"]) if has_usage else None
+        has_usage, usage = _acquisition_usage(envelope)
         no_effect = (confirms_no_provider_effect(usage) if usage is not None
                      else not has_usage and record["source_route"] == "local_catalog")
         if (no_effect and companion_read_only and observations["source_outcome"] == "reused_existing"
@@ -211,10 +227,12 @@ def _project_stage_diagnostics(runner: StageRunner, attempt: dict[str, Any], job
             "process_error": attempt.get("error_detail"), "failure_code": attempt.get("failure_code"),
         })
     except (OSError, ValueError, RuntimeError) as exc:
-        record_local_error("rf_job_diagnostics", code="stage_log_unavailable",
-                           job_id=job_id, attempt_id=attempt["attempt_id"], exception_type=type(exc).__name__,
-                           cause_chain=traceback_facts(exc), code_version=attempt.get("code_version"),
-                           input_ref=attempt.get("input_sha256"))
+        _note_diagnostic("rf_job_diagnostics", code="stage_log_unavailable",
+                         job_id=job_id, attempt_id=attempt["attempt_id"],
+                         exception_type=type(exc).__name__,
+                         cause_chain=traceback_facts(exc),
+                         code_version=attempt.get("code_version"),
+                         input_ref=attempt.get("input_sha256"))
 
 
 def _enforce_budget(job: dict[str, Any], store: JobStore) -> None:
@@ -260,6 +278,7 @@ def run_stages(job: dict[str, Any], *, store: JobStore, deployment: Deployment,
             if len(attempts) > previous and attempts[-1]["status"] != "running":
                 # Optional projection. Check the durable terminal write rather
                 # than publishing a result from an interrupted in-memory write.
+                persisted: dict[str, Any] | None
                 try:
                     persisted = store.load_job(job["owner_job_id"])
                 except (OSError, JobFacadeError):

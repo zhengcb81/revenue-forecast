@@ -13,7 +13,7 @@ same contract so construction errors surface before validation.
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Any, cast
 
 from rf_forecast.contracts.constants import (
     MANAGEMENT_TARGET_COMPARISONS,
@@ -388,7 +388,10 @@ def _evaluate_conversion(
         isinstance(values, list) and len(values) == len(parameter_ids),
         f"conversion for {target_id} requires parameter_values aligned with parameter_ids",
     )
-    inputs = [finite_number(v, f"{target_id}.conversion value") for v in values]
+    inputs = [
+        finite_number(v, f"{target_id}.conversion value")
+        for v in cast("list[Any]", values)
+    ]
     comparison_value = evaluate_derived_formula(
         formula, [finite_number(raw_value, f"{target_id}.raw_value")] + inputs
     )

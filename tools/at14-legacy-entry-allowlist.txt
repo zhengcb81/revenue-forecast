@@ -1,0 +1,52 @@
+# AT-14 legacy entrypoint allowlist (ratcheted)
+#
+# Every line here becomes an AT-10 finding (legacy-entry-allowlist:<entry>), so the
+# waiver is itself under the ratchet: the count is frozen in ratchet_baseline.json
+# and cannot grow without a deliberate baseline re-record.
+#
+# Each entry below is an entry point that CANNOT honestly be wrapped, with the
+# reason. This is a recorded waiver, not a fix: the architectural gap is real and
+# the size of this file is the measure of it.
+
+# --- e2e harnesses: run as `python e2e/x.py`, so the rf_forecast package is not
+# importable at module scope. Wrapping would require a sys.path insert, which is
+# exactly what AT-08 path-injection-shim forbids.
+e2e/run_cross_repo_chain_e2e.py
+e2e/run_p5_rf_real_source_acceptance.py
+e2e/run_revenue_forecast_e2e.py
+e2e/run_source_preparation_e2e.py
+
+# --- retired stub: prints a migration notice and exits 2. There is no work to
+# guard, so a startup wrapper would be pure ceremony.
+scripts/processed_artifact_canary.py
+
+# --- [project.scripts] re-exports. console_entry is wrapped by the
+# @observed_entry decorator, and AT-14's symbol resolution does not follow a
+# decorator on an imported re-export. Making this pass would mean double-wrapping
+# the function, i.e. a fake.
+scripts/rf_forecast/entrypoints/report_catalog_cli.py
+scripts/rf_forecast/entrypoints/revenue_forecast.py
+scripts/rf_forecast/entrypoints/rf_job_cli.py
+scripts/rf_forecast/entrypoints/rf_job_feedback.py
+scripts/rf_forecast/entrypoints/source_preparation.py
+
+# --- vendored compliance module: this is the spec's own tool. Changing it to
+# satisfy its own rule would mean editing the yardstick we are measured against.
+tools/anti_trick_gate_spec/__main__.py
+
+# --- nested tools: each is its own package (tools.host_signer,
+# tools.model_generalization_matrix, tools.narrative_adoption_audit), so a
+# relative import of rf_owner_runtime resolves to the wrong module, and a path
+# insert would raise AT-08 for five findings' worth of gain.
+tools/host_signer/keygen.py
+tools/host_signer/sign_events.py
+tools/model_generalization_matrix/run.py
+tools/narrative_adoption_audit/cli.py
+
+# --- test modules: `if __name__ == "__main__": unittest.main()` in a test file is
+# not a shipped entry point. AT-14 flags them because it scans every module.
+tools/tests/test_audit_baseline.py
+tools/tests/test_complexity_ratchet.py
+tools/tests/test_g3_skill_package.py
+tools/tests/test_slo_probe.py
+tools/tests/test_sync_installations.py

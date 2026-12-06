@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import sys
+from typing import Any
 from uuid import uuid4
 
 from rf_forecast.common.owner_atomic_io import native_path, replace_file_bytes
@@ -43,7 +44,7 @@ class AssuranceRun:
             code_version = None
         else:
             code_version = version.hexdigest()
-        self.body = {
+        self.body: dict[str, Any] = {
             "schema_version": "rf-assurance-run/1", "period": period, "run_id": self.run_id,
             "started_at": now.isoformat(), "ended_at": None, "exit_code": None,
             "request": request, "code_version": code_version, "state": "started",
@@ -65,11 +66,14 @@ class AssuranceRun:
         try:
             write_json(self.path, self.body)
         except OSError as exc:
-            record_local_error("assurance_history", period=self.body["period"], run_id=self.body["feedback_run_id"],
-                               attempt_id=self.body["feedback_attempt_id"], cause_chain=traceback_facts(exc),
-                               code_version=self.body["code_version"])
-            print(f"warning: RF assurance history {self.run_id} is unavailable ({type(exc).__name__})",
-                  file=sys.stderr)
+            saved = record_local_error("assurance_history", period=self.body["period"],
+                                       run_id=self.body["feedback_run_id"],
+                                       attempt_id=self.body["feedback_attempt_id"],
+                                       cause_chain=traceback_facts(exc),
+                                       code_version=self.body["code_version"])
+            double = "" if saved else " and local diagnostics are unavailable"
+            print(f"warning: RF assurance history {self.run_id} is unavailable "
+                  f"({type(exc).__name__}){double}", file=sys.stderr)
             return
         self._project()
 
@@ -92,13 +96,22 @@ class AssuranceRun:
                 row.update(disposition="deviation", reason="assurance_check_failed",
                            issue_key=f"assurance/{period}", details_ref=ref)
         try:
-            publish(row)
+            delivered = publish(row)
         except (OSError, TypeError, ValueError, RuntimeError) as exc:
-            record_local_error("assurance_feedback", period=period, run_id=row["run_id"],
-                               attempt_id=row["attempt_id"], cause_chain=traceback_facts(exc),
-                               code_version=self.body["code_version"])
-            print(f"warning: RF assurance feedback {self.run_id} is unavailable ({type(exc).__name__})",
-                  file=sys.stderr)
+            saved = record_local_error("assurance_feedback", period=period, run_id=row["run_id"],
+                                       attempt_id=row["attempt_id"], cause_chain=traceback_facts(exc),
+                                       code_version=self.body["code_version"])
+            double = "" if saved else " and local diagnostics are unavailable"
+            print(f"warning: RF assurance feedback {self.run_id} is unavailable "
+                  f"({type(exc).__name__}){double}", file=sys.stderr)
+        else:
+            if not delivered:
+                saved = record_local_error("assurance_feedback", period=period, run_id=row["run_id"],
+                                           attempt_id=row["attempt_id"], code="delivery_unavailable",
+                                           code_version=self.body["code_version"])
+                if not saved:
+                    print(f"warning: RF assurance feedback {self.run_id} was not delivered and local "
+                          "diagnostics are unavailable", file=sys.stderr)
 
 
 def get_run(ledger: Path, period: str, run_id: str | None = None) -> dict | None:

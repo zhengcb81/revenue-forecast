@@ -42,6 +42,12 @@ diagnostics. Run it from a checkout containing those runtime files.
 from __future__ import annotations
 
 if __package__:
+    from .rf_owner_runtime import cli_bootstrap
+else:
+    from rf_owner_runtime import cli_bootstrap
+
+
+if __package__:
     from .rf_owner_runtime import DiagnosticParser, Invocation, exit_cli, observed_entry
 else:
     from rf_owner_runtime import DiagnosticParser, Invocation, exit_cli, observed_entry
@@ -99,6 +105,9 @@ def _head(repo: Path) -> str:
     except OSError:
         return ""
     if result.returncode != 0:
+        sys.stderr.write(
+            f"warning: git rev-parse HEAD failed in {repo}: "
+            f"{result.stderr.decode('utf-8', errors='replace').strip()[:200]}\n")
         return ""
     return result.stdout.decode("ascii", errors="ignore").strip()
 
@@ -131,6 +140,7 @@ def _guard(label: str, func, *args):
     try:
         return func(*args)
     except Exception as exc:  # noqa: BLE001 - tool anomalies must block
+        print(f"note: {label} tool error ({type(exc).__name__})", file=sys.stderr)
         return False, f"{label} tool error: {exc!r}"
 
 
@@ -453,4 +463,5 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(exit_cli(main))
+    with cli_bootstrap(__file__):
+        raise SystemExit(exit_cli(main))

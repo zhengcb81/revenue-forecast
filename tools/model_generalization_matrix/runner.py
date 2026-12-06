@@ -17,14 +17,21 @@ from __future__ import annotations
 
 import copy
 import math
+import sys
 import time
 from dataclasses import dataclass, field
 from typing import Any
 
 from . import cases as C
+# bootstrap puts the shipped scripts tree on sys.path at import time, so the
+# engine imports below can live at module scope.
+from . import bootstrap  # noqa: E402,F401
+from rf_forecast.engine.revenue_core import ForecastInputError  # noqa: E402
 from . import oracle as O
 from .native import NativeEngine
 from .oracle import Expected
+
+_NOTE_SEEN: set[str] = set()
 
 TOL = 1e-6
 
@@ -150,6 +157,9 @@ def run_case(spec: C.CaseSpec, engine: NativeEngine) -> CaseResult:
     try:
         return _dispatch(spec, engine, res)
     except Exception as exc:  # noqa: BLE001 - recorded as a case error
+        if "case_dispatch" not in _NOTE_SEEN:
+            _NOTE_SEEN.add("case_dispatch")
+            print(f"note: case dispatch raised {type(exc).__name__}", file=sys.stderr)
         res.status = "ERROR"
         res.diagnostics["error"] = f"{type(exc).__name__}: {exc}"
     finally:
@@ -213,6 +223,9 @@ def _run_conversion_scaling(
             value, input_unit=in_u, engine_unit=eng_u
         )
     except Exception as exc:  # noqa: BLE001
+        if "unit_conversion" not in _NOTE_SEEN:
+            _NOTE_SEEN.add("unit_conversion")
+            print(f"note: unit conversion raised {type(exc).__name__}", file=sys.stderr)
         msg = f"{type(exc).__name__}: {exc}"
         res.observed = {"exception": msg}
         if not spec.expected.reject:
@@ -334,6 +347,9 @@ def _run_joint_scenario(
     try:
         result = engine.run_forecast(data)
     except Exception as exc:  # noqa: BLE001
+        if "forecast_run" not in _NOTE_SEEN:
+            _NOTE_SEEN.add("forecast_run")
+            print(f"note: forecast run raised {type(exc).__name__}", file=sys.stderr)
         return _handle_reject(spec, res, exc)
     annual = observe(result)["annual"]
     res.observed = {"annual": annual}
@@ -426,7 +442,6 @@ def _run_actual_scope(spec, engine, res):
 
 def _run_actual_coverage(spec, engine, res):
     from test_backtest import actuals_document
-    from rf_forecast.engine.revenue_core import ForecastInputError
 
     data, _ = spec.build()
     actuals = actuals_document()
@@ -506,6 +521,9 @@ def _run_period_flow(
     try:
         result = engine.run_forecast(data)
     except Exception as exc:  # noqa: BLE001
+        if "window_forecast_run" not in _NOTE_SEEN:
+            _NOTE_SEEN.add("window_forecast_run")
+            print(f"note: window forecast run raised {type(exc).__name__}", file=sys.stderr)
         return _handle_reject(spec, res, exc)
 
     # Legal vector also confirms the engine computed (did not refuse) the window.
@@ -577,6 +595,9 @@ def _run_forecast(
                 )
             )
         except Exception as exc:  # noqa: BLE001
+            if "conversion_probe" not in _NOTE_SEEN:
+                _NOTE_SEEN.add("conversion_probe")
+                print(f"note: conversion probe raised {type(exc).__name__}", file=sys.stderr)
             res.assertions.append(
                 Assertion(
                     name=f"conversion[{value} {in_u}->{eng_u}]",

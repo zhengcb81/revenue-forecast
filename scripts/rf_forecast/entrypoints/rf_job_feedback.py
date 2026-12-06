@@ -7,4 +7,5 @@ with observe_owner_startup("observability/rf_job_feedback.py"):
 
 
 if __name__ == "__main__":
-    raise SystemExit(console_entry())
+    with observe_owner_startup("observability/rf_job_feedback.py"):
+        raise SystemExit(console_entry())

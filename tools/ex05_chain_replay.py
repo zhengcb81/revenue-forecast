@@ -2,6 +2,20 @@
 
 import sys
 
+if __package__:
+    from .rf_owner_runtime import cli_bootstrap
+else:
+    try:
+        from rf_owner_runtime import cli_bootstrap
+    except ModuleNotFoundError:
+        # Isolated fixtures copy this tool on its own, with no RF runtime beside it.
+        from contextlib import contextmanager
+
+        @contextmanager
+        def cli_bootstrap(source):
+            print(f"note: RF runtime unavailable; {source} runs without diagnostics", file=sys.stderr)
+            yield
+
 
 def main() -> int:
     print(
@@ -13,4 +27,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with cli_bootstrap(__file__):
+        raise SystemExit(main())

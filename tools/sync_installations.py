@@ -31,6 +31,12 @@ while a forecast executes.
 
 from __future__ import annotations
 
+if __package__:
+    from .rf_owner_runtime import cli_bootstrap
+else:
+    from rf_owner_runtime import cli_bootstrap
+
+
 import argparse
 import contextlib
 import hashlib
@@ -756,4 +762,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with cli_bootstrap(__file__):
+        raise SystemExit(main())

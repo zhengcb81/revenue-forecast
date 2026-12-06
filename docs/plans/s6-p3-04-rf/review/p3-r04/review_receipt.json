@@ -1,0 +1,32 @@
+{
+  "schema_version": "anti-trick-review-receipt/1",
+  "card_id": "P3-R04",
+  "repo": "revenue-forecast",
+  "commit_sha": "680075aa22bcd211358f663900128aa2e1c8198e",
+  "verdict": "ACCEPTED",
+  "blocking_findings": [],
+  "adversarial_probe_run": "Round-2 independent read-only audit on 680075aa22bcd211358f663900128aa2e1c8198e: verify-manifest v2.0.0 valid (byte-identical to canonical spec_manifest.json, lf_sha256=84568690e8b5d966dd87a63127b642cabe58a31f9bcb45a2680b698a9cd032e4); ci-contract valid; repo_coverage_findings empty (linux+windows); ruff/compileall clean; mypy --no-incremental --warn-unused-ignores 0 errors/163 files on Win32 and Linux 3.12 with 0 type:ignore; strict scan --no-slack --zero-rule AT-13/11/14/06 rc=0 (264 files, 714 edges, 0 cycles) and baseline-diff vs d36c3aab valid (no BOM); all 5 pyproject [project.scripts] + 2 internal entrypoints callable; canonical 32/32+4/4 redaction + AWS/dotted-Bearer/nested-JSON/folded-cookie/AWS4-Digest adversarial probes clean; 40/40 ReDoS probes (8k-24k chars) <50ms (worst 26.08ms); rollover edge probes clean; pytest contract+CI+arch+complexity+hook suites 179 passed, 0 failed, 0 skipped.",
+  "file_sha256": {
+    "tools/anti_trick_gate_spec/spec_manifest.json": "97a3f0ffdef28c00dbe31bf72bd962e4eda151197dd83c2aa25fa476bdfbbbd6",
+    "scripts/rf_forecast/observability/rf_local_diagnostics.py": "e3bdf8ddac8c2cfdef4b78250457b3a811e6888c0ea1704907ccbf093e052f17",
+    "scripts/rf_forecast/entrypoints/revenue_forecast.py": "3a50d30fa91d9bd82adfb81ea3a98ee255d7f17cbdce2acb347f358ff0bae9ad",
+    "scripts/rf_forecast/entrypoints/source_preparation.py": "241c9dc0164cc6f683898fd1077133071d20122f185ce26de0bc007c291a45c4",
+    "scripts/rf_forecast/entrypoints/rf_job_cli.py": "c8f911aff28de1953f078ff4974c3a089ff22a80110d75c0258f85cced1deaf0",
+    "scripts/rf_forecast/entrypoints/rf_job_feedback.py": "15ff40f7bc12869d72822a55541f3c8f11bbdd5d85042cb92de054132053e5f4",
+    "scripts/rf_forecast/entrypoints/report_catalog_cli.py": "4e20ec9bea6278508ae70dc26d9f44ab3331a7cadbd9f2fafc50884b9185cdea",
+    "scripts/rf_forecast/sources/company_wiki_source_reader_v2.py": "3d7615674aaff3020fd48a7a8835f1b7694519856a3cd02ec49b4e4314ef1faa",
+    "scripts/rf_forecast/sources/filing_fetch_client.py": "a333699b5c2d41bebd4758f4b1849b977a36f74a1b479e192f06f351c911083c",
+    "tools/pre_push_gate.py": "69754f93b175a09c77297a151f6730fcf8e21b27ac4d2d36ab186c2a4b33f8bd",
+    "tools/s6-test-policy.json": "460e6c01347f9f390ddae8372f8c86ddd0e17c1b8904a30ad75941986de5b3d2",
+    "tools/at14-legacy-entry-allowlist.txt": "6fc03a299305489deccbc3ac83687f795f28d60c91f6e3a3455fdee51434cef5",
+    "tools/rf_owner_runtime.py": "1c750d8c63e563f449ecc8658ac1533bbd8a3b5c3a2f085b1a9377382b1a7da8",
+    "ratchet_baseline.json": "94c1f7466c9d2a79b5182b203c9aa468612b9649345ebfef5aff3cc0afc04f11",
+    "ci_contract.json": "09efb7b9b66a3e4edba9d7bf27dad915541384adf38ba3dc4e557c8fe1accde9",
+    "mypy.ini": "c6e53c87325e09791e5a84b5b57c7076c911ec9f2ed926ee25afa7f67189e85c",
+    "pyproject.toml": "d23977fbf1f3e53ed013fab011731017d1dd8eea4b8920fa3c7971ee878ca5e0",
+    ".github/workflows/quality.yml": "53495dfbac2504d65d1489f3b552946466c78b2c30fe913155fdf17e28dae070",
+    "tests/contract/test_redaction_compliance.py": "c17418aa72eeaab7afe7ee5fcf6e4e2c6c3baa341879b4cc37149b690c50a7a4",
+    "tests/contract/test_rollover_durability.py": "5c350277554c1d28b22f4e4310e0b42c9675a85b48f2ca2c36a3a541ac20d1ce",
+    "tests/contract/test_b04_zero_popup.py": "b04150e122728691959328807f0f7123838bafb5dc0d007c7cdbd4bc3566778a"
+  }
+}

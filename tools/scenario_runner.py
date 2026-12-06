@@ -10,6 +10,12 @@ Usage: python tools/scenario_runner.py [--dry-run] [--limit N]
 """
 from __future__ import annotations
 
+if __package__:
+    from .rf_owner_runtime import cli_bootstrap
+else:
+    from rf_owner_runtime import cli_bootstrap
+
+
 import argparse
 import json
 import os
@@ -295,10 +301,13 @@ def run_test(
         )
         passed = proc.returncode == 0
         summary = proc.stdout.strip().split("\n")[-1] if proc.stdout.strip() else "(no output)"
+        if not passed:
+            summary = f"{summary} | stderr: {(proc.stderr or '').strip()[-300:]}"
         return passed, summary
     except subprocess.TimeoutExpired:
         return False, f"timeout after {timeout}s"
     except Exception as exc:
+        print(f"note: scenario run error ({type(exc).__name__})", file=sys.stderr)
         return False, f"error: {exc}"
 
 
@@ -405,4 +414,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with cli_bootstrap(__file__):
+        raise SystemExit(main())

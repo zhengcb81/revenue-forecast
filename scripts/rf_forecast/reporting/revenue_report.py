@@ -13,7 +13,7 @@ from rf_forecast.reporting.forecast_output_validation import (
 from rf_forecast.engine.research.revenue_basis import OPERATIONS_LABELS, STATEMENT_LABELS, historical_basis_view
 from rf_forecast.engine.research.target_comparison import guidance_disclosures, is_typed_target, target_band_position
 from rf_forecast.engine.research.targets import current_management_communications
-from typing import Any
+from typing import Any, cast
 
 
 def _num(value: Any) -> str:
@@ -39,10 +39,11 @@ def _escape(value: Any) -> str:
 
 def _result_history_years(result: dict[str, Any]) -> list[int]:
     """Ordered distinct years of the published historical sequence."""
-    return [
-        record.get("year") for record in result.get("historical_revenue", [])
-        if isinstance(record, dict) and isinstance(record.get("year"), int)
-    ]
+    years: list[int] = []
+    for record in result.get("historical_revenue", []):
+        if isinstance(record, dict) and isinstance(record.get("year"), int):
+            years.append(record["year"])
+    return years
 
 
 def _coverage_evidence_limit_lines(result: dict[str, Any]) -> list[str]:
@@ -265,7 +266,7 @@ def _validated_draft_notice(result: dict[str, Any]) -> list[str]:
     validate_draft_forecast(result, result["input_document"])
     return [
         "", "预测草稿，仅供研究，未正式发布。", "",
-        *(f"- {_escape(note)}" for note in notes),
+        *(f"- {_escape(note)}" for note in cast("list[Any]", notes)),
     ]
 
 
@@ -416,7 +417,8 @@ def render_markdown(result: dict[str, Any]) -> str:
         if historical_ids:
             lines.extend(["", "### 历史可比披露"])
             historical = [target for target in targets if target["target_id"] in historical_ids]
-            historical.sort(key=lambda target: disclosures[target["target_id"]], reverse=True)
+            historical.sort(
+                key=lambda target: disclosures[target["target_id"]] or "", reverse=True)
             _append_management_targets(lines, historical, disclosures)
 
     lines.extend(

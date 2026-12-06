@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Any, cast
 
 import copy
 
@@ -73,8 +73,13 @@ def calculate_model_path(
         f"driver_parameter_ids must be an object for {model}",
     )
     spec = MODEL_SPECS[model]
-    allowed = set(spec["required"]) | set(spec["optional"])
-    missing = [driver for driver in spec["required"] if driver not in driver_ids]
+    # MODEL_SPECS is a registry of untyped mappings, so each field is narrowed
+    # once here. Indexing (not .get) keeps the original KeyError contract.
+    required = cast("tuple[str, ...]", spec["required"])
+    optional = cast("tuple[str, ...]", spec["optional"])
+    defaults = cast("dict[str, float]", spec.get("defaults", {}))
+    allowed = set(required) | set(optional)
+    missing = [driver for driver in required if driver not in driver_ids]
     require(not missing, f"missing drivers for {model}: {', '.join(missing)}")
     extra = sorted(set(driver_ids) - allowed)
     require(not extra, f"unsupported drivers for {model}: {', '.join(extra)}")
@@ -93,11 +98,11 @@ def calculate_model_path(
         )
 
     drivers: dict[str, list[float]] = {}
-    for driver in spec["required"]:
+    for driver in required:
         drivers[driver] = resolve_driver_series(
             parameter_index, driver_ids[driver], years, driver, scenario, model
         )
-    for driver in spec["optional"]:
+    for driver in optional:
         drivers[driver] = resolve_optional_series(
             driver_ids,
             driver,
@@ -105,7 +110,7 @@ def calculate_model_path(
             years,
             scenario,
             model,
-            float(spec.get("defaults", {}).get(driver, 0.0)),
+            float(defaults.get(driver, 0.0)),
         )
 
     try:
@@ -277,15 +282,15 @@ def apply_revenue_recognition(
                     value * progress
                     for value, progress in zip(modeled, progress_values)
                 ]
-                tail = [
+                tail: list[float] = [
                     value - recognized_value
                     for value, recognized_value in zip(modeled, recognized)
                 ]
-                carry_in_values = []
+                carry_in_values: list[float] = []
             elif recognition["mode"] == "modeled_as_recognized":
                 recognized = modeled
-                tail: list[float] = []
-                carry_in_values: list[float] = []
+                tail = []
+                carry_in_values = []
             else:
                 lag = recognition["lag_years"]
                 require(
@@ -344,7 +349,7 @@ def resolve_adjustments(
     adjustments = data.get("forecast_adjustments", [])
     require(isinstance(adjustments, list), "forecast_adjustments must be a list")
     names: set[str] = set()
-    result = {scenario: [] for scenario in SCENARIOS}
+    result: dict[str, list[Any]] = {scenario: [] for scenario in SCENARIOS}
     for adjustment in adjustments:
         require(
             isinstance(adjustment, dict), "every forecast adjustment must be an object"

@@ -16,6 +16,8 @@ exit 2 when any finding is reported.
 
 from __future__ import annotations
 
+from rf_forecast.observability.rf_cli_feedback import observe_startup
+
 from rf_forecast.observability.rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observed_entry
 from rf_forecast.observability.rf_local_diagnostics import redact_text
 
@@ -437,6 +439,8 @@ def _check_sensitivity_propagation(
         if not isinstance(test, dict):
             continue
         pid = test.get("parameter_id")
+        if not isinstance(pid, str):
+            continue
         parameter = parameter_index.get(pid)
         if not isinstance(parameter, dict):
             continue
@@ -517,19 +521,21 @@ def lint(
     if not isinstance(data, dict):
         return [_finding("top_level_shape", "", "input document must be a JSON object")]
     source_ids = {
-        source.get("source_id")
+        source["source_id"]
         for source in data.get("sources", [])
-        if isinstance(source, dict)
+        if isinstance(source, dict) and isinstance(source.get("source_id"), str)
     }
     claims = data.get("evidence_claims", [])
     claim_index = {
-        claim.get("claim_id"): claim for claim in claims if isinstance(claim, dict)
+        claim["claim_id"]: claim
+        for claim in claims
+        if isinstance(claim, dict) and isinstance(claim.get("claim_id"), str)
     }
     parameters = data.get("parameters", [])
     parameter_index = {
-        parameter.get("parameter_id"): parameter
+        parameter["parameter_id"]: parameter
         for parameter in parameters
-        if isinstance(parameter, dict)
+        if isinstance(parameter, dict) and isinstance(parameter.get("parameter_id"), str)
     }
     findings: list[dict[str, str]] = []
     findings += _check_top_level(data)
@@ -588,4 +594,5 @@ def console_entry() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(console_entry())
+    with observe_startup(__file__, native_entry=True):
+        raise SystemExit(console_entry())

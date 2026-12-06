@@ -60,6 +60,12 @@ authorization.  To accept today's offenders as the ratchet baseline, run
 
 from __future__ import annotations
 
+if __package__:
+    from .rf_owner_runtime import cli_bootstrap
+else:
+    from rf_owner_runtime import cli_bootstrap
+
+
 import argparse
 import ast
 import json
@@ -306,7 +312,7 @@ def load_json(path: Path, default: Any) -> Any:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise SystemExit(f"{path} is not readable JSON ({type(exc).__name__}: {exc}); "
-                         f"the gate cannot run - fix the file")
+                         f"the gate cannot run - fix the file") from exc
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -393,4 +399,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with cli_bootstrap(__file__):
+        raise SystemExit(main())

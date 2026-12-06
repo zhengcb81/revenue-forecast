@@ -14,6 +14,12 @@ Exit 0 = all budgets green; 2 = budget breach (alarm, not fatal).
 from __future__ import annotations
 
 if __package__:
+    from .rf_owner_runtime import cli_bootstrap
+else:
+    from rf_owner_runtime import cli_bootstrap
+
+
+if __package__:
     from .rf_owner_runtime import DiagnosticParser, Invocation, exit_cli, observed_entry
 else:
     from rf_owner_runtime import DiagnosticParser, Invocation, exit_cli, observed_entry
@@ -53,7 +59,10 @@ def _resolve(request: dict, config: Path) -> float:
     else:
         cmd.extend(["--fiscal-year", str(request["fiscal_year"])])
     t0 = time.perf_counter()
-    subprocess.run(cmd, capture_output=True, timeout=120, check=True)
+    completed = subprocess.run(cmd, capture_output=True, timeout=120, check=False)
+    if completed.returncode != 0:
+        raise subprocess.CalledProcessError(
+            completed.returncode, cmd, completed.stdout, completed.stderr)
     return time.perf_counter() - t0
 
 
@@ -145,4 +154,5 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(exit_cli(main))
+    with cli_bootstrap(__file__):
+        raise SystemExit(exit_cli(main))

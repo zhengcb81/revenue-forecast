@@ -46,6 +46,10 @@ if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
 
 from model_generalization_matrix import bootstrap  # noqa: E402
+# bootstrap puts the shipped scripts tree on sys.path at import time, so these
+# engine imports can live at module scope instead of inside each test.
+from rf_forecast.contracts.evidence import ForecastInputError  # noqa: E402
+from rf_forecast.reporting.revenue_backtest import _summarize_records  # noqa: E402
 from model_generalization_matrix import cases as C  # noqa: E402
 from model_generalization_matrix import combinations as CB  # noqa: E402
 from model_generalization_matrix import oracle as O  # noqa: E402
@@ -292,8 +296,6 @@ def test_same_currency_scaling_is_exact_and_not_a_wrong_scale(engine):
 def test_unwritten_unit_is_unknown_not_a_guessed_rate(engine):
     """HKD is a written unit name but still never FX-guessed into USD, and a
     genuinely unwritten spelling stays an unknown unit, never a guessed alias."""
-    from rf_forecast.contracts.evidence import ForecastInputError
-
     with pytest.raises(ForecastInputError, match="incompatible unit conversion"):
         engine.convert_input_quantity_strict(
             7.8, input_unit="hkd_million", engine_unit="usd_million"
@@ -306,8 +308,6 @@ def test_unwritten_unit_is_unknown_not_a_guessed_rate(engine):
 
 
 def test_cross_currency_never_auto_converts(engine):
-    from rf_forecast.contracts.evidence import ForecastInputError
-
     with pytest.raises(ForecastInputError, match="incompatible unit conversion"):
         engine.convert_input_quantity_strict(
             5.0, input_unit="usd_million", engine_unit="rmb_million"
@@ -348,16 +348,12 @@ def test_cross_fy_two_quarter_bridge_is_a_real_hand_identity(quality_input):
 
 
 def test_invalid_fiscal_year_end_is_refused_not_windowed(engine):
-    from rf_forecast.contracts.evidence import ForecastInputError
-
     data, _observe = CB._build_quality_wrong_fye()
     with pytest.raises(ForecastInputError, match="fiscal_year_end"):
         engine.run_forecast(copy.deepcopy(data))
 
 
 def test_missing_quarter_is_never_zero_filled(engine):
-    from rf_forecast.engine.revenue_core import ForecastInputError
-
     data, _ = CB._build_quality_zero_filled()
     derived = next(
         p for p in data["parameters"] if p["parameter_id"] == "dated_fy2026_base"
@@ -368,8 +364,6 @@ def test_missing_quarter_is_never_zero_filled(engine):
 
 
 def test_same_flow_added_twice_is_detectable(engine):
-    from rf_forecast.engine.revenue_core import ForecastInputError
-
     data, _ = CB._build_quality_double_count()
     derived = next(
         p for p in data["parameters"] if p["parameter_id"] == "dated_fy2026_base"
@@ -462,8 +456,6 @@ def test_gross_minus_one_elimination_is_the_net_identity():
 
 def test_elimination_must_be_non_positive(runtime):
     """A positive 'elimination' is the double-count pattern the engine refuses."""
-    from rf_forecast.contracts.evidence import ForecastInputError
-
     data, _observe = CB._build_net_of_cannibalization()
     for p in data["parameters"]:
         if p["parameter_id"].startswith("cannibal_base_"):
@@ -507,8 +499,6 @@ def test_cumulative_counter_never_relabels_as_annual():
 
 def test_unobserved_actual_wape_is_null_not_zero():
     """No observations => WAPE is null; reporting 0 would be a fabricated skill."""
-    from rf_forecast.reporting.revenue_backtest import _summarize_records
-
     summary = _summarize_records([])
     assert summary["observations"] == 0
     assert summary["wape"] is None, "an empty sample reported a WAPE"

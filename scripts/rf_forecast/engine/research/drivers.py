@@ -6,7 +6,7 @@ from rf_forecast.contracts.forecast_input_shapes import validated_string_list
 
 import math
 import re
-from typing import Any
+from typing import Any, cast
 
 import copy
 
@@ -130,7 +130,7 @@ def _shared_excerpt_relation(driver_id: str, nodes: list[dict[str, Any]],
                 excerpts.setdefault(key, []).append((cid, direction, conclusion))
     contradictory = {cid for cid, directions in claim_directions.items()
                      if "contrary" in directions and len(directions) > 1}
-    shared = set()
+    shared: set[Any] = set()
     for rows in excerpts.values():
         directions = {direction for _, direction, _ in rows}
         if "contrary" not in directions or len(directions) < 2:
@@ -450,6 +450,7 @@ def validate_growth_driver_tree(
     """Validate a generic causal tree that explains the modeled base-case revenue path."""
     tree = data.get("growth_driver_tree")
     require(isinstance(tree, dict), "growth_driver_tree must be an object")
+    tree = cast("dict[str, Any]", tree)
     status = tree.get("status")
     require(
         status in GROWTH_DRIVER_TREE_STATUSES,
@@ -461,14 +462,14 @@ def validate_growth_driver_tree(
         require(not drivers, "growth_driver_tree data_gap cannot contain drivers")
         rationale = tree.get("rationale")
         require(
-            isinstance(rationale, str) and rationale.strip(),
+            isinstance(rationale, str) and cast("str", rationale).strip(),
             "growth_driver_tree data_gap requires rationale",
         )
         return {
             "status": status,
-            "rationale": rationale.strip(),
+            "rationale": cast("str", rationale).strip(),
             "drivers": [],
-            "gap_messages": [f"growth_driver_tree: {rationale.strip()}"],
+            "gap_messages": [f"growth_driver_tree: {cast(str, rationale).strip()}"],
             "limitations": ["No auditable revenue growth-driver tree is available"],
         }
 
@@ -506,7 +507,7 @@ def validate_growth_driver_tree(
         _validate_growth_driver_record(
             driver, position, data, parameter_index, source_index, claim_index, context
         )
-        for position, driver in enumerate(drivers)
+        for position, driver in enumerate(cast("list[Any]", drivers))
     ]
     for segment_name, total in context["attribution_totals"].items():
         require(

@@ -779,16 +779,18 @@ SENTINELS = (
 
 
 def _frozen_runtime(owner: Path) -> Path:
-    commit = subprocess.run(
+    commit_run = subprocess.run(
         ["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"],
         capture_output=True,
         text=True,
         encoding="utf-8",
         timeout=60,
-        check=True,
-    ).stdout.strip()
+        check=False,
+    )
+    assert commit_run.returncode == 0, commit_run.stderr[-800:]
+    commit = commit_run.stdout.strip()
     archive = owner / "runtime.zip"
-    subprocess.run(
+    archived = subprocess.run(
         [
             "git",
             "-C",
@@ -810,8 +812,9 @@ def _frozen_runtime(owner: Path) -> Path:
         text=True,
         encoding="utf-8",
         timeout=120,
-        check=True,
+        check=False,
     )
+    assert archived.returncode == 0, archived.stderr[-800:]
     root = owner / "runtime"
     root.mkdir()
     with zipfile.ZipFile(archive) as handle:
@@ -1008,6 +1011,7 @@ def test_e2e_three_tmp_roots_plan_apply_idempotence_and_recovery(
         cwd=str(targets[0]),
         env=env,
     )
+    assert probe.returncode == 0, probe.stderr[-800:]
     child_paths = json.loads(probe.stdout.strip().splitlines()[-1])
     repo_root = os.path.normcase(str(REPO_ROOT))
     assert not any(

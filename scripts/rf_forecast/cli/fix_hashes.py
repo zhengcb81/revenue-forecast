@@ -18,6 +18,8 @@ exit 2 on expected error or detected drift in ``--check`` mode.
 """
 from __future__ import annotations
 
+from rf_forecast.observability.rf_cli_feedback import observe_startup
+
 from rf_forecast.observability.rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observed_entry
 from rf_forecast.observability.rf_local_diagnostics import redact_text
 
@@ -32,9 +34,9 @@ from rf_forecast.contracts.evidence import ForecastInputError, canonical_sha256,
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 
 
-def _corrected_receipts(data: dict[str, Any]) -> dict[str, str]:
+def _corrected_receipts(data: dict[str, Any]) -> dict[Any, str]:
     """Map each source_id to the recomputed (correct) capture receipt hash."""
-    receipts: dict[str, str] = {}
+    receipts: dict[Any, str] = {}
     for source in data.get("sources", []):
         if not isinstance(source, dict):
             continue
@@ -205,4 +207,5 @@ def console_entry() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(console_entry())
+    with observe_startup(__file__, native_entry=True):
+        raise SystemExit(console_entry())

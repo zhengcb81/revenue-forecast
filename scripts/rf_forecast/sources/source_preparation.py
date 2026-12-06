@@ -19,6 +19,10 @@ Exit codes: 0 = source record produced; 1 = not found/not admissible;
 
 from __future__ import annotations
 
+from typing import Any
+
+from rf_forecast.observability.rf_cli_feedback import observe_startup
+
 from rf_forecast.contracts.company_wiki_original import VerifiedOriginalRead
 from rf_forecast.sources.company_wiki_narrative_reader import read_narrative_context
 from rf_forecast.sources.company_wiki_source_reader_v2 import open_source_version_v2, validate_source_reader_receipt_version
@@ -213,8 +217,9 @@ def _validate_v2_candidate(request: dict, handle: dict) -> int | None:
         raise RuntimeError("filing-fetch SourceRef candidate is missing source_ref")
     if handle.get("document_kind") != request.get("document_kind"):
         raise FilingSourcePreparationError("filing-fetch SourceRef document_kind mismatch", source_failure_reason="document_kind_mismatch")
-    fiscal_year = handle.get("fiscal_year")
-    if not valid_fiscal_year(handle.get("document_kind"), fiscal_year):
+    fiscal_year: Any = handle.get("fiscal_year")
+    document_kind: Any = handle.get("document_kind")
+    if not valid_fiscal_year(document_kind, fiscal_year):
         raise RuntimeError("SourceRef v2 requires a valid resolved fiscal_year")
     requested_year = request.get("fiscal_year")
     if requested_year is not None and (type(requested_year) is not int or requested_year < 1):
@@ -268,7 +273,9 @@ def _prepare_source_ref_v2(
 
     version = validate_source_reader_receipt_version(source_reader_receipt_version)
     deadline = _read_deadline(timeout_seconds)
-    reader_options = {"source_reader_receipt_version": version} if version == "2.2" else {}
+    reader_options: dict[str, Any] = (
+        {"source_reader_receipt_version": version} if version == "2.2" else {}
+    )
     if source_reader_command is not None:
         reader_options["reader_command"] = source_reader_command
     fiscal_year = _validate_v2_candidate(request, handle)
@@ -284,7 +291,7 @@ def _prepare_source_ref_v2(
     body, receipt, manifest = original
     if registered_read:
         _registered_manifest_constraints(handle, manifest)
-    options = dict(source_candidate=handle, source_type=_revenue_source_type(handle),
+    options: dict[str, Any] = dict(source_candidate=handle, source_type=_revenue_source_type(handle),
         publisher=str(handle.get("provider") or "company-wiki"), page_or_section="1",
         prompt_injection_status=handle.get("prompt_injection_status"))
     if isinstance(original, VerifiedOriginalRead):
@@ -432,7 +439,9 @@ def prepare_source_result(
     """
     version = validate_source_reader_receipt_version(source_reader_receipt_version)
     deadline = _read_deadline(timeout_seconds)
-    reader_options = {"source_reader_receipt_version": version} if version == "2.2" else {}
+    reader_options: dict[str, Any] = (
+        {"source_reader_receipt_version": version} if version == "2.2" else {}
+    )
     if source_reader_command is not None:
         reader_options["reader_command"] = source_reader_command
     catalog_config = _catalog_config_for_reader(company_wiki_catalog_config, external=source_reader_command is not None)
@@ -458,8 +467,9 @@ def prepare_source_result(
         narrative = None
         if narrative_request is not None:
             stage = "narrative_reader"
-            narrative_options = ({"reader_command": narrative_reader_command}
-                                 if narrative_reader_command is not None else {})
+            narrative_options: dict[str, Any] = (
+                {"reader_command": narrative_reader_command}
+                if narrative_reader_command is not None else {})
             context = read_narrative_context(narrative_request, catalog_config=catalog_config,
                 timeout_seconds=_remaining_timeout(deadline), **narrative_options)
             value = context.to_dict()
@@ -575,7 +585,7 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
         sys.stderr.write("\n")
         return 2
     except RuntimeError as exc:
-        failure = {"error_code": "upstream", "error": redact_text(str(exc))}
+        failure: dict[str, Any] = {"error_code": "upstream", "error": redact_text(str(exc))}
         failure.update(failure_observation({key: getattr(exc, key, None) for key in
                        ("upstream_cause", "acquisition_failure", "stage", "attempts", "calls", "downloads",
                         "source_failure_reason", "acquisition_observation", "request_diagnostic",
@@ -595,4 +605,5 @@ def console_entry() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(console_entry())
+    with observe_startup(__file__, native_entry=True, machine_stderr=True):
+        raise SystemExit(console_entry())

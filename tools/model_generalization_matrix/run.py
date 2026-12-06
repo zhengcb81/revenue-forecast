@@ -29,6 +29,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+_NOTE_SEEN: set[str] = set()
+
 # Make the package importable whether invoked as a script or module.
 _HERE = Path(__file__).resolve().parent
 _TOOLS = _HERE.parent
@@ -41,6 +43,7 @@ from model_generalization_matrix import combinations as CB  # noqa: E402
 from model_generalization_matrix import report as R  # noqa: E402
 from model_generalization_matrix.native import NativeEngine  # noqa: E402
 from model_generalization_matrix.runner import run_case  # noqa: E402
+from rf_forecast.engine import revenue_core  # noqa: E402
 
 
 def full_case_list() -> list:
@@ -122,6 +125,9 @@ def run_matrix(out_root: Path, owned_root: Path, *, e2e: bool) -> dict[str, Any]
                     created.rmdir()
             cleanup["restored_absent"] = not scratch.exists()
         except Exception as exc:  # noqa: BLE001
+            if "scratch_cleanup" not in _NOTE_SEEN:
+                _NOTE_SEEN.add("scratch_cleanup")
+                print(f"note: scratch cleanup raised {type(exc).__name__}", file=sys.stderr)
             cleanup["restored_absent"] = False
             residuals.append(f"scratch cleanup failed: {exc}")
         cleanup["owned_root_baseline"] = owned_before
@@ -141,14 +147,18 @@ def run_matrix(out_root: Path, owned_root: Path, *, e2e: bool) -> dict[str, Any]
             "schema_version": getattr(runtime, "ENGINE_SCHEMA_VERSION", None),
         }
         try:
-            from rf_forecast.engine import revenue_core
 
             engine_versions["SKILL_VERSION"] = getattr(revenue_core, "SKILL_VERSION", None)
             engine_versions["FORECAST_SCHEMA_VERSION"] = getattr(
                 revenue_core, "FORECAST_SCHEMA_VERSION", None
             )
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            # Optional engine metadata; the matrix still runs without it, but the
+            # gap must stay visible in the evidence instead of vanishing.
+            engine_versions["SKILL_VERSION"] = None
+            engine_versions["FORECAST_SCHEMA_VERSION"] = None
+            engine_versions["probe_error"] = type(exc).__name__
+            sys.stderr.write(f"warning: engine version probe unavailable ({type(exc).__name__})\n")
 
         results = [run_case(spec, engine) for spec in full_case_list()]
 
@@ -214,6 +224,9 @@ def _run_cli_evidence(runtime: Any, scratch: Path, residuals: list[str]) -> dict
                 "stderr_tail": cp.stderr[-2000:],
             }
         except Exception as exc:  # noqa: BLE001
+            if "cli_run" not in _NOTE_SEEN:
+                _NOTE_SEEN.add("cli_run")
+                print(f"note: cli run raised {type(exc).__name__}", file=sys.stderr)
             residuals.append(f"cli run failed: {exc}")
             return {"command": " ".join(str(a) for a in args), "error": f"{type(exc).__name__}: {exc}"}
 
@@ -251,8 +264,10 @@ def _run_cli_evidence(runtime: Any, scratch: Path, residuals: list[str]) -> dict
             evidence["support_output_schema"] = json.loads(
                 supp_out.read_text(encoding="utf-8")
             ).get("schema_version")
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            evidence["support_output_schema"] = None
+            evidence["support_output_schema_error"] = type(exc).__name__
+            sys.stderr.write(f"warning: support output schema unreadable ({type(exc).__name__})\n")
     return evidence
 
 

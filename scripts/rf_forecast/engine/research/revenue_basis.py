@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import math
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, cast
 
 from rf_forecast.contracts.evidence import (
     finite_number,
@@ -220,7 +220,7 @@ def validate_basis_against_document(
         period_kind in (None, ANNUAL_PERIOD_KIND),
         f"{field}.period_kind {period_kind} cannot serve as the annual "
         f"historical basis: the engine compares full fiscal years only "
-        f"({PERIOD_KIND_LABELS.get(period_kind, period_kind)} figures belong "
+        f"({PERIOD_KIND_LABELS.get(cast(str, period_kind), period_kind)} figures belong "
         "to their own observation series, not to this one)",
     )
 
@@ -378,7 +378,8 @@ def require_total_operations_for_base(
         "comparison_group_id",
     ):
         require(
-            basis.get(key) == reported_basis.get(key),
+            cast("dict[str, Any]", basis).get(key)
+            == cast("dict[str, Any]", reported_basis).get(key),
             f"historical revenue base-year FY{year} {key} differs from reported parameter basis",
         )
 

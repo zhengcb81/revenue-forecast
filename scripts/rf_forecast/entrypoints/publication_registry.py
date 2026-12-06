@@ -7,4 +7,5 @@ with observe_owner_startup("reporting/publication_registry.py"):
 
 
 if __name__ == "__main__":
-    raise SystemExit(console_entry())
+    with observe_owner_startup("reporting/publication_registry.py"):
+        raise SystemExit(console_entry())

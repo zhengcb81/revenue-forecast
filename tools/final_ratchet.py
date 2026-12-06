@@ -23,6 +23,12 @@ recorded measurement for reporting only — it no longer decides anything.
 
 from __future__ import annotations
 
+if __package__:
+    from .rf_owner_runtime import cli_bootstrap
+else:
+    from rf_owner_runtime import cli_bootstrap
+
+
 import argparse
 import subprocess
 import sys
@@ -134,10 +140,10 @@ def gate_complexity() -> tuple[bool, str]:
         return False, "complexity ratchet timed out after 300s"
     except OSError as exc:
         return False, f"complexity ratchet failed to start: {exc}"
-    ok = proc.returncode == 0
-    return ok, (
-        "complexity ratchet OK" if ok else f"complexity FAILED rc={proc.returncode}"
-    )
+    if proc.returncode == 0:
+        return True, "complexity ratchet OK"
+    detail = (proc.stderr or proc.stdout or "").strip()[:400]
+    return False, f"complexity FAILED rc={proc.returncode}: {detail}"
 
 
 def gate_type() -> tuple[bool, str]:
@@ -183,7 +189,8 @@ def gate_type() -> tuple[bool, str]:
     errors = sum(1 for line in (proc.stdout or "").splitlines() if ": error:" in line)
     if proc.returncode >= 2:
         return False, (
-            f"mypy failed rc={proc.returncode}; {errors} error line(s) reported"
+            f"mypy failed rc={proc.returncode}; {errors} error line(s) reported; "
+            f"{(proc.stderr or '').strip()[:400]}"
         )
     if proc.returncode == 0:
         return True, "mypy OK (0 errors)"
@@ -226,8 +233,10 @@ def gate_coverage(
     except OSError as exc:
         return False, f"coverage run failed to start: {exc}"
     tail = (proc.stdout or "")[-200:].replace("\n", " ")
-    ok = proc.returncode == 0
-    return ok, f"coverage gates rc={proc.returncode} {tail}"
+    if proc.returncode == 0:
+        return True, f"coverage gates rc={proc.returncode} {tail}"
+    detail = (proc.stderr or "").strip()[-400:].replace("\n", " ")
+    return False, f"coverage gates rc={proc.returncode} {tail} stderr={detail}"
 
 
 def _scan_gate(hits: list[str]) -> dict:
@@ -368,4 +377,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with cli_bootstrap(__file__):
+        raise SystemExit(main())

@@ -137,7 +137,7 @@ def _run_reader(
     environment = dict(os.environ)
     environment["PYTHONUTF8"] = "1"
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
-    creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0  # type: ignore[attr-defined]
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         return subprocess.run(
             command, env=environment, stdout=subprocess.PIPE,
@@ -224,7 +224,9 @@ def open_source_version_v2(
     as_of = _validate_open_request(
         source_ref, catalog_config, as_of_date, expected_fiscal_year, timeout_seconds,
     )
-    reader_options = {"source_reader_receipt_version": version} if version == "2.2" else {}
+    reader_options: dict[str, Any] = (
+        {"source_reader_receipt_version": version} if version == "2.2" else {}
+    )
     if reader_command is not None:
         reader_options["reader_command"] = reader_command
     opened = _run_reader(source_ref, catalog_config, timeout_seconds, **reader_options)
@@ -233,8 +235,12 @@ def open_source_version_v2(
     receipt = _one_json_line(opened.stderr)
     bare_receipt = {key: value for key, value in receipt.items() if key != "manifest"}
     try:
+        manifest = receipt.get("manifest")
+        if not isinstance(manifest, dict):
+            raise OriginalProvenanceError(
+                "source_manifest_missing: read receipt carries no manifest")
         return verify_original_read(body=opened.stdout, source_ref=source_ref, receipt=bare_receipt,
-            manifest=receipt.get("manifest"), as_of=as_of, expected_fiscal_year=expected_fiscal_year,
+            manifest=manifest, as_of=as_of, expected_fiscal_year=expected_fiscal_year,
             expected_receipt_version=version,
             # Only the internal CWP CLI read may trust its verified receipt; an
             # external reader command always gets the full byte re-hash.

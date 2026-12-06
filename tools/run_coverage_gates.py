@@ -22,6 +22,21 @@ start, are non-zero.
 
 from __future__ import annotations
 
+if __package__:
+    from .rf_owner_runtime import cli_bootstrap
+else:
+    try:
+        from rf_owner_runtime import cli_bootstrap
+    except ModuleNotFoundError:
+        # Isolated fixtures copy this tool on its own, with no RF runtime beside it.
+        from contextlib import contextmanager
+
+        @contextmanager
+        def cli_bootstrap(source):
+            print(f"note: RF runtime unavailable; {source} runs without diagnostics", file=sys.stderr)
+            yield
+
+
 import argparse
 import os
 import subprocess
@@ -281,4 +296,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    with cli_bootstrap(__file__):
+        raise SystemExit(main())

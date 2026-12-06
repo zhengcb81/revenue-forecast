@@ -24,6 +24,16 @@ def _need(value: object, detail: str) -> None:
     require(bool(value), "research_publication_invalid", detail)
 
 
+def _sequence(value: object, detail: str) -> list:
+    _need(isinstance(value, list), detail)
+    return cast(list, value)
+
+
+def _text(value: object, detail: str) -> str:
+    _need(isinstance(value, str) and bool(value.strip()), detail)
+    return cast(str, value)
+
+
 def _object(value: object) -> dict:
     _need(isinstance(value, dict), "publication field is not an object")
     return cast(dict, value)
@@ -55,13 +65,12 @@ def retained_response(obs: RetainedSourceReader, run: Path, source: dict, row: d
           "source record or event reference kind differs")
     raw = obs.read(run / _relative(row["response_artifact"]))
     response = obs.document(run / row["response_artifact"])
-    pages = response.get("results")
-    _need(isinstance(pages, list) and len(pages) == 1
-          and response.get("failed_results") == [],
+    pages = _sequence(response.get("results"),
+                      "retained response is not one complete successful tool result")
+    _need(len(pages) == 1 and response.get("failed_results") == [],
           "retained response is not one complete successful tool result")
     page = _object(pages[0])
-    text = page.get("raw_content")
-    _need(isinstance(text, str) and bool(text.strip()), "retained tool body is empty")
+    text = _text(page.get("raw_content"), "retained tool body is empty")
     body = text.encode("utf-8", errors="strict")
     capture = _object(source.get("capture"))
     host = _object(capture.get("host_receipt"))
