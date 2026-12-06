@@ -1286,7 +1286,7 @@ def validate_document(
                 parameter_index,
                 allow_incomplete=draft,
             )
-            or []
+            or {}
         )
         _run_gate(collector, "recognition", validate_recognition_contracts,
                   data, source_index, claim_index)
