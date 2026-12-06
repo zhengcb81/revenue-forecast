@@ -332,3 +332,67 @@ def test_canonical_r01_to_r03_bind_the_real_writer(tmp_path):
     assert results["R03"]["fsync_calls"] >= 1
     # A permanently broken directory must alarm, but must not flood stderr.
     assert 1 <= results["R02"]["permanent_warning_lines"] < 5
+
+
+# R04 needs at least five retained archives, while the shipped rotation keeps two
+# on purpose. The generation count is an operator knob, so the suite raises it for
+# this scenario only and the shipped default stays at three.
+_R04_GENERATIONS = 8
+_R04_LOG_LIMIT = 8192
+
+_CANONICAL_R04_WORKER = """
+import os, sys
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[4])
+from rf_forecast.observability.rf_local_diagnostics import record_local_error
+
+log = Path(sys.argv[1]) / "rollover-race.jsonl"
+events = int(sys.argv[2])
+limit = int(sys.argv[3])
+for seq in range(events):
+    if not record_local_error(
+        "rollover_race", log_path=log, log_limit=limit, pid=os.getpid(), seq=seq,
+    ):
+        sys.exit(3)
+"""
+
+
+def _r04_worker_factory(events, limit):
+    """Build the canonical R04 worker spec: one command plus its environment.
+
+    Each worker drives the REAL writer, so the race exercises the shipped locking,
+    rotation and fsync instead of a stand-in.
+    """
+    def factory(index, log_dir, _events):
+        del index
+        command = [
+            sys.executable, "-B", "-c", _CANONICAL_R04_WORKER,
+            str(log_dir), str(events), str(limit),
+            str(Path(__file__).resolve().parents[2] / "scripts"),
+        ]
+        env = dict(os.environ)
+        env["RF_LOCAL_DIAGNOSTICS_LOG_GENERATIONS"] = str(_R04_GENERATIONS)
+        # Contention is the point of this scenario, so give the writer a generous
+        # wait rather than letting a peer's lock turn into a dropped record.
+        env["RF_LOCAL_DIAGNOSTICS_LOCK_WAIT"] = "5.0"
+        env.pop("RESEARCH_FEEDBACK_RUN_ID", None)
+        env.pop("RESEARCH_FEEDBACK_ATTEMPT_ID", None)
+        return command, env
+    return factory
+
+
+def test_canonical_r04_binds_the_real_writer(tmp_path):
+    """R04: two OS processes race on the production rotation with zero loss."""
+    events_per_worker = 200
+    workers = 2
+    result = canonical_rollover.check_r04_multiprocess_rotation_race(
+        _r04_worker_factory(events_per_worker, _R04_LOG_LIMIT),
+        tmp_path / "canonical-r04",
+        workers=workers,
+        events_per_worker=events_per_worker,
+    )
+    assert result["passed"] is True, result
+    assert result["records"] == workers * events_per_worker
+    assert result["distinct_pids"] == workers
+    assert result["archive_files"] >= 5
