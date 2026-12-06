@@ -208,7 +208,7 @@ def _stage_attempt(
         return None, reason
     native = next((entry for entry in view["stages"] if entry["stage"] == stage), None)
     attempt = next((entry for entry in native["attempts"] if entry["attempt_id"] == attempt_id), None) if native else None
-    if attempt is None or not _matches_attempt(job_id, attempt, row):
+    if native is None or attempt is None or not _matches_attempt(job_id, attempt, row):
         return None, "native_attempt_mismatch"
     return (view, native, attempt), None
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import closing
 from pathlib import Path
 from typing import TypeGuard
@@ -42,7 +42,7 @@ class JobInventoryIndex:
     def read_ids(self) -> list[str]:
         return list(dict.fromkeys(self._iter_ids()))
 
-    def _iter_ids(self) -> Iterator[str]:
+    def _iter_ids(self) -> Generator[str, None, None]:
         try:
             stream = open_regular_file(self.__path)
         except FileNotFoundError:

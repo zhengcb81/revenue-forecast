@@ -127,6 +127,8 @@ def _ci_commands(
     executor = [] if workers == 1 else ["-p", "xdist.plugin", "-n", str(workers), "--dist", "loadfile"]
     return [
         ([sys.executable, "-m", "mypy", "scripts/rf_forecast/contracts/",
+          "scripts/rf_forecast/observability", "scripts/rf_forecast/common",
+          "scripts/rf_forecast/jobs", "scripts/rf_forecast/entrypoints",
           "scripts/rf_forecast/sources/filing_fetch_client.py", "scripts/rf_forecast/reporting/trust_anchor.py",
           "scripts/rf_forecast/sources/company_wiki_narrative_contracts.py"], "public contract types"),
         ([*pytest, "--collect-only", "--s6-evidence", collected], "owner test inventory"),

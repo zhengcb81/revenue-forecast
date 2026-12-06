@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import sys
+from typing import Any
 from uuid import uuid4
 
 from rf_forecast.common.owner_atomic_io import native_path, replace_file_bytes
@@ -43,7 +44,7 @@ class AssuranceRun:
             code_version = None
         else:
             code_version = version.hexdigest()
-        self.body = {
+        self.body: dict[str, Any] = {
             "schema_version": "rf-assurance-run/1", "period": period, "run_id": self.run_id,
             "started_at": now.isoformat(), "ended_at": None, "exit_code": None,
             "request": request, "code_version": code_version, "state": "started",

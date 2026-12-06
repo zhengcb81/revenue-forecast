@@ -46,6 +46,14 @@ def _note_diagnostic(operation: str, **facts: Any) -> None:
         warn_local_failure(operation)
 
 
+def _acquisition_usage(envelope: dict[str, Any]) -> tuple[bool, Any | None]:
+    """Split the optional filing-fetch acquisition observation out of the envelope."""
+    filing = envelope.get("filing_fetch")
+    if not isinstance(filing, dict) or "acquisition_observation" not in filing:
+        return False, None
+    return True, validated_acquisition_observation(filing["acquisition_observation"])
+
+
 def _mark_stage_failed(job: dict[str, Any], store: JobStore, stage: str) -> None:
     job["stages"][stage]["status"] = "failed"
     job["status"] = STATUS_FAILED
@@ -180,15 +188,14 @@ def _run_stage(job: dict[str, Any], *, stage: str, store: JobStore, deployment: 
     record["result_artifact"] = artifact.name
     record["result_sha256"] = hash_job_artifact(artifact)
     if stage == "source":
+        assert envelope is not None  # the unreadable case raised above
         observations = source_observations(envelope)
         if observations is None:
             record["status"] = "failed"
             _mark_stage_failed(job, store, stage)
             raise JobFacadeError("stage_failed",
                                  "the source result envelope does not carry a usable reuse receipt")
-        filing = envelope.get("filing_fetch")
-        has_usage = isinstance(filing, dict) and "acquisition_observation" in filing
-        usage = validated_acquisition_observation(filing["acquisition_observation"]) if has_usage else None
+        has_usage, usage = _acquisition_usage(envelope)
         no_effect = (confirms_no_provider_effect(usage) if usage is not None
                      else not has_usage and record["source_route"] == "local_catalog")
         if (no_effect and companion_read_only and observations["source_outcome"] == "reused_existing"
@@ -271,6 +278,7 @@ def run_stages(job: dict[str, Any], *, store: JobStore, deployment: Deployment,
             if len(attempts) > previous and attempts[-1]["status"] != "running":
                 # Optional projection. Check the durable terminal write rather
                 # than publishing a result from an interrupted in-memory write.
+                persisted: dict[str, Any] | None
                 try:
                     persisted = store.load_job(job["owner_job_id"])
                 except (OSError, JobFacadeError):

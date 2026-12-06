@@ -42,7 +42,7 @@ def open_regular_file(path: Path, *, append: bool = False) -> BinaryIO:
     flags = (os.O_RDWR | os.O_APPEND) if append else os.O_RDONLY
     flags |= getattr(os, "O_BINARY", 0)
     if os.name == "posix":
-        flags |= os.O_NOFOLLOW | os.O_NONBLOCK
+        flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     before: os.stat_result | None
     fd = None
     try:

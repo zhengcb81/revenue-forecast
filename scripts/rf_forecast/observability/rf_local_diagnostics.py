@@ -189,7 +189,7 @@ def source_version(path: Path) -> str | None:
 
 def _include_frames(item: dict, error: BaseException, root: Path) -> None:
     frames = []
-    trace = BaseException.__traceback__.__get__(error)
+    trace = error.__traceback__
     while trace is not None:
         code = trace.tb_frame.f_code
         path = Path(code.co_filename)
@@ -213,8 +213,8 @@ def _exception_fact(error: BaseException, relation: str, root: Path) -> dict:
     _include_frames(item, error, root)
     if type(error) is json.JSONDecodeError:
         item.update(input_line=error.lineno, input_column=error.colno)
-    if isinstance(error, OSError) and type(errno := OSError.errno.__get__(error)) is int:
-        item["errno"] = errno
+    if isinstance(error, OSError) and type(error.errno) is int:
+        item["errno"] = error.errno
     return item
 
 
@@ -229,8 +229,8 @@ def traceback_facts(error: BaseException | None) -> list[dict]:
         if current is None or id(current) in seen:
             continue
         seen.add(id(current))
-        cause = BaseException.__cause__.__get__(current)
-        context = BaseException.__context__.__get__(current)
+        cause = current.__cause__
+        context = current.__context__
         if context is not None and context is not cause:
             pending.append((context, "context"))
         if cause is not None:
