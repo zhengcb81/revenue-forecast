@@ -1,0 +1,37 @@
+{
+  "schema": "s6-ci-contract/1",
+  "workflow_files": [
+    ".github/workflows/quality.yml"
+  ],
+  "local_release_entries": [
+    "tools/pre_push_gate.py"
+  ],
+  "source_roots": [
+    "scripts",
+    "tools",
+    "e2e"
+  ],
+  "mypy_targets": [
+    "scripts/rf_forecast/contracts/",
+    "scripts/rf_forecast/observability",
+    "scripts/rf_forecast/common",
+    "scripts/rf_forecast/jobs",
+    "scripts/rf_forecast/entrypoints",
+    "scripts/rf_forecast/sources/filing_fetch_client.py",
+    "scripts/rf_forecast/reporting/trust_anchor.py",
+    "scripts/rf_forecast/sources/company_wiki_narrative_contracts.py"
+  ],
+  "pyproject": "pyproject.toml",
+  "required_zero_rules": [
+    "AT-11",
+    "AT-13",
+    "AT-14"
+  ],
+  "require_dual_platform": true,
+  "required_platforms": [
+    "linux",
+    "windows"
+  ],
+  "require_redaction_suite": true,
+  "require_rollover_suite": true
+}

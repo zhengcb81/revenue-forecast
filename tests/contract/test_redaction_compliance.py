@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import pytest
 
+from tools.anti_trick_gate_spec.compliance_redaction import assert_redaction_compliance
 from rf_forecast.observability.rf_local_diagnostics import redact_facts, redact_text
 
 # (vector id, synthetic input, substrings that must not survive redaction)
@@ -108,6 +109,11 @@ BENIGN: tuple[tuple[str, str], ...] = (
     ("B03", "token_count=4096, max_tokens=8192, secret_sauce_score=0"),
     ("B04", "ValueError: invalid fiscal_year=2026 at company_wiki/app/cli.py:42"),
 )
+
+
+def test_canonical_suite_binds_the_production_redactor() -> None:
+    """The frozen v2 32-vector suite must pass against the shipped function."""
+    assert_redaction_compliance(redact_text)
 
 
 @pytest.mark.parametrize(("vector", "payload", "secrets"), VECTORS, ids=[row[0] for row in VECTORS])
