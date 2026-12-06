@@ -32,9 +32,9 @@ from rf_forecast.contracts.evidence import ForecastInputError, canonical_sha256,
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 
 
-def _corrected_receipts(data: dict[str, Any]) -> dict[str, str]:
+def _corrected_receipts(data: dict[str, Any]) -> dict[Any, str]:
     """Map each source_id to the recomputed (correct) capture receipt hash."""
-    receipts: dict[str, str] = {}
+    receipts: dict[Any, str] = {}
     for source in data.get("sources", []):
         if not isinstance(source, dict):
             continue
