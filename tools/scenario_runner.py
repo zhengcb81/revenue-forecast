@@ -301,6 +301,7 @@ def run_test(
     except subprocess.TimeoutExpired:
         return False, f"timeout after {timeout}s"
     except Exception as exc:
+        print(f"note: scenario run error ({type(exc).__name__})", file=sys.stderr)
         return False, f"error: {exc}"
 
 

@@ -134,6 +134,7 @@ def _guard(label: str, func, *args):
     try:
         return func(*args)
     except Exception as exc:  # noqa: BLE001 - tool anomalies must block
+        print(f"note: {label} tool error ({type(exc).__name__})", file=sys.stderr)
         return False, f"{label} tool error: {exc!r}"
 
 

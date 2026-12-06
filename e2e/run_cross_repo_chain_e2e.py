@@ -217,6 +217,7 @@ def s2_offline_chain(ctx) -> dict:
         sc.fail("lake_build_failed", f"{type(exc).__name__}: {exc}")
         return sc.finish()
     except Exception as exc:  # noqa: BLE001
+        print(f"E2E-NOTE: lake build failed ({type(exc).__name__})", file=sys.stderr)
         sc.fail("lake_build_failed",
                 f"{type(exc).__name__}: {exc}\n{traceback.format_exc()[-600:]}")
         return sc.finish()
@@ -377,6 +378,7 @@ def s3_second_run(ctx) -> dict:
     try:
         lake = _lake_state(ctx)
     except Exception as exc:  # noqa: BLE001
+        print(f"E2E-NOTE: lake state unavailable ({type(exc).__name__})", file=sys.stderr)
         sc.fail("lake_state_unavailable", f"{type(exc).__name__}: {exc}")
         return sc.finish()
     build = lake["build"]
@@ -444,6 +446,7 @@ def s5_bad_filing(ctx) -> dict:
     try:
         lake = _lake_state(ctx)
     except Exception as exc:  # noqa: BLE001
+        print(f"E2E-NOTE: lake state unavailable ({type(exc).__name__})", file=sys.stderr)
         sc.fail("lake_state_unavailable", f"{type(exc).__name__}: {exc}")
         return sc.finish()
     request = _base_request(lake, provider_document_id="does-not-exist-000")
@@ -471,6 +474,7 @@ def s6_company_not_found(ctx) -> dict:
     try:
         lake = _lake_state(ctx)
     except Exception as exc:  # noqa: BLE001
+        print(f"E2E-NOTE: lake state unavailable ({type(exc).__name__})", file=sys.stderr)
         sc.fail("lake_state_unavailable", f"{type(exc).__name__}: {exc}")
         return sc.finish()
 
@@ -626,6 +630,7 @@ def s1_download_verify_delete(ctx) -> dict:
         wiki = module.IsolatedWiki(wiki_dir)
         wiki.use_production_adapters()
     except Exception as exc:  # noqa: BLE001
+        print(f"E2E-NOTE: isolated wiki build failed ({type(exc).__name__})", file=sys.stderr)
         sc.env_unavailable(f"isolated wiki build failed: {exc}")
         return sc.finish()
     sc.check("s1.wiki_built", wiki_dir.is_dir(), str(wiki_dir))
@@ -940,6 +945,7 @@ def main(argv=None) -> int:
         try:
             result = funcs[sid](ctx)
         except Exception as exc:  # noqa: BLE001
+            print(f"E2E-NOTE: scenario {sid} raised {type(exc).__name__}", file=sys.stderr)
             failed = Scenario(sid)
             failed.fail("harness_exception", f"{type(exc).__name__}: {exc}")
             observe.write_text(evidence / f"{sid}_exception.txt",

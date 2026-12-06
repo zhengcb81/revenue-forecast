@@ -29,6 +29,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+_NOTE_SEEN: set[str] = set()
+
 # Make the package importable whether invoked as a script or module.
 _HERE = Path(__file__).resolve().parent
 _TOOLS = _HERE.parent
@@ -122,6 +124,9 @@ def run_matrix(out_root: Path, owned_root: Path, *, e2e: bool) -> dict[str, Any]
                     created.rmdir()
             cleanup["restored_absent"] = not scratch.exists()
         except Exception as exc:  # noqa: BLE001
+            if "scratch_cleanup" not in _NOTE_SEEN:
+                _NOTE_SEEN.add("scratch_cleanup")
+                print(f"note: scratch cleanup raised {type(exc).__name__}", file=sys.stderr)
             cleanup["restored_absent"] = False
             residuals.append(f"scratch cleanup failed: {exc}")
         cleanup["owned_root_baseline"] = owned_before
@@ -219,6 +224,9 @@ def _run_cli_evidence(runtime: Any, scratch: Path, residuals: list[str]) -> dict
                 "stderr_tail": cp.stderr[-2000:],
             }
         except Exception as exc:  # noqa: BLE001
+            if "cli_run" not in _NOTE_SEEN:
+                _NOTE_SEEN.add("cli_run")
+                print(f"note: cli run raised {type(exc).__name__}", file=sys.stderr)
             residuals.append(f"cli run failed: {exc}")
             return {"command": " ".join(str(a) for a in args), "error": f"{type(exc).__name__}: {exc}"}
 

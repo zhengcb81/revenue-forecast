@@ -165,7 +165,8 @@ def main() -> int:
             print(f"warning: git rev-parse HEAD failed: {head_run.stderr.strip()[:200]}",
                   file=sys.stderr)
         actual["repo_head"] = head_run.stdout.strip()
-    except Exception:
+    except Exception as exc:
+        print(f"E2E-NOTE: repo head unavailable ({type(exc).__name__})", file=sys.stderr)
         actual["repo_head"] = None
 
     c = StepCollector()

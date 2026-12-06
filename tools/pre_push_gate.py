@@ -141,7 +141,7 @@ def _ci_commands(
           "--log-sink", "record_local_error", "--log-sink", "warn_local_failure",
           "--log-sink", "note_local_error", "--log-writer-bool", "record_local_error",
           "--baseline", "ratchet_baseline.json", "--strict", "--no-slack",
-          "--zero-rule", "AT-13"],
+          "--zero-rule", "AT-13", "--zero-rule", "AT-11"],
          "anti-trick static gate"),
         ([sys.executable, "-m", "tools.anti_trick_gate_spec", "coverage", "--revision", revision,
           "--policy", str(TEST_POLICY), "--platform", platform, collected, executed],
