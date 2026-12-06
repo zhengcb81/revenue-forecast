@@ -77,7 +77,7 @@ class SubprocessStageRunner:
             proc = subprocess.Popen(
                 command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 env=full_env, cwd=PROJECT_ROOT,
-                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
             )
         except OSError as exc:
             if not record_local_error("rf_job_worker_launch", stage=stage, job_id=self._owner_job_id,

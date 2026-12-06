@@ -20,7 +20,7 @@ class OwnerFileLock:
             if os.name == "nt":
                 import msvcrt
 
-                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                getattr(msvcrt, "locking")(fd, getattr(msvcrt, "LK_NBLCK", 1), 1)
             else:
                 import fcntl
 
