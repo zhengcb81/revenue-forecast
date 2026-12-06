@@ -275,6 +275,25 @@ def warn_local_failure(operation: str) -> None:
             return
 
 
+def warning_memo_entries() -> frozenset[str]:
+    """Snapshot the deduplicated alarm memo. Diagnostic and test support."""
+    with _ALARMED_LOCK:
+        return frozenset(_ALARMED)
+
+
+def reset_warning_memo() -> None:
+    """Return the process-wide alarm memo to its initial state.
+
+    The memo exists so one permanently broken log cannot flood stderr, and it is
+    deliberately process-wide because that flooding is process-wide too. A suite
+    that drives several independent scenarios inside one process is not the case
+    the memo protects against, so it gets an explicit reset instead of reaching
+    into the private set and pretending the state was never shared.
+    """
+    with _ALARMED_LOCK:
+        _ALARMED.clear()
+
+
 def _segments(active: Path) -> tuple[Path, Path, Path, Path]:
     return (active.with_name(active.name + ".2"), active.with_name(active.name + ".rotate"),
             active.with_name(active.name + ".1"), active)
