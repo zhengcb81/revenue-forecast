@@ -27,6 +27,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
+sys.path.insert(0, str(REPO / "scripts"))
+from rf_forecast.reporting.revenue_report import validate_published_forecast  # noqa: E402
 DEFAULT_INPUT = HERE / "fixtures" / "biren_input.json"
 EXPECTED_DIR = HERE / "expected"
 RUNS_DIR = HERE / ".runs"
@@ -132,9 +134,7 @@ def main() -> int:
     out_dir = run_root / f"run-{seq + 1}"
 
     # ---- STEP 3: output is a strong-validated formal artifact ----
-    sys.path.insert(0, str(REPO / "scripts"))
     try:
-        from rf_forecast.reporting.revenue_report import validate_published_forecast  # noqa: E402
         validate_published_forecast(r, data)
         _report("  ok   STEP 3: output strong-validated (publication receipt recomputed)")
     except Exception as exc:

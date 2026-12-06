@@ -23,6 +23,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import cases as C
+# bootstrap puts the shipped scripts tree on sys.path at import time, so the
+# engine imports below can live at module scope.
+from . import bootstrap  # noqa: E402,F401
+from rf_forecast.engine.revenue_core import ForecastInputError  # noqa: E402
 from . import oracle as O
 from .native import NativeEngine
 from .oracle import Expected
@@ -438,7 +442,6 @@ def _run_actual_scope(spec, engine, res):
 
 def _run_actual_coverage(spec, engine, res):
     from test_backtest import actuals_document
-    from rf_forecast.engine.revenue_core import ForecastInputError
 
     data, _ = spec.build()
     actuals = actuals_document()

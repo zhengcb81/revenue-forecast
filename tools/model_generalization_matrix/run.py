@@ -43,6 +43,7 @@ from model_generalization_matrix import combinations as CB  # noqa: E402
 from model_generalization_matrix import report as R  # noqa: E402
 from model_generalization_matrix.native import NativeEngine  # noqa: E402
 from model_generalization_matrix.runner import run_case  # noqa: E402
+from rf_forecast.engine import revenue_core  # noqa: E402
 
 
 def full_case_list() -> list:
@@ -146,7 +147,6 @@ def run_matrix(out_root: Path, owned_root: Path, *, e2e: bool) -> dict[str, Any]
             "schema_version": getattr(runtime, "ENGINE_SCHEMA_VERSION", None),
         }
         try:
-            from rf_forecast.engine import revenue_core
 
             engine_versions["SKILL_VERSION"] = getattr(revenue_core, "SKILL_VERSION", None)
             engine_versions["FORECAST_SCHEMA_VERSION"] = getattr(

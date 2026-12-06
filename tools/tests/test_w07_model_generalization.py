@@ -31,7 +31,11 @@ if str(_TOOLS) not in sys.path:
 from model_generalization_matrix import bootstrap, cases as C  # noqa: E402
 from model_generalization_matrix import oracle as O  # noqa: E402
 from model_generalization_matrix.native import NativeEngine  # noqa: E402
-from model_generalization_matrix.runner import run_case  # noqa: E402
+from model_generalization_matrix.runner import (  # noqa: E402
+    CaseResult,
+    _assert_values,
+    run_case,
+)
 from model_generalization_matrix import run as run_mod  # noqa: E402
 
 
@@ -55,9 +59,6 @@ def test_oracle_not_fooled_by_wrong_result(runtime):
     assert expected_revenue == [50.0, 60.0]
 
     # Now feed a deliberately wrong result through the comparison path.
-    from model_generalization_matrix.runner import _assert_values
-    from model_generalization_matrix.runner import CaseResult
-
     bad_observed = {"revenue": {"2026": 999.0, "2027": 999.0}}
 
     case_res = CaseResult(
@@ -69,8 +70,6 @@ def test_oracle_not_fooled_by_wrong_result(runtime):
 
 
 def test_oracle_accepts_correct_result():
-    from model_generalization_matrix.runner import CaseResult, _assert_values
-
     spec = C.case_index()["M01-L"]
     good = {"revenue": {"2026": 50.0, "2027": 60.0}}
     case_res = CaseResult(
@@ -95,8 +94,6 @@ def test_unknown_cagr_is_null_not_zero(runtime):
 
 
 def test_unknown_assertion_rejects_zero():
-    from model_generalization_matrix.runner import CaseResult, _assert_values
-
     spec = C.case_index()["M05-C"]
     case_res = CaseResult(
         case_id=spec.case_id, cls=spec.cls, vector=spec.vector, mode="draft",
@@ -190,15 +187,12 @@ def test_contaminated_input_is_caught():
     import dataclasses
 
     bad = dataclasses.replace(spec, build=contaminated_build)
-    from model_generalization_matrix.runner import run_case as rc
 
     class _E(NativeEngine):
         pass
 
-    from model_generalization_matrix import bootstrap as _b
-
-    engine = _E(_b.load_runtime())
-    res = rc(bad, engine)
+    engine = _E(bootstrap.load_runtime())
+    res = run_case(bad, engine)
     assert res.status == "ERROR", "contaminated input was not caught"
     assert "contamination" in res.diagnostics.get("error", "").lower()
 
