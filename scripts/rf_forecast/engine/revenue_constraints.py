@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 import math
-from typing import Any, Iterable
+from typing import cast, Any, Iterable
 
 
 SCENARIOS = ("low", "base", "high")
@@ -41,7 +41,7 @@ def _series(
         _require(parameter.get("dimension") == dimension, f"constraint parameter dimension mismatch: {parameter_id} must be {dimension}")
         value = parameter.get("value")
         _require(isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value)), f"invalid constraint parameter value: {parameter_id}")
-        values.append(float(value))
+        values.append(float(cast("float", value)))
         normalized_ids.append(parameter_id)
     return values, normalized_ids
 

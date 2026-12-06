@@ -507,7 +507,7 @@ def validate_growth_driver_tree(
         _validate_growth_driver_record(
             driver, position, data, parameter_index, source_index, claim_index, context
         )
-        for position, driver in enumerate(drivers)
+        for position, driver in enumerate(cast("list[Any]", drivers))
     ]
     for segment_name, total in context["attribution_totals"].items():
         require(

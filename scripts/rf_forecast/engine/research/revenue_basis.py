@@ -378,7 +378,8 @@ def require_total_operations_for_base(
         "comparison_group_id",
     ):
         require(
-            basis.get(key) == cast("dict[str, Any]", reported_basis).get(key),
+            cast("dict[str, Any]", basis).get(key)
+            == cast("dict[str, Any]", reported_basis).get(key),
             f"historical revenue base-year FY{year} {key} differs from reported parameter basis",
         )
 

@@ -8,7 +8,7 @@ a two-ended range keeps both ends instead of becoming a midpoint.
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from copy import deepcopy
 import math
@@ -77,7 +77,7 @@ def normalize_target_bounds(target: dict, data: dict) -> tuple[float, float]:
         raw_factor = money_scale_factor(target["raw_scale"])
         model_factor = money_scale_factor(data["unit"])
         require(raw_factor is not None and model_factor is not None, "typed target scale is unsupported")
-        factor = raw_factor / model_factor
+        factor = cast(float, raw_factor) / cast(float, model_factor)
         low, high = low * factor, high * factor
     require(low <= high, "typed target range is inverted")
     return low, high
@@ -277,6 +277,9 @@ def compare_target_measurement(target: dict, result: dict, parameters: dict | No
         denominator = None
         numerator = None
         reason = None
+        # observed is a float for the quarterly path and can be None elsewhere, so
+        # it is declared wide enough for both branches.
+        observed: float | None
         if metric == "quarterly_revenue_level":
             ids = spec["scenario_parameter_ids"][scenario]
             observed = math.fsum(float(index[pid]["value"]) for pid in ids)
@@ -293,7 +296,7 @@ def compare_target_measurement(target: dict, result: dict, parameters: dict | No
                 reason = "missing_base_period"
             elif denominator <= 0:
                 reason = "nonpositive_base_revenue"
-            observed = None if reason else numerator / denominator - 1
+            observed = None if reason else cast(float, numerator) / cast(float, denominator) - 1
         row = {"metric_kind": metric, "period": spec["period"], "unit": "ratio" if metric == "year_over_year_growth" else f"{result['currency']} {result['unit']}",
                "modeled_value": observed, "target_value": low if low == high else None,
                "target_low": low, "target_high": high, "comparison": target["comparison"],
