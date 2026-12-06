@@ -42,12 +42,6 @@ diagnostics. Run it from a checkout containing those runtime files.
 from __future__ import annotations
 
 if __package__:
-    from .rf_owner_runtime import cli_bootstrap
-else:
-    from rf_owner_runtime import cli_bootstrap
-
-
-if __package__:
     from .rf_owner_runtime import DiagnosticParser, Invocation, exit_cli, observed_entry
 else:
     from rf_owner_runtime import DiagnosticParser, Invocation, exit_cli, observed_entry
@@ -463,5 +457,4 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
 
 
 if __name__ == "__main__":
-    with cli_bootstrap(__file__):
-        raise SystemExit(exit_cli(main))
+    raise SystemExit(exit_cli(main))

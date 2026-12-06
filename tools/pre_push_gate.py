@@ -2,12 +2,6 @@
 
 from __future__ import annotations
 
-if __package__:
-    from .rf_owner_runtime import cli_bootstrap
-else:
-    from rf_owner_runtime import cli_bootstrap
-
-
 import argparse
 import json
 import os
@@ -196,5 +190,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    with cli_bootstrap(__file__):
-        raise SystemExit(main(sys.argv[1:]))
+    raise SystemExit(main(sys.argv[1:]))

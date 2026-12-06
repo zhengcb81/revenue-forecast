@@ -2,11 +2,6 @@
 
 import sys
 
-if __package__:
-    from .rf_owner_runtime import cli_bootstrap
-else:
-    from rf_owner_runtime import cli_bootstrap
-
 
 def main() -> int:
     print(
@@ -18,5 +13,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    with cli_bootstrap(__file__):
-        raise SystemExit(main())
+    raise SystemExit(main())
