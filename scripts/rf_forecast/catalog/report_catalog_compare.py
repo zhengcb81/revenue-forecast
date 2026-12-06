@@ -37,6 +37,18 @@ class CompareError(RuntimeError):
         self.code = code
 
 
+def _known_text(value: Any, code: str, message: str) -> str:
+    """Require a known string, returning it narrowed for the caller."""
+    _require(_known_string(value), code, message)
+    return value
+
+
+def _mapping(value: Any, code: str, message: str) -> dict[str, Any]:
+    """Require a JSON object, returning it narrowed so callers can index it."""
+    _require(isinstance(value, dict), code, message)
+    return value
+
+
 def _require(condition: bool, code: str, message: str) -> None:
     if not condition:
         raise CompareError(code, message)
@@ -99,15 +111,15 @@ def _load_exact(catalog: ReportCatalog, report_id: str) -> tuple[dict[str, Any],
         raise CompareError("unavailable", "an exact catalog or report artifact is unavailable") from exc
     _require(isinstance(response, dict) and response.get("schema_version") == "rf-report-catalog/1",
              "incompatible", "owner report response schema is unsupported")
-    revision = response.get("catalog_revision")
-    view = response.get("view")
-    _require(_known_string(revision) and isinstance(view, dict), "incompatible",
-             "owner exact report response is incomplete")
-    report = view.get("report")
+    revision = _known_text(response.get("catalog_revision"), "incompatible",
+                           "owner exact report response is incomplete")
+    view = _mapping(response.get("view"), "incompatible",
+                    "owner exact report response is incomplete")
+    report = _mapping(view.get("report"), "incompatible",
+                      "owner exact report reference does not match the request")
     metrics = view.get("metrics")
-    _require(isinstance(report, dict) and report.get("report_id") == report_id and
-             isinstance(report.get("run_id"), str), "incompatible",
-             "owner exact report reference does not match the request")
+    _require(report.get("report_id") == report_id and isinstance(report.get("run_id"), str),
+             "incompatible", "owner exact report reference does not match the request")
     _require(isinstance(metrics, list) and all(isinstance(row, dict) for row in metrics),
              "incompatible", "owner report metrics are malformed")
     try:
@@ -124,7 +136,8 @@ def _load_exact(catalog: ReportCatalog, report_id: str) -> tuple[dict[str, Any],
              run_response.get("schema_version") == "rf-report-catalog/1" and
              isinstance(run_response.get("run"), dict), "incompatible",
              "owner exact run response schema is unsupported")
-    run = run_response["run"]
+    run = _mapping(run_response["run"], "incompatible",
+                   "owner exact run response schema is unsupported")
     report_company = report.get("company")
     _require(run.get("run_id") == report["run_id"] and isinstance(run.get("company"), dict) and
              isinstance(report_company, dict) and run["company"] == report_company and
