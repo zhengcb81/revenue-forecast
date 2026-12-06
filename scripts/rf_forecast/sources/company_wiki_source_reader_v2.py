@@ -224,7 +224,9 @@ def open_source_version_v2(
     as_of = _validate_open_request(
         source_ref, catalog_config, as_of_date, expected_fiscal_year, timeout_seconds,
     )
-    reader_options = {"source_reader_receipt_version": version} if version == "2.2" else {}
+    reader_options: dict[str, Any] = (
+        {"source_reader_receipt_version": version} if version == "2.2" else {}
+    )
     if reader_command is not None:
         reader_options["reader_command"] = reader_command
     opened = _run_reader(source_ref, catalog_config, timeout_seconds, **reader_options)
