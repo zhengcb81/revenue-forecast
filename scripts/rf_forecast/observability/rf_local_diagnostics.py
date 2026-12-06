@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import threading
 from time import monotonic, sleep
 from typing import Any, Literal, get_args
 
@@ -239,7 +240,21 @@ def traceback_facts(error: BaseException | None) -> list[dict]:
     return trail
 
 
+_ALARMED: set[str] = set()
+_ALARMED_LOCK = threading.Lock()
+
+
 def warn_local_failure(operation: str) -> None:
+    """Announce one unavailable diagnostic channel, at most once per process.
+
+    A permanently broken state directory fails on every write, so the alarm is
+    deduplicated per operation: the operator still learns the logger is gone, but
+    a busy process cannot flood stderr with the same line.
+    """
+    with _ALARMED_LOCK:
+        if operation in _ALARMED:
+            return
+        _ALARMED.add(operation)
     if sys.stderr is not None:
         try:
             sys.stderr.write(f"warning: rf_{operation}_diagnostics_unavailable\n")
@@ -390,10 +405,19 @@ def note_local_error(operation: str, **facts: Any) -> None:
         warn_local_failure(operation)
 
 
-def record_local_error(operation: str, **facts: Any) -> bool:
-    """Append one durable, sanitized RF fact with a bounded writer wait."""
+def record_local_error(operation: str, *, log_path: Path | None = None,
+                       log_limit: int | None = None, **facts: Any) -> bool:
+    """Append one durable, sanitized RF fact with a bounded writer wait.
+
+    ``log_path`` and ``log_limit`` are the seam the ecosystem durability suite
+    drives: they point this same writer (same locking, rotation, fsync and
+    interrupted-line recovery) at a scratch log. Production callers leave both
+    unset, so the shipped destination and operator knobs are unchanged.
+    """
     try:
-        path = native_path(state_dir() / "logs" / "runtime-errors.jsonl")
+        path = native_path(
+            log_path if log_path is not None else state_dir() / "logs" / "runtime-errors.jsonl")
+        limit = log_limit if log_limit is not None else log_limit_bytes()
         lock = OwnerFileLock(path.with_suffix(".lock"))
         deadline = monotonic() + log_lock_wait_seconds()
         while not lock.acquire():
@@ -411,7 +435,7 @@ def record_local_error(operation: str, **facts: Any) -> bool:
             })
             data = (json.dumps(entry, ensure_ascii=True) + "\n").encode("ascii")
             try:
-                _rotate(path, len(data), log_limit_bytes())
+                _rotate(path, len(data), limit)
             except OSError as error:
                 entry["rotation_deferred"] = type(error).__name__
                 data = (json.dumps(entry, ensure_ascii=True) + "\n").encode("ascii")

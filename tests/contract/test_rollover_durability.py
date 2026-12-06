@@ -28,6 +28,7 @@ from pathlib import Path
 
 import pytest
 
+from tools.anti_trick_gate_spec import compliance_rollover as canonical_rollover
 from rf_forecast.observability import rf_local_diagnostics as diagnostics
 
 
@@ -298,3 +299,36 @@ def test_r05_unwritable_state_keeps_the_machine_stream_and_still_alerts(tmp_path
     # The human channel must say the logger itself failed.
     assert blocked.stderr.splitlines() == ["warning: rf_r05_diagnostics_unavailable"]
     assert blocked.returncode == 3, "the entry must report the degradation, not crash"
+
+# ------------------------------------------------------------------ canonical
+# The frozen v2 suite owns R01-R03 semantics. RF binds its REAL writer to them,
+# so these are the canonical assertions rather than a local re-implementation.
+def _canonical_writer_factory(log_path, max_bytes):
+    """Adapt record_local_error onto an arbitrary scratch log for the v2 suite."""
+    def write(row: dict) -> dict:
+        payload = dict(row)
+        operation = str(payload.get("event", "durability"))
+        if not diagnostics.record_local_error(
+            operation, log_path=Path(log_path), log_limit=int(max_bytes), **payload,
+        ):
+            diagnostics.warn_local_failure(operation)
+        return row
+    return write
+
+
+def test_canonical_r01_to_r03_bind_the_real_writer(tmp_path):
+    """R01/R02/R03 from the frozen suite, driven by the production writer."""
+    results = {
+        "R01": canonical_rollover.check_r01_windows_shared_read_lock(
+            _canonical_writer_factory, tmp_path / "canonical", max_bytes=2048),
+        "R02": canonical_rollover.check_r02_transient_vs_permanent_error(
+            _canonical_writer_factory, tmp_path / "canonical", max_bytes=2048),
+        "R03": canonical_rollover.check_r03_fsync_and_partial_jsonl_recovery(
+            _canonical_writer_factory, tmp_path / "canonical"),
+    }
+    for name, result in results.items():
+        assert result["passed"] is True, (name, result)
+    assert results["R01"]["sentinel_count"] == 1
+    assert results["R03"]["fsync_calls"] >= 1
+    # A permanently broken directory must alarm, but must not flood stderr.
+    assert 1 <= results["R02"]["permanent_warning_lines"] < 5
