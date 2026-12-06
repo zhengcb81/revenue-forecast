@@ -8,6 +8,8 @@ a two-ended range keeps both ends instead of becoming a midpoint.
 """
 from __future__ import annotations
 
+from typing import Any
+
 from copy import deepcopy
 import math
 import re
@@ -267,7 +269,7 @@ def compare_target_measurement(target: dict, result: dict, parameters: dict | No
     index = parameters if parameters is not None else {p["parameter_id"]: p for p in result["parameter_trace"]}
     tolerance = finite_number(target.get("comparison_tolerance", 0.01), "comparison_tolerance")
     require(0 <= tolerance <= 0.25, "comparison tolerance outside 0..0.25")
-    comparisons = {}
+    comparisons: dict[str, Any] = {}
     if not is_modeled_comparison(target["treatment"]):
         return comparisons
     low, high = normalize_target_bounds(target, result)

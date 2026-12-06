@@ -130,7 +130,7 @@ def _shared_excerpt_relation(driver_id: str, nodes: list[dict[str, Any]],
                 excerpts.setdefault(key, []).append((cid, direction, conclusion))
     contradictory = {cid for cid, directions in claim_directions.items()
                      if "contrary" in directions and len(directions) > 1}
-    shared = set()
+    shared: set[Any] = set()
     for rows in excerpts.values():
         directions = {direction for _, direction, _ in rows}
         if "contrary" not in directions or len(directions) < 2:

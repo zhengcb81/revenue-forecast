@@ -324,7 +324,7 @@ def guidance_disclosures(
                target.get("currency_basis"), target.get("presentation_basis"),
                target["perimeter_status"], target["measurement_basis"])
         group_dates[key][target_id] = stated_on
-    historical = set()
+    historical: set[Any] = set()
     for group in group_dates.values():
         if all(group.values()):
             latest = max(group.values())

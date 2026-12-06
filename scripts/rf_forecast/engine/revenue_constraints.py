@@ -87,7 +87,7 @@ def validate_revenue_constraints(
         prefix = f"revenue_constraints[{position}]"
         _require(isinstance(constraint, dict), f"{prefix} must be an object")
         constraint_id = constraint.get("constraint_id")
-        _require(isinstance(constraint_id, str) and constraint_id.strip(), f"{prefix}.constraint_id is required")
+        _require(isinstance(constraint_id, str) and bool(constraint_id.strip()), f"{prefix}.constraint_id is required")
         _require(constraint_id not in constraint_ids, f"duplicate revenue constraint_id: {constraint_id}")
         constraint_ids.add(constraint_id)
         constraint_type = constraint.get("type")
@@ -155,7 +155,7 @@ def validate_revenue_constraints(
                 "constraint_id", "type", "segment_adjustment_parameter_ids", "rationale",
             })
             raw_adjustments = constraint.get("segment_adjustment_parameter_ids")
-            _require(isinstance(raw_adjustments, dict) and raw_adjustments, f"elimination must identify at least one segment: {constraint_id}")
+            _require(isinstance(raw_adjustments, dict) and bool(raw_adjustments), f"elimination must identify at least one segment: {constraint_id}")
             unknown = sorted(set(raw_adjustments) - known_segments)
             _require(not unknown, f"unknown constraint segment: {', '.join(unknown)}")
             adjustments = {

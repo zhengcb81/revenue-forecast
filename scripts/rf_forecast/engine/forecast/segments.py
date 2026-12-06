@@ -344,7 +344,7 @@ def resolve_adjustments(
     adjustments = data.get("forecast_adjustments", [])
     require(isinstance(adjustments, list), "forecast_adjustments must be a list")
     names: set[str] = set()
-    result = {scenario: [] for scenario in SCENARIOS}
+    result: dict[str, list[Any]] = {scenario: [] for scenario in SCENARIOS}
     for adjustment in adjustments:
         require(
             isinstance(adjustment, dict), "every forecast adjustment must be an object"

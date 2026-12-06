@@ -34,7 +34,7 @@ def direct_parameter_cells(
     intermediate. Only a direct root claims to describe that cell itself;
     preserve explicit cross-period ancestry rather than equating all dates.
     """
-    cells = []
+    cells: list[Any] = []
     for segment in data.get("segments", []):
         if scope not in {data.get("company_name"), segment["name"]}:
             continue
