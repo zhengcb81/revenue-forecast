@@ -1,19 +1,61 @@
 {
-  "schema": "s6-test-policy/1",
+  "schema": "s6-test-policy/2",
+  "required_platforms": [
+    "linux",
+    "windows"
+  ],
+  "allowed_exclude_markers": [
+    "live",
+    "manual_paid"
+  ],
+  "legacy_marker_caps": {
+    "composition": {
+      "max_cases": 31,
+      "target_phase": "P3-00 v2 final review: keep only entries that genuinely need a sibling owner checkout or CodeGraph host"
+    },
+    "windows_only": {
+      "max_cases": 6,
+      "target_phase": "P3-00 v2 final review: platform split is permanent, cap prevents growth"
+    },
+    "posix_only": {
+      "max_cases": 8,
+      "target_phase": "P3-00 v2 final review: platform split is permanent, cap prevents growth"
+    }
+  },
+  "excluded_test_dirs": {
+    ".planning": {
+      "reason": "Frozen audit evidence trees: each execution run carries its own historical worktree/tests copy. They are immutable receipts, never collected.",
+      "max_files": 2646
+    },
+    "assurance": {
+      "reason": "Archived assurance harness and its own test suite; the shipped owner tests live under tests/.",
+      "max_files": 29
+    },
+    "audit_review": {
+      "reason": "Archived 2026-08-09 refactor-plan review trees with their own tools/tests copy.",
+      "max_files": 8
+    },
+    ".github": {
+      "reason": "CI scope/receipt helper self-test, not an owner test root.",
+      "max_files": 1
+    }
+  },
   "platforms": {
     "linux": {
       "roots": [
         "tests",
         "tools/tests"
       ],
-      "markexpr": "not live and not composition and not windows_only"
+      "markexpr": "not live and not composition and not windows_only",
+      "max_runtime_skips": 0
     },
     "windows": {
       "roots": [
         "tests",
         "tools/tests"
       ],
-      "markexpr": "not live and not composition and not posix_only"
+      "markexpr": "not live and not composition and not posix_only",
+      "max_runtime_skips": 0
     }
   }
 }

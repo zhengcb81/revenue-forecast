@@ -164,6 +164,30 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
         run: python tools/pre_push_gate.py --ci --revision "${{ github.event.pull_request.head.sha || github.sha }}" --evidence-dir "${{ runner.temp }}/rf-s6" --workers 4
+      - name: Coverage contract (linux assets)
+        if: runner.os == 'Linux'
+        env:
+          PYTHONUTF8: "1"
+        run: >-
+          python -m tools.anti_trick_gate_spec coverage
+          --revision "${{ github.event.pull_request.head.sha || github.sha }}"
+          --policy tools/s6-test-policy.json
+          --platform linux
+          --repo-root .
+          "${{ runner.temp }}/rf-s6/collected.json"
+          "${{ runner.temp }}/rf-s6/executed.json"
+      - name: Coverage contract (windows assets)
+        if: runner.os == 'Windows'
+        env:
+          PYTHONUTF8: "1"
+        run: >-
+          python -m tools.anti_trick_gate_spec coverage
+          --revision "${{ github.event.pull_request.head.sha || github.sha }}"
+          --policy tools/s6-test-policy.json
+          --platform windows
+          --repo-root .
+          "${{ runner.temp }}/rf-s6/collected.json"
+          "${{ runner.temp }}/rf-s6/executed.json"
       - name: Keep test collection and execution receipts
         if: always()
         uses: actions/upload-artifact@v4
