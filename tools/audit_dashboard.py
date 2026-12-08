@@ -14,7 +14,9 @@ ledger (``assurance/runs/ledger.json``) is written atomically.
 
 from __future__ import annotations
 
-if __package__:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import cli_bootstrap
 else:
     from rf_owner_runtime import cli_bootstrap
@@ -22,11 +24,11 @@ else:
 
 import argparse
 import json
-import os
 import sys
-import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from rf_forecast.common.owner_atomic_io import replace_file_bytes
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 REPORT_ROOT = PROJECT_ROOT / "assurance" / "runs"
@@ -62,10 +64,10 @@ def collect_reports(report_root: Path, limit: int = 20) -> list[dict]:
                 rep = json.loads(t2.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 continue
+            ts = _parse_run_id(run_dir.name)
             reports.append({"run_id": run_dir.name, "kind": "t2",
-                            "ts": _parse_run_id(run_dir.name),
-                            "ts_iso": _parse_run_id(run_dir.name).isoformat()
-                            if _parse_run_id(run_dir.name) else None,
+                            "ts": ts,
+                            "ts_iso": ts.isoformat() if ts else None,
                             "ok": rep.get("ok"), "problems": rep.get("problems", []),
                             "latency": (rep.get("checks", {}).get("latency") or {}),
                             "triplet": rep.get("triplet", {})})
@@ -74,10 +76,10 @@ def collect_reports(report_root: Path, limit: int = 20) -> list[dict]:
                 rep = json.loads(t3.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 continue
+            ts = _parse_run_id(run_dir.name)
             reports.append({"run_id": run_dir.name, "kind": "t3",
-                            "ts": _parse_run_id(run_dir.name),
-                            "ts_iso": _parse_run_id(run_dir.name).isoformat()
-                            if _parse_run_id(run_dir.name) else None,
+                            "ts": ts,
+                            "ts_iso": ts.isoformat() if ts else None,
                             "status": rep.get("status")})
     reports.sort(key=lambda r: (r["ts"] or datetime.min, r["run_id"]),
                  reverse=True)
@@ -119,15 +121,9 @@ def main(argv: list[str] | None = None) -> int:
     ok, reasons = release_gate(reports)
     ledger = {"generated_at": _now().isoformat(), "recent_runs": reports,
               "release_gate": {"ok": ok, "reasons": reasons}}
-    # atomic write
-    fd, tmp = tempfile.mkstemp(dir=str(args.report_root), suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(ledger, f, ensure_ascii=False, indent=1, default=str)
-        os.replace(tmp, args.report_root / "ledger.json")
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+    # atomic write via owner_atomic_io (fsync + WinError retry)
+    payload = json.dumps(ledger, ensure_ascii=False, indent=1, default=str).encode("utf-8")
+    replace_file_bytes(args.report_root / "ledger.json", payload)
     if args.json:
         print(json.dumps(ledger, ensure_ascii=False, indent=1))
     else:

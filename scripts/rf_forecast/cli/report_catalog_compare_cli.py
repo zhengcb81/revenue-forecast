@@ -23,21 +23,9 @@ with observe_startup(__file__, native_entry=__name__ == "__main__"):
     from rf_forecast.catalog.report_catalog_compare import SCHEMA_VERSION, CompareError, compare_reports
     from rf_forecast.catalog.report_catalog_deployment import (DeploymentError, build_catalog, resolve_owner_root,
                                            split_owner_root)
+    from rf_forecast.common.strict_json import StrictJsonError, loads_strict
 
 MAX_INPUT_BYTES = 64 * 1024
-
-
-def _object_no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise CompareError("invalid_json", "JSON object contains duplicate keys")
-        result[key] = value
-    return result
-
-
-def _reject_constant(_: str) -> None:
-    raise CompareError("invalid_json", "JSON non-finite numbers are forbidden")
 
 
 def _error_code(error: BaseException) -> str:
@@ -65,6 +53,17 @@ def _emit_error(runtime: Invocation, code: str, message: str) -> int:
     return 2
 
 
+def _decode_compare_request(raw: bytes) -> Any:
+    decode_cause: BaseException | None = None
+    try:
+        return loads_strict(raw)
+    except StrictJsonError as exc:
+        decode_cause = exc.__cause__ or exc
+    raise CompareError(
+        "invalid_json", "comparison request must be valid bounded JSON"
+    ) from decode_cause
+
+
 @observed_entry(machine_stderr=True)
 def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
     argv = sys.argv[1:] if argv is None else list(argv)
@@ -84,14 +83,7 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
         runtime.note_input(raw)
         if len(raw) > MAX_INPUT_BYTES:
             return _emit_error(runtime, "input_too_large", "comparison request exceeds the input limit")
-        try:
-            text = raw.decode("utf-8", errors="strict")
-            request = json.loads(text, object_pairs_hook=_object_no_duplicates,
-                                 parse_constant=_reject_constant)
-        except CompareError:
-            raise
-        except (UnicodeError, json.JSONDecodeError, RecursionError, ValueError) as exc:
-            raise CompareError("invalid_json", "comparison request must be valid bounded JSON") from exc
+        request = _decode_compare_request(raw)
         catalog = build_catalog(owner_workspace)
         result = compare_reports(request, catalog=catalog)
         payload = {"schema_version": SCHEMA_VERSION, **result}

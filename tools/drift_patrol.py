@@ -14,7 +14,9 @@ Usage:
 
 from __future__ import annotations
 
-if __package__:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import cli_bootstrap
 else:
     from rf_owner_runtime import cli_bootstrap
@@ -22,13 +24,26 @@ else:
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
+from rf_forecast.common.settings import (
+    ENV_COMPANY_WIKI_ROOT,
+    ENV_FILING_FETCH_ROOT,
+    SettingsError,
+    parse_optional_path,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def _resolve_optional_root(explicit: Path | None, env_name: str) -> Path | None:
+    if explicit is not None:
+        return explicit
+    return parse_optional_path(os.environ.get(env_name), name=env_name)
 
 
 def _run(command: list[str], cwd: Path) -> subprocess.CompletedProcess:
@@ -76,11 +91,16 @@ def check_installation_drift() -> list[str]:
     return []
 
 
-def check_config_drift() -> list[str]:
-    wiki = ROOT.parent / "company-wiki"
+def check_config_drift(company_wiki_root: Path | None = None) -> list[str]:
+    try:
+        wiki = _resolve_optional_root(company_wiki_root, ENV_COMPANY_WIKI_ROOT)
+    except SettingsError as exc:
+        return [str(exc)]
+    if wiki is None:
+        return []  # explicit company-wiki root not supplied; standalone mode
     doctor = wiki / "scripts" / "config_doctor.py"
     if not doctor.is_file():
-        return []  # company-wiki not checked out; nothing to verify
+        return [f"configured company-wiki root lacks scripts/config_doctor.py: {wiki}"]
     completed = _run([sys.executable, str(doctor)], wiki)
     if completed.returncode != 0:
         return ["company-wiki config unhealthy:" + completed.stdout[-400:]]
@@ -94,15 +114,19 @@ def check_doc_drift() -> list[str]:
     return []
 
 
-def check_dependency_drift() -> list[str]:
-    filing = ROOT.parent / "filing-fetch"
-    if not (filing / "scripts" / "filing_fetch_client.py").is_file():
-        return []  # filing-fetch not checked out; nothing to verify
+def check_dependency_drift(filing_fetch_root: Path | None = None) -> list[str]:
+    try:
+        filing = _resolve_optional_root(filing_fetch_root, ENV_FILING_FETCH_ROOT)
+    except SettingsError as exc:
+        return [str(exc)]
+    if filing is None:
+        return []  # explicit filing-fetch root not supplied; standalone mode
+    installed_path = filing / "scripts" / "filing_fetch_client.py"
+    if not installed_path.is_file():
+        return [f"configured filing-fetch root lacks scripts/filing_fetch_client.py: {filing}"]
     client = ROOT / "scripts" / "filing_fetch_client.py"
     canonical = client.read_text(encoding="utf-8") if client.is_file() else ""
-    installed = (filing / "scripts" / "filing_fetch_client.py").read_text(
-        encoding="utf-8"
-    )
+    installed = installed_path.read_text(encoding="utf-8")
     if canonical and canonical != installed:
         return ["filing-fetch client contract drifted from revenue's copy"]
     return []
@@ -147,13 +171,17 @@ def check_manifest_drift() -> list[str]:
     return []
 
 
-def patrol() -> list[dict]:
+def patrol(
+    *,
+    company_wiki_root: Path | None = None,
+    filing_fetch_root: Path | None = None,
+) -> list[dict]:
     checks = {
         "version": check_version_drift,
         "installation": check_installation_drift,
-        "config": check_config_drift,
+        "config": lambda: check_config_drift(company_wiki_root),
         "docs": check_doc_drift,
-        "dependencies": check_dependency_drift,
+        "dependencies": lambda: check_dependency_drift(filing_fetch_root),
         "schema": check_schema_drift,      # ZR-907
         "manifest": check_manifest_drift,  # ZR-907
     }
@@ -165,14 +193,47 @@ def patrol() -> list[dict]:
 
 
 def main() -> int:
-    try:
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    except (AttributeError, ValueError):  # pragma: no cover - non-reconfigurable
-        pass
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is not None:
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):  # pragma: no cover - non-reconfigurable
+            pass
     parser = argparse.ArgumentParser(description="Drift patrol (R6.4)")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument(
+        "--company-wiki-root",
+        type=Path,
+        default=None,
+        help=f"explicit company-wiki checkout root (or set {ENV_COMPANY_WIKI_ROOT})",
+    )
+    parser.add_argument(
+        "--filing-fetch-root",
+        type=Path,
+        default=None,
+        help=f"explicit filing-fetch checkout root (or set {ENV_FILING_FETCH_ROOT})",
+    )
+    parser.add_argument(
+        "--require-siblings",
+        action="store_true",
+        help="fail fast if company-wiki or filing-fetch root is not explicitly configured",
+    )
     args = parser.parse_args()
-    results = patrol()
+    if args.require_siblings:
+        try:
+            wiki = _resolve_optional_root(args.company_wiki_root, ENV_COMPANY_WIKI_ROOT)
+            filing = _resolve_optional_root(args.filing_fetch_root, ENV_FILING_FETCH_ROOT)
+        except SettingsError as exc:
+            parser.error(str(exc))
+        if wiki is None or filing is None:
+            parser.error(
+                f"--require-siblings requires both --company-wiki-root/{ENV_COMPANY_WIKI_ROOT} "
+                f"and --filing-fetch-root/{ENV_FILING_FETCH_ROOT}"
+            )
+    results = patrol(
+        company_wiki_root=args.company_wiki_root,
+        filing_fetch_root=args.filing_fetch_root,
+    )
     problems = [entry for entry in results if entry["problems"]]
     if args.json:
         print(json.dumps({"ok": not problems, "results": results}, indent=2, sort_keys=True))

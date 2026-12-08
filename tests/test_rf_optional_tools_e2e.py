@@ -168,6 +168,7 @@ def isolated_rf(tmp_path_factory) -> Path:
         "scripts/rf_forecast/common/owner_atomic_io.py",
         "scripts/rf_forecast/common/owner_file_lock.py",
         "scripts/rf_forecast/common/runtime_layout.py",
+        "scripts/rf_forecast/common/settings.py",
         "scripts/rf_forecast/observability/__init__.py",
         "scripts/rf_forecast/observability/rf_cli_feedback.py",
         "scripts/rf_forecast/observability/rf_feedback_outbox.py",

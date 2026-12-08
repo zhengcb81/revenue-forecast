@@ -13,6 +13,7 @@ import gzip
 import json
 from pathlib import Path
 import sys
+from typing import TYPE_CHECKING
 
 ROOT = Path(__file__).resolve().parents[2]
 for entry in (str(ROOT), str(ROOT / "scripts"), str(ROOT / "tools")):
@@ -21,7 +22,7 @@ for entry in (str(ROOT), str(ROOT / "scripts"), str(ROOT / "tools")):
 
 from rf_forecast.sources.company_wiki_narrative_contracts import NarrativeTransportError  # noqa: E402
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from . import audit  # noqa: E402
 else:  # run as a plain script: python tools/narrative_adoption_audit/cli.py
     from narrative_adoption_audit import audit  # noqa: E402

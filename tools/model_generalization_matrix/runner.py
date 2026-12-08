@@ -211,6 +211,8 @@ def _run_conversion_scaling(
     # the hand oracle is value x (input scale / engine scale).
     in_u = d.get("input_unit") or d.get("unit")
     eng_u = d.get("engine_unit")
+    if not isinstance(in_u, str):
+        raise TypeError(f"input_unit must be str, got {type(in_u).__name__}")
     if eng_u is None and "scale" in d:
         eng_u = {
             "rmb_100m": "rmb_million",
@@ -218,6 +220,8 @@ def _run_conversion_scaling(
             "usd_million": "usd_thousand",
             "usd_thousand": "usd_million",
         }[in_u]
+    if not isinstance(eng_u, str):
+        raise TypeError(f"engine_unit must be str, got {type(eng_u).__name__}")
     try:
         out = engine.convert_input_quantity_strict(
             value, input_unit=in_u, engine_unit=eng_u
@@ -809,6 +813,8 @@ def _run_support(spec: C.CaseSpec, engine: NativeEngine, res: CaseResult) -> Cas
 def _run_shock_pair(
     spec: C.CaseSpec, engine: NativeEngine, res: CaseResult
 ) -> CaseResult:
+    if spec.build_baseline is None:
+        raise ValueError(f"shock_pair case {spec.case_id} requires build_baseline")
     base_data, base_observe = spec.build_baseline()
     base_data = copy.deepcopy(base_data)
     base_result = engine.run_forecast(base_data)

@@ -28,6 +28,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 AS_OF_FALLBACK = "2026-09-30"
 
@@ -204,7 +205,7 @@ def _preset_artifacts_and_receipts(
         derived = config_path.parent.parent / "derived"
         con = sqlite3.connect(str(catalog_path))
         con.row_factory = sqlite3.Row
-        evidence = {"documents": [], "artifacts": 0, "receipts": 0}
+        evidence: dict[str, Any] = {"documents": [], "artifacts": 0, "receipts": 0}
         try:
             for doc in docs.values():
                 row = con.execute(

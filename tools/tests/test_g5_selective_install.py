@@ -23,25 +23,34 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 
+import sync_installations  # noqa: E402
 from sync_installations import (  # noqa: E402
+    INSTALL_MANIFEST_FILE,
     PLAN_SCHEMA,
     RESULT_SCHEMA,
     SKILL_NAME,
     ScopeError,
     apply_target,
+    check_target,
+    default_destinations,
     installable_files,
     installation_diff,
+    main as sync_main,
+    orphan_files,
     plan_target,
+    read_install_manifest,
     resolve_file_scope,
     sync_installation,
 )
@@ -1019,3 +1028,256 @@ def test_e2e_three_tmp_roots_plan_apply_idempotence_and_recovery(
         for item in child_paths
         if item
     )
+
+
+# ---------------------------------------------------------------------------
+# RF-02: 4 targets, lazy Path.home(), idempotent zero-write re-sync, orphans
+# ---------------------------------------------------------------------------
+
+
+def test_rf02_four_default_targets_clean_dir_sync_and_idempotent_resync(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    canonical = _skill(tmp_path / "canonical", "v1")
+    fake_home = tmp_path / "clean-home"
+    fake_home.mkdir()
+
+    targets = default_destinations(home=fake_home)
+    assert targets == (
+        fake_home / ".agents" / "skills",
+        fake_home / ".claude" / "skills",
+        fake_home / ".codex" / "skills",
+        fake_home / ".gemini" / "config" / "skills",
+    )
+
+    dest_args = [item for dest in targets for item in ("--destination", str(dest))]
+    first = _cli("--canonical", str(canonical), *dest_args, "--apply", "--json")
+    assert first.returncode == 0, first.stderr
+    payload = json.loads(first.stdout)
+    assert payload["status"] == "completed"
+    assert len(payload["targets"]) == 4
+    for dest, entry in zip(targets, payload["targets"]):
+        assert entry["remaining_selected_drift"] == 0
+        assert entry["orphans"] == []
+        assert (dest / SKILL_NAME / INSTALL_MANIFEST_FILE).is_file()
+
+    # Re-sync must perform zero writes and keep every byte + mtime untouched.
+    before = [_snapshot(dest) for dest in targets]
+    replacements: list[str] = []
+    real_replace = os.replace
+
+    def spy_replace(src, dst):
+        replacements.append(str(dst))
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", spy_replace)
+    for dest in targets:
+        res = sync_installation(canonical, dest)
+        assert res["written"] == []
+        assert res["orphans"] == []
+        assert res["remaining_selected_drift"] == 0
+    assert replacements == []
+    assert [_snapshot(dest) for dest in targets] == before
+
+
+def test_rf02_explicit_destination_never_calls_path_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    canonical = _skill(tmp_path / "canonical", "v1")
+    destination = tmp_path / "explicit-skills"
+
+    def fail_home() -> Path:
+        raise RuntimeError("Path.home() must not be called when --destination is explicit")
+
+    monkeypatch.setattr(Path, "home", staticmethod(fail_home))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "sync_installations.py",
+            "--canonical",
+            str(canonical),
+            "--destination",
+            str(destination),
+            "--apply",
+            "--json",
+        ],
+    )
+    assert sync_main() == 0
+    assert (destination / SKILL_NAME / "SKILL.md").is_file()
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "sync_installations.py",
+            "--canonical",
+            str(canonical),
+            "--destination",
+            str(destination),
+            "--plan",
+        ],
+    )
+    assert sync_main() == 0
+
+
+def test_rf02_orphan_drift_detects_retired_managed_files_without_touching_user_files(
+    tmp_path: Path,
+) -> None:
+    canonical = _skill(tmp_path / "canonical", "v1")
+    (canonical / "scripts" / "retired_helper.py").write_text("OLD = 1\n", encoding="utf-8")
+    (canonical / "config" / "retired_config.json").write_text('{"old": true}\n', encoding="utf-8")
+    destination = tmp_path / "skills"
+
+    sync_installation(canonical, destination)
+    target = destination / SKILL_NAME
+    assert (target / INSTALL_MANIFEST_FILE).is_file()
+
+    # Add user-owned files & credentials that must never be flagged or touched.
+    user_local = target / "config" / "user_local.json"
+    user_local.write_text('{"api_key": "local"}\n', encoding="utf-8")
+    output_dir = target / "output"
+    output_dir.mkdir()
+    output_file = output_dir / "forecast.json"
+    output_file.write_text('{"keep": true}\n', encoding="utf-8")
+    notes = target / "NOTES.md"
+    notes.write_text("user notes\n", encoding="utf-8")
+
+    # Retire the two managed files from canonical.
+    (canonical / "scripts" / "retired_helper.py").unlink()
+    (canonical / "config" / "retired_config.json").unlink()
+
+    expected_orphans = ["config/retired_config.json", "scripts/retired_helper.py"]
+    assert orphan_files(canonical, destination) == expected_orphans
+    assert installation_diff(canonical, destination) == expected_orphans
+
+    checked = check_target(canonical, destination)
+    assert checked["orphans"] == expected_orphans
+    assert checked["drifted"] == expected_orphans
+    assert checked["remaining_selected_drift"] == 2
+
+    cli_check = _cli(
+        "--canonical", str(canonical), "--destination", str(destination), "--json",
+    )
+    assert cli_check.returncode == 1
+    cli_entry = json.loads(cli_check.stdout)["targets"][0]
+    assert cli_entry["orphans"] == expected_orphans
+    assert cli_entry["remaining_selected_drift"] == 2
+
+    # User configs/credentials/output/notes are untouched and never flagged.
+    assert user_local.read_text(encoding="utf-8") == '{"api_key": "local"}\n'
+    assert output_file.read_text(encoding="utf-8") == '{"keep": true}\n'
+    assert notes.read_text(encoding="utf-8") == "user notes\n"
+
+
+def test_rf02_dir_exposes_lazy_default_destinations() -> None:
+    assert "DEFAULT_DESTINATIONS" in dir(sync_installations)
+
+
+def test_rf02_full_cli_apply_seeds_manifest_once_without_rewriting_matching_files(
+    tmp_path: Path,
+) -> None:
+    canonical = _skill(tmp_path / "canonical", "same")
+    destination = tmp_path / "skills"
+    target = _skill(destination / SKILL_NAME, "same")
+    assert not (target / INSTALL_MANIFEST_FILE).exists()
+
+    installed_skill_md = target / "SKILL.md"
+    stale = (canonical / "SKILL.md").stat().st_mtime - 5000.0
+    os.utime(installed_skill_md, (stale, stale))
+    before_mtime = installed_skill_md.stat().st_mtime_ns
+
+    first = _cli(
+        "--canonical", str(canonical), "--destination", str(destination), "--apply", "--json",
+    )
+    assert first.returncode == 0, first.stderr
+    first_entry = json.loads(first.stdout)["targets"][0]
+    assert first_entry["status"] == "completed"
+    assert first_entry["written"] == []
+    assert installed_skill_md.stat().st_mtime_ns == before_mtime
+    assert (target / INSTALL_MANIFEST_FILE).is_file()
+
+    # Repeat full --apply writes zero bytes and touches zero mtimes.
+    snapshot_after_seed = _snapshot(destination)
+    second = _cli(
+        "--canonical", str(canonical), "--destination", str(destination), "--apply", "--json",
+    )
+    assert second.returncode == 0, second.stderr
+    assert _snapshot(destination) == snapshot_after_seed
+
+
+def test_rf02_manifest_symlink_rejected_and_apply_records_structured_write_error(
+    tmp_path: Path, try_symlink, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    canonical = _skill(tmp_path / "canonical", "v2")
+    destination = tmp_path / "skills"
+    target = _skill(destination / SKILL_NAME, "v1")
+    outside = tmp_path / "outside-manifest.json"
+    outside.write_text(
+        json.dumps({"schema": "rf-install-manifest/1", "skill": SKILL_NAME, "managed_files": ["SKILL.md"]}),
+        encoding="utf-8",
+    )
+    manifest_path = target / INSTALL_MANIFEST_FILE
+    real_lstat = os.lstat
+    created_symlink = bool(try_symlink(manifest_path, outside))
+    if not created_symlink:
+        manifest_path.write_text(outside.read_text(encoding="utf-8"), encoding="utf-8")
+
+    if not created_symlink:
+        def fake_lstat(path: os.PathLike[str] | str) -> object:
+            if Path(os.fspath(path)) == manifest_path:
+                return SimpleNamespace(st_mode=stat.S_IFLNK | 0o777, st_file_attributes=0)
+            return real_lstat(path)
+
+        monkeypatch.setattr(sync_installations.os, "lstat", fake_lstat)
+
+    assert read_install_manifest(target) is None
+
+    plan = plan_target(canonical, destination)
+    result = apply_target(canonical, destination, plan, seed_manifest=True)
+    assert result["status"] in ("partial", "failed")
+    assert any(
+        item["path"] == INSTALL_MANIFEST_FILE and item["reason"] == "write_error"
+        for item in result["failed"]
+    )
+    # Outside symlink target was never overwritten.
+    assert "SKILL.md" in outside.read_text(encoding="utf-8")
+
+
+def test_rf02_orphan_detection_handles_dangling_symlink_and_blocks_escaping_dir(
+    tmp_path: Path, directory_link, try_symlink, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    canonical = _skill(tmp_path / "canonical", "v1")
+    (canonical / "scripts" / "retired_link.py").write_text("X = 1\n", encoding="utf-8")
+    (canonical / "config" / "retired_escape.json").write_text("{}\n", encoding="utf-8")
+    destination = tmp_path / "skills"
+    sync_installation(canonical, destination)
+    target = destination / SKILL_NAME
+
+    # Retire both from canonical.
+    (canonical / "scripts" / "retired_link.py").unlink()
+    (canonical / "config" / "retired_escape.json").unlink()
+
+    # 1. Replace scripts/retired_link.py with a dangling symlink inside target.
+    dangling = target / "scripts" / "retired_link.py"
+    dangling.unlink()
+    real_lstat = os.lstat
+    created_dangling = bool(try_symlink(dangling, tmp_path / "nonexistent-target.py"))
+
+    # 2. Replace target/config with an escaping directory link pointing outside target.
+    outside_cfg = tmp_path / "outside-config"
+    outside_cfg.mkdir()
+    (outside_cfg / "retired_escape.json").write_text('{"secret": true}\n', encoding="utf-8")
+    shutil.rmtree(target / "config")
+    directory_link(target / "config", outside_cfg)
+
+    if not created_dangling:
+        def fake_lstat(path: os.PathLike[str] | str) -> object:
+            if Path(os.fspath(path)) == dangling:
+                return SimpleNamespace(st_mode=stat.S_IFLNK | 0o777, st_file_attributes=0)
+            return real_lstat(path)
+
+        monkeypatch.setattr(sync_installations.os, "lstat", fake_lstat)
+
+    # Dangling symlink inside target IS detected as an orphan; escaping config dir is NOT dereferenced.
+    assert orphan_files(canonical, destination) == ["scripts/retired_link.py"]

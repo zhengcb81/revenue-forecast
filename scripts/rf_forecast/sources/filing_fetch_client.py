@@ -22,9 +22,21 @@ from rf_forecast.observability.rf_cli_feedback import observe_startup
 
 from rf_forecast.observability.rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observed_entry
 from rf_forecast.common.runtime_layout import runtime_directory
+from rf_forecast.common.settings import (
+    DEFAULT_FILING_EXIT_GRACE_SECONDS,
+    DEFAULT_FILING_TIMEOUT_SECONDS,
+    ENV_FILING_EXIT_GRACE_SECONDS,
+    ENV_FILING_FETCH_ROOT,
+    ENV_FILING_TIMEOUT_SECONDS,
+    ENV_STATEMENT_TIMEOUT_SECONDS,
+    RFSettings,
+    SettingsError,
+    parse_optional_path,
+    parse_strict_float,
+)
+from rf_forecast.common.strict_json import PathLeakError, check_pathless
 
 import json
-import math
 import os
 import re
 import subprocess
@@ -114,6 +126,64 @@ def load_filing_fetch_root(*, config_path: Path | None = None) -> Path:
     return _public_entry("fetch_filing.py", config_path=config_path).parent.parent
 
 
+def _env_filing_fetch_root() -> Path | None:
+    """Resolve an optional RF_FILING_FETCH_ROOT override, failing closed if invalid."""
+    raw = os.environ.get(ENV_FILING_FETCH_ROOT)
+    if raw is None or raw == "":
+        return None
+    try:
+        root = parse_optional_path(raw, name=ENV_FILING_FETCH_ROOT, must_be_absolute=True)
+    except SettingsError as exc:
+        raise _ClientError(str(exc), error_code="config_error", retryable=False) from exc
+    if root is None:
+        return None
+    try:
+        resolved = root.resolve(strict=True)
+    except OSError as exc:
+        raise _ClientError(
+            f"configured {ENV_FILING_FETCH_ROOT} does not exist: {root}",
+            error_code="config_error",
+            retryable=False,
+        ) from exc
+    if not resolved.is_dir():
+        raise _ClientError(
+            f"configured {ENV_FILING_FETCH_ROOT} must be a directory",
+            error_code="config_error",
+            retryable=False,
+        )
+    return resolved
+
+
+def _resolve_user_profile() -> str:
+    profile = os.environ.get("USERPROFILE")
+    if profile:
+        return profile
+    try:
+        return str(Path.home())
+    except RuntimeError as exc:
+        raise _ClientError(
+            "cannot expand ${USER_PROFILE}: USERPROFILE/HOME is not set",
+            error_code="config_error",
+            retryable=False,
+        ) from exc
+
+
+def _expand_root_tokens(configured: str) -> str:
+    def _replace_token(match: re.Match[str]) -> str:
+        if match.group(1) == "SKILL_ROOT":
+            return str(_SKILL_ROOT)
+        return _resolve_user_profile()
+
+    expanded = re.sub(r"\$\{(SKILL_ROOT|USER_PROFILE)\}", _replace_token, configured)
+    if "${" in expanded:
+        raise _ClientError(
+            f"unsupported token in filing_fetch_root: {configured}",
+            error_code="config_error",
+            retryable=False,
+        )
+    return expanded
+
+
 def _configured_root(config_path: Path | None) -> Path:
     """Resolve the caller's configured tool root independently of its operations."""
     if config_path is not None and not isinstance(config_path, Path):
@@ -121,7 +191,7 @@ def _configured_root(config_path: Path | None) -> Path:
     selected = config_path or _DEFAULT_FILING_FETCH_CONFIG
     try:
         selected = selected.expanduser().resolve(strict=True)
-    except OSError as exc:
+    except (OSError, RuntimeError) as exc:
         raise _ClientError(
             f"filing-fetch config does not exist: {selected}",
             error_code="config_error",
@@ -173,20 +243,15 @@ def _configured_root(config_path: Path | None) -> Path:
             error_code="config_error",
             retryable=False,
         )
-    tokens = {
-        "SKILL_ROOT": str(_SKILL_ROOT),
-        "USER_PROFILE": os.environ.get("USERPROFILE") or str(Path.home()),
-    }
-    expanded = re.sub(
-        r"\$\{(SKILL_ROOT|USER_PROFILE)\}", lambda m: tokens[m.group(1)], configured
-    )
-    if "${" in expanded:
+    expanded = _expand_root_tokens(configured)
+    try:
+        root = Path(expanded).expanduser()
+    except RuntimeError as exc:
         raise _ClientError(
-            f"unsupported token in filing_fetch_root: {configured}",
+            f"cannot expand home directory in filing_fetch_root: {configured}",
             error_code="config_error",
             retryable=False,
-        )
-    root = Path(expanded).expanduser()
+        ) from exc
     if not root.is_absolute():
         raise _ClientError(
             "filing-fetch config filing_fetch_root must be absolute after "
@@ -211,7 +276,7 @@ def _configured_root(config_path: Path | None) -> Path:
     return resolved
 
 
-_FILING_FETCH_EXIT_GRACE_SECONDS = 10.0
+_FILING_FETCH_EXIT_GRACE_SECONDS = DEFAULT_FILING_EXIT_GRACE_SECONDS
 _STATEMENTS_REQUEST = "financial-statements-request/1"
 STATEMENTS_RESPONSE = "financial-statements-response/1"
 _STATEMENTS_SUCCESS = ("complete", "partial", "not_found", "unavailable")
@@ -220,7 +285,12 @@ _STATEMENTS_SUCCESS = ("complete", "partial", "not_found", "unavailable")
 def _public_entry(
     script_name: str, *, root: Path | None = None, config_path: Path | None = None,
 ) -> Path:
-    selected_root = root.resolve() if root is not None else _configured_root(config_path)
+    if root is not None:
+        selected_root = root.resolve()
+    elif config_path is not None:
+        selected_root = _configured_root(config_path)
+    else:
+        selected_root = _env_filing_fetch_root() or _configured_root(None)
     entry = selected_root / "scripts" / script_name
     if not entry.is_file():
         raise _ClientError(
@@ -267,10 +337,47 @@ def _statement_result(exit_code: int, stdout: bytes, stderr: bytes) -> Statement
     return _statement_error("upstream_error", "invalid_statement_response")
 
 
+def _scoped_timeout_env(
+    primary_env: str, timeout_seconds: float | None,
+) -> tuple[dict[str, str], bool]:
+    scoped: dict[str, str] = {}
+    if timeout_seconds is None and primary_env in os.environ:
+        scoped[primary_env] = os.environ[primary_env]
+    raw_grace = os.environ.get(ENV_FILING_EXIT_GRACE_SECONDS)
+    has_grace = bool(raw_grace)
+    if has_grace and raw_grace is not None:
+        scoped[ENV_FILING_EXIT_GRACE_SECONDS] = raw_grace
+    return scoped, has_grace
+
+
+def _statement_timeouts(timeout_seconds: float | None) -> tuple[float, float]:
+    scoped, has_grace = _scoped_timeout_env(ENV_STATEMENT_TIMEOUT_SECONDS, timeout_seconds)
+    settings = RFSettings.from_env(scoped)
+    effective = (
+        settings.statement_timeout_seconds
+        if timeout_seconds is None
+        else parse_strict_float(timeout_seconds, name="timeout_seconds", strictly_positive=True)
+    )
+    grace = settings.filing_exit_grace_seconds if has_grace else _FILING_FETCH_EXIT_GRACE_SECONDS
+    return effective, grace
+
+
+def _filing_timeouts(timeout_seconds: float | None) -> tuple[float, float]:
+    scoped, has_grace = _scoped_timeout_env(ENV_FILING_TIMEOUT_SECONDS, timeout_seconds)
+    settings = RFSettings.from_env(scoped)
+    effective = (
+        settings.filing_timeout_seconds
+        if timeout_seconds is None
+        else parse_strict_float(timeout_seconds, name="timeout_seconds", strictly_positive=True)
+    )
+    grace = settings.filing_exit_grace_seconds if has_grace else _FILING_FETCH_EXIT_GRACE_SECONDS
+    return effective, grace
+
+
 def request_financial_statements(
     request: dict[str, Any],
     *,
-    timeout_seconds: float = 300.0,
+    timeout_seconds: float | None = None,
     filing_fetch_root: Path | None = None,
     filing_fetch_root_config: Path | None = None,
     company_wiki_config: Path | None = None,
@@ -278,7 +385,9 @@ def request_financial_statements(
     """Read the FF-owned wire value without interpreting statement rows or periods."""
     if request.get("schema_version") != _STATEMENTS_REQUEST:
         return _statement_error("request_error", "invalid_statement_request_schema")
-    if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+    try:
+        effective_timeout, exit_grace = _statement_timeouts(timeout_seconds)
+    except SettingsError:
         return _statement_error("request_error", "invalid_statement_timeout")
     try:
         script = _public_entry(
@@ -291,13 +400,13 @@ def request_financial_statements(
         body = canonical_bytes(payload)
     except (TypeError, ValueError, UnicodeError, RecursionError):
         return _statement_error("request_error", "invalid_statement_request")
-    command = [sys.executable, "-B", str(script), "--timeout-seconds", str(timeout_seconds)]
+    command = [sys.executable, "-B", str(script), "--timeout-seconds", str(effective_timeout)]
     if company_wiki_config is not None:
         command.extend(["--config", str(company_wiki_config.resolve())])
     try:
         completed = run_bounded(
             command, body, stdout_limit=None, stderr_limit=None,
-            timeout_seconds=timeout_seconds + _FILING_FETCH_EXIT_GRACE_SECONDS,
+            timeout_seconds=effective_timeout + exit_grace,
         )
     except NarrativeTransportError as exc:
         return _statement_error("upstream_error", exc.reason)
@@ -330,7 +439,7 @@ def resolve_filing_result(
     request: dict[str, Any],
     *,
     allow_download: bool = False,
-    timeout_seconds: float = 900.0,
+    timeout_seconds: float | None = None,
     filing_fetch_root: Path | None = None,
     company_wiki_config: Path | None = None,
     source_ref_v2: bool = False,
@@ -341,6 +450,10 @@ def resolve_filing_result(
     ``_ClientError`` carrying the upstream status / error_code / retryable /
     candidates when filing-fetch fails.
     """
+    try:
+        effective_timeout, exit_grace = _filing_timeouts(timeout_seconds)
+    except SettingsError as exc:
+        raise _ClientError(str(exc), error_code="config_error", retryable=False) from exc
     root = filing_fetch_root or load_filing_fetch_root()
     script = root / "scripts" / "fetch_filing.py"
     if not script.is_file():
@@ -355,7 +468,7 @@ def resolve_filing_result(
         cmd.append("--source-ref-v2")
     if company_wiki_config is not None:
         cmd.extend(["--config", str(company_wiki_config)])
-    cmd.extend(["--timeout-seconds", str(timeout_seconds)])
+    cmd.extend(["--timeout-seconds", str(effective_timeout)])
     environment = dict(os.environ)
     environment["PYTHONUTF8"] = "1"
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -364,7 +477,7 @@ def resolve_filing_result(
             cmd,
             input=json.dumps(request, ensure_ascii=False).encode("utf-8"),
             capture_output=True,
-            timeout=timeout_seconds + _FILING_FETCH_EXIT_GRACE_SECONDS,
+            timeout=effective_timeout + exit_grace,
             cwd=root,
             env=environment,
             check=False,
@@ -447,16 +560,10 @@ def resolve_filing_result(
 
 def _validate_pathless_result(value: Any) -> None:
     """The v2 result has no storage locations; usage stays producer-owned."""
-    if isinstance(value, dict):
-        forbidden = {"path", "canonical_path", "relative_path", "storage_path",
-                     "canonical_location_id", "root_path", "filesystem_path"}
-        if forbidden & set(value):
-            raise _ClientError("filing-fetch v2 result contains a storage location")
-        for child in value.values():
-            _validate_pathless_result(child)
-    elif isinstance(value, list):
-        for child in value:
-            _validate_pathless_result(child)
+    try:
+        check_pathless(value, check_string_values=False)
+    except PathLeakError as exc:
+        raise _ClientError("filing-fetch v2 result contains a storage location") from exc
 
 
 def select_filing(result: dict[str, Any]) -> dict[str, Any]:
@@ -473,7 +580,7 @@ def select_filing(result: dict[str, Any]) -> dict[str, Any]:
 
 def resolve_filing(
     request: dict[str, Any], *, allow_download: bool = False,
-    timeout_seconds: float = 900.0, filing_fetch_root: Path | None = None,
+    timeout_seconds: float | None = None, filing_fetch_root: Path | None = None,
     company_wiki_config: Path | None = None, source_ref_v2: bool = False,
 ) -> dict[str, Any]:
     """Compatibility API: return only the selected capture-ready filing."""
@@ -601,8 +708,11 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
     parser.add_argument(
         "--timeout-seconds",
         type=float,
-        default=900.0,
-        help="Overall deadline forwarded to filing-fetch (default: 900).",
+        default=None,
+        help=(
+            f"Overall deadline forwarded to filing-fetch "
+            f"(default: {ENV_FILING_TIMEOUT_SECONDS} or {DEFAULT_FILING_TIMEOUT_SECONDS})."
+        ),
     )
     parser.add_argument(
         "--filing-fetch-root",

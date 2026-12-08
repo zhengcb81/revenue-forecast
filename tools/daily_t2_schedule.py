@@ -6,13 +6,15 @@ pins use the CWP public verifier. Existing daily ledgers still load normally.
 
 from __future__ import annotations
 
-if __package__:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import cli_bootstrap
 else:
     from rf_owner_runtime import cli_bootstrap
 
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import (DiagnosticParser, Invocation, exit_cli, observed_entry,
                                   record_local_error, traceback_facts, warn_local_failure)
 else:
@@ -25,13 +27,15 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
-if __package__:
-    from .daily_t2_runner import DEFAULT_CONFIG, DEFAULT_REPORT_ROOT
+if TYPE_CHECKING or __package__:
+    from .daily_t2_runner import DEFAULT_REPORT_ROOT, resolve_catalog_config
 else:
-    from daily_t2_runner import DEFAULT_CONFIG, DEFAULT_REPORT_ROOT
+    from daily_t2_runner import DEFAULT_REPORT_ROOT, resolve_catalog_config
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+from rf_forecast.common.settings import ENV_CWP_CATALOG_CONFIG  # noqa: E402
 from rf_forecast.observability.rf_assurance_history import AssuranceRun, get_run, path_reference, show_run, write_json  # noqa: E402
 
 RUNNER = PROJECT_ROOT / "tools" / "daily_t2_runner.py"
@@ -191,7 +195,7 @@ def run_daily(
     report = _read_runner_report(report_path)
     ok, outcome, detail = run_outcome(proc, report)
     exit_code = 0 if ok else proc.returncode or 1
-    diagnostic = {"owner_exit_code": proc.returncode, "report_available": report is not None}
+    diagnostic: dict[str, Any] = {"owner_exit_code": proc.returncode, "report_available": report is not None}
     if causes:
         diagnostic["cause_chain"] = causes
     elif report is not None:
@@ -278,7 +282,11 @@ def task_status() -> tuple[str, str]:
     return query_task_status(TASK_NAME)
 
 
-def cmd_register(_args: argparse.Namespace) -> int:
+def _ps_single_quoted(text: str) -> str:
+    return text.replace("'", "''")
+
+
+def cmd_register(args: argparse.Namespace | None) -> int:
     """Register via PowerShell Register-ScheduledTask (no password prompt).
 
     ``schtasks /create /ru SYSTEM`` without ``/rp`` pops a credential dialog
@@ -295,10 +303,18 @@ def cmd_register(_args: argparse.Namespace) -> int:
     powers the machine off overnight — StartWhenAvailable fires the missed
     daily run once when the machine is next turned on, without the
     multiple-runs-per-day risk of a bare boot trigger).
+
+    Pass ``--config PATH`` to forward the company-wiki catalog config explicitly
+    into the SYSTEM scheduled-task action; if omitted, machine-level
+    ``RF_CWP_CATALOG_CONFIG`` must be configured for the SYSTEM account.
     """
+    action_arg = f'"{Path(__file__).resolve()}" run-daily'
+    explicit_config = getattr(args, "config", None)
+    if explicit_config is not None:
+        action_arg += f' --config "{Path(explicit_config).resolve()}"'
     script = (
         "$action = New-ScheduledTaskAction -Execute "
-        f"'{sys.executable}' -Argument '\"{Path(__file__).resolve()}\" run-daily'; "
+        f"'{_ps_single_quoted(sys.executable)}' -Argument '{_ps_single_quoted(action_arg)}'; "
         "$trigger = New-ScheduledTaskTrigger -Daily -At 22:00; "
         "$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' "
         "-LogonType ServiceAccount -RunLevel Highest; "
@@ -356,22 +372,42 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--alerts", type=Path, default=DEFAULT_ALERTS)
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run-daily")
-    run.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    run.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help=f"company-wiki source_catalog.yaml (or set {ENV_CWP_CATALOG_CONFIG})",
+    )
     run.add_argument("--report-root", type=Path, default=DEFAULT_REPORT_ROOT)
     run.add_argument("--source-ref", action="append", type=Path, default=[])
     sub.add_parser("get-run", help="read from the RF assurance history").add_argument("--run-id")
-    for name in ("register", "unregister", "query", "verify"):
+    reg = sub.add_parser("register")
+    reg.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help=(
+            f"company-wiki source_catalog.yaml forwarded to run-daily "
+            f"(else requires machine-level {ENV_CWP_CATALOG_CONFIG})"
+        ),
+    )
+    for name in ("unregister", "query", "verify"):
         sub.add_parser(name)
     return parser
 
 
 @observed_entry
 def main(*, runtime: Invocation) -> int:
-    args = build_parser().parse_args()
+    parser = build_parser()
+    args = parser.parse_args()
     runtime.note_operation(args.command, external_work_possible=args.command in {"register", "unregister"})
     if args.command == "run-daily":
+        try:
+            config = resolve_catalog_config(args.config)
+        except ValueError as exc:
+            parser.error(str(exc))
         return run_daily(
-            args.config, args.report_root, args.ledger, args.alerts,
+            config, args.report_root, args.ledger, args.alerts,
             source_ref_files=tuple(args.source_ref),
         )
     if args.command == "get-run":

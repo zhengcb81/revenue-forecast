@@ -8,7 +8,6 @@ bytes, receipt, identity, period and information date before use by RF.
 from __future__ import annotations
 
 from datetime import date
-import json
 import math
 import os
 from pathlib import Path
@@ -17,6 +16,8 @@ import subprocess
 import sys
 from typing import Any
 
+from rf_forecast.common.settings import DEFAULT_NARRATIVE_TIMEOUT_SECONDS
+from rf_forecast.common.strict_json import StrictJsonError, loads_strict_object
 from rf_forecast.contracts.company_wiki_original import (
     OriginalProvenanceError, VerifiedOriginalRead, verify_original_read,
 )
@@ -47,29 +48,11 @@ class SourceVersionTransportError(RuntimeError):
 
 
 
-def _unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise SourceVersionTransportError("duplicate JSON key in source receipt")
-        result[key] = value
-    return result
-
-def _reject_nonfinite(_value: str) -> None:
-    raise SourceVersionTransportError("nonfinite JSON number in source receipt")
-
-
 def _one_json_line(raw: bytes) -> dict[str, Any]:
     try:
-        decoded = raw.decode("utf-8", errors="strict")
-        value = json.loads(
-            decoded, object_pairs_hook=_unique_pairs, parse_constant=_reject_nonfinite,
-        )
-    except (UnicodeError, json.JSONDecodeError) as exc:
-        raise SourceVersionTransportError("source receipt is not valid UTF-8 JSON") from exc
-    if not isinstance(value, dict):
-        raise SourceVersionTransportError("source receipt must be a JSON object")
-    return value
+        return loads_strict_object(raw)
+    except StrictJsonError as exc:
+        raise SourceVersionTransportError(str(exc)) from exc
 
 
 def _valid_sha256(value: Any) -> bool:
@@ -216,7 +199,7 @@ def validate_source_reader_receipt_version(value: Any) -> str:
 def open_source_version_v2(
     *, source_ref: dict[str, Any], catalog_config: Path,
     as_of_date: str, expected_fiscal_year: int | None,
-    timeout_seconds: float = 30.0, source_reader_receipt_version: str = "2.1",
+    timeout_seconds: float = DEFAULT_NARRATIVE_TIMEOUT_SECONDS, source_reader_receipt_version: str = "2.1",
     reader_command: tuple[str, ...] | None = None, reverify_bytes: bool = False,
 ) -> VerifiedOriginalRead:
     """Return one immutable verified read; historical tuple unpack remains supported."""

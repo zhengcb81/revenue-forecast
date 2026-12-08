@@ -20,6 +20,16 @@ from typing import Any, Literal, get_args
 
 from rf_forecast.common.owner_atomic_io import native_path, open_regular_file, separate_partial_line
 from rf_forecast.common.owner_file_lock import OwnerFileLock
+from rf_forecast.common.settings import (
+    DEFAULT_LOG_BYTES,
+    DEFAULT_LOG_GENERATIONS,
+    DEFAULT_LOG_LOCK_WAIT_SECONDS,
+    ENV_LOCAL_DIAGNOSTICS_LOCK_WAIT,
+    ENV_LOCAL_DIAGNOSTICS_LOG_BYTES,
+    ENV_LOCAL_DIAGNOSTICS_LOG_GENERATIONS,
+    read_clamped_float,
+    read_clamped_int,
+)
 
 
 _TRACEBACK = "Traceback (most recent call last):"
@@ -68,27 +78,17 @@ def child_traceback_facts(stderr: str | None, *, source: str | None = None) -> l
 
 
 
-_LOG_BYTES = 1024 * 1024
-_LOG_LOCK_WAIT = 1.0
-_LOG_BYTES_ENV = "RF_LOCAL_DIAGNOSTICS_LOG_BYTES"
-_LOG_GENERATIONS = 3
-_LOG_GENERATIONS_ENV = "RF_LOCAL_DIAGNOSTICS_LOG_GENERATIONS"
-_LOG_LOCK_WAIT_ENV = "RF_LOCAL_DIAGNOSTICS_LOCK_WAIT"
-
-
-def _bounded_setting(name: str, default: float, minimum: float, maximum: float, cast):
-    """Read one operator knob, clamped so a bad value can never disable retention."""
-    raw = os.environ.get(name, "").strip()
-    try:
-        value = cast(raw)
-    except (TypeError, ValueError):
-        return default
-    return min(max(value, minimum), maximum)
+_LOG_BYTES = DEFAULT_LOG_BYTES
+_LOG_LOCK_WAIT = DEFAULT_LOG_LOCK_WAIT_SECONDS
+_LOG_BYTES_ENV = ENV_LOCAL_DIAGNOSTICS_LOG_BYTES
+_LOG_GENERATIONS = DEFAULT_LOG_GENERATIONS
+_LOG_GENERATIONS_ENV = ENV_LOCAL_DIAGNOSTICS_LOG_GENERATIONS
+_LOG_LOCK_WAIT_ENV = ENV_LOCAL_DIAGNOSTICS_LOCK_WAIT
 
 
 def log_limit_bytes() -> int:
     """Bounded rotation threshold; dense diagnostics may lower it deliberately."""
-    return int(_bounded_setting(_LOG_BYTES_ENV, _LOG_BYTES, 512, 64 * 1024 * 1024, int))
+    return read_clamped_int(_LOG_BYTES_ENV, _LOG_BYTES, 512, 64 * 1024 * 1024)
 
 
 def log_generations() -> int:
@@ -99,12 +99,12 @@ def log_generations() -> int:
     disk for longer local history, which is what the compliance rollover suite
     needs when it asks for at least five archives.
     """
-    return int(_bounded_setting(_LOG_GENERATIONS_ENV, _LOG_GENERATIONS, 2, 16, int))
+    return read_clamped_int(_LOG_GENERATIONS_ENV, _LOG_GENERATIONS, 2, 16)
 
 
 def log_lock_wait_seconds() -> float:
     """Bounded writer wait so a locked peer can never stall a business call."""
-    return _bounded_setting(_LOG_LOCK_WAIT_ENV, _LOG_LOCK_WAIT, 0.05, 30.0, float)
+    return read_clamped_float(_LOG_LOCK_WAIT_ENV, _LOG_LOCK_WAIT, 0.05, 30.0)
 
 # Disjoint folding tokens: horizontal whitespace vs newline breaks never overlap,
 # preventing catastrophic backtracking on repeated whitespace or escape sequences.

@@ -6,13 +6,13 @@ from datetime import datetime, timezone
 import hashlib
 import io
 import json
-import math
 import os
 from pathlib import Path
 import re
 import stat
 from typing import Any, cast
 
+from rf_forecast.common.strict_json import StrictJsonError, loads_strict_object
 from rf_forecast.sources.filing_upstream_cause import STAGES, validated_filing_fetch_failure
 from rf_forecast.catalog.report_catalog_common import CatalogError, require as _require
 
@@ -44,52 +44,10 @@ def matches_capture_path(value: Any, expected: Path) -> bool:
 
 
 def read_recorded_object(raw: bytes) -> dict:
-    def pairs(items):
-        result = {}
-        for key, value in items:
-            if key in result:
-                raise ValueError("duplicate JSON key")
-            result[key] = value
-        return result
-
-    def constant(_):
-        raise ValueError("non-finite JSON")
-
     try:
-        value = json.loads(
-            raw.decode("utf-8"), object_pairs_hook=pairs, parse_constant=constant
-        )
-    except (ValueError, UnicodeError, RecursionError) as exc:
-        raise CatalogError(
-            "research_evidence_invalid", "research evidence must be strict UTF-8 JSON"
-        ) from exc
-    _require(
-        isinstance(value, dict),
-        "research_evidence_invalid",
-        "research evidence must be an object",
-    )
-    pending = [value]
-    while pending:
-        item = pending.pop()
-        if isinstance(item, str):
-            try:
-                item.encode("utf-8", errors="strict")
-            except UnicodeError as exc:
-                raise CatalogError(
-                    "research_evidence_invalid",
-                    "research JSON text is not valid Unicode",
-                ) from exc
-        if isinstance(item, float):
-            _require(
-                math.isfinite(item),
-                "research_evidence_invalid",
-                "research JSON number is not finite",
-            )
-        if isinstance(item, dict):
-            pending.extend(entry for pair in item.items() for entry in pair)
-        elif isinstance(item, list):
-            pending.extend(item)
-    return value
+        return loads_strict_object(raw, reject_surrogates=True)
+    except StrictJsonError as exc:
+        raise CatalogError("research_evidence_invalid", str(exc)) from exc
 
 
 def read_timestamp(value: Any) -> datetime:

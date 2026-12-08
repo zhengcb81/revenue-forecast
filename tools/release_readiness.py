@@ -41,13 +41,15 @@ diagnostics. Run it from a checkout containing those runtime files.
 
 from __future__ import annotations
 
-if __package__:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import cli_bootstrap
 else:
     from rf_owner_runtime import cli_bootstrap
 
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import DiagnosticParser, Invocation, exit_cli, observed_entry
 else:
     from rf_owner_runtime import DiagnosticParser, Invocation, exit_cli, observed_entry
@@ -61,7 +63,14 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-if __package__:
+from rf_forecast.common.settings import (
+    ENV_COMPANY_WIKI_ROOT,
+    ENV_FILING_FETCH_ROOT,
+    SettingsError,
+    parse_optional_path,
+)
+
+if TYPE_CHECKING or __package__:
     from .cwp_catalog_status import CatalogStatusUnavailable, read_catalog_status
 else:
     from cwp_catalog_status import CatalogStatusUnavailable, read_catalog_status
@@ -79,11 +88,23 @@ SCENARIO_REGISTRY_PATH = (
 # default run reports the measured size as a diagnostic number.
 BUDGET_RUNS_MB = 2048
 
-REPOS = {
-    "revenue": ROOT,
-    "filing": ROOT.parent / "filing-fetch",
-    "wiki": ROOT.parent / "company-wiki",
-}
+KNOWN_REPOS = frozenset({"revenue", "filing", "wiki"})
+
+
+def _configured_repos(
+    *, filing_root: Path | None = None, wiki_root: Path | None = None,
+) -> dict[str, Path | None]:
+    filing = (
+        filing_root
+        if filing_root is not None
+        else parse_optional_path(os.environ.get(ENV_FILING_FETCH_ROOT), name=ENV_FILING_FETCH_ROOT)
+    )
+    wiki = (
+        wiki_root
+        if wiki_root is not None
+        else parse_optional_path(os.environ.get(ENV_COMPANY_WIKI_ROOT), name=ENV_COMPANY_WIKI_ROOT)
+    )
+    return {"revenue": ROOT, "filing": filing, "wiki": wiki}
 
 _SHA = re.compile(r"[0-9a-f]{40}")
 _LABELS = {
@@ -112,9 +133,12 @@ def _head(repo: Path) -> str:
     return result.stdout.decode("ascii", errors="ignore").strip()
 
 
-def head_fingerprints() -> dict[str, str]:
-    """Read-only ``git rev-parse`` per known repository (``""`` when absent)."""
-    return {name: _head(path) for name, path in REPOS.items()}
+def head_fingerprints(
+    *, filing_root: Path | None = None, wiki_root: Path | None = None,
+) -> dict[str, str]:
+    """Read-only ``git rev-parse`` per configured repository (``""`` when not configured)."""
+    repos = _configured_repos(filing_root=filing_root, wiki_root=wiki_root)
+    return {name: (_head(path) if path is not None else "") for name, path in repos.items()}
 
 
 def _valid_sha(value: object) -> bool:
@@ -152,8 +176,8 @@ def _fingerprint_gate(
     if not _valid_sha(heads.get("revenue")):
         problems.append("this repository's HEAD is unreadable")
     for name, expected in (expect_heads or {}).items():
-        if name not in REPOS:
-            problems.append(f"{name}: unknown repo (expected one of {sorted(REPOS)})")
+        if name not in KNOWN_REPOS:
+            problems.append(f"{name}: unknown repo (expected one of {sorted(KNOWN_REPOS)})")
             continue
         if not _valid_sha(expected):
             problems.append(f"{name}: supplied sha {expected!r} is not a 40-hex sha")
@@ -308,9 +332,14 @@ def run_checks(
     budget_mb: int | None = None,
     record_rollback: Path | None = None,
     rollback_path: Path | None = None,
+    filing_root: Path | None = None,
+    wiki_root: Path | None = None,
 ) -> dict[str, dict]:
     """One read-only readiness pass.  Writes nothing unless explicitly asked."""
-    heads = head_fingerprints()
+    if filing_root is None and wiki_root is None:
+        heads = head_fingerprints()
+    else:
+        heads = head_fingerprints(filing_root=filing_root, wiki_root=wiki_root)
     result: dict[str, dict] = {}
     result["fingerprints"] = _fingerprint_gate(heads, expect_heads)
 
@@ -430,6 +459,20 @@ def _build_parser() -> argparse.ArgumentParser:
         help="explicitly write a rollback point (check-only writes nothing)",
     )
     parser.add_argument(
+        "--filing-fetch-root",
+        type=Path,
+        default=None,
+        dest="filing_fetch_root",
+        help=f"explicit filing-fetch checkout root (or set {ENV_FILING_FETCH_ROOT})",
+    )
+    parser.add_argument(
+        "--company-wiki-root",
+        type=Path,
+        default=None,
+        dest="company_wiki_root",
+        help=f"explicit company-wiki checkout root (or set {ENV_COMPANY_WIKI_ROOT})",
+    )
+    parser.add_argument(
         "--json", action="store_true", help="print the machine-readable result"
     )
     return parser
@@ -445,14 +488,19 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
         if not separator or not name.strip():
             parser.error(f"--expect-head expects REPO=SHA, got {raw!r}")
         expect_heads[name.strip()] = sha.strip()
-    result = run_checks(
-        catalog_config=args.catalog_config,
-        registry=args.scenario_registry,
-        backup_dir=args.backup_dir,
-        expect_heads=expect_heads or None,
-        budget_mb=args.budget_mb,
-        record_rollback=args.record_rollback,
-    )
+    try:
+        result = run_checks(
+            catalog_config=args.catalog_config,
+            registry=args.scenario_registry,
+            backup_dir=args.backup_dir,
+            expect_heads=expect_heads or None,
+            budget_mb=args.budget_mb,
+            record_rollback=args.record_rollback,
+            filing_root=args.filing_fetch_root,
+            wiki_root=args.company_wiki_root,
+        )
+    except SettingsError as exc:
+        parser.error(str(exc))
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:

@@ -18,6 +18,7 @@ import re
 from urllib.parse import quote
 from typing import Any, cast
 
+from rf_forecast.common.strict_json import StrictJsonError, loads_strict_object
 from rf_forecast.contracts.source_clock import (
     InformationEligibility, SourceClockError, iso_date, qualify_source_information,
     validate_availability_evidence, validate_source_events,
@@ -133,29 +134,24 @@ def _integer(value: Any, minimum: int = 0) -> bool:
     return type(value) is int and value >= minimum
 
 
-def _pairs(pairs: list[tuple[str, Any]]) -> dict:
-    result: dict = {}
-    for key, value in pairs:
-        _require(key not in result, "duplicate_json_key")
-        result[key] = value
-    return result
-
-
-def _nonfinite(_value: str) -> None:
-    raise NarrativeTransportError("blocked", "nonfinite_json")
+_STRICT_JSON_REASONS = {
+    "duplicate_key": "duplicate_json_key",
+    "nonfinite_number": "nonfinite_json",
+    "not_object": "wire_object_required",
+}
 
 
 def decode_object(raw: bytes, *, limit: int | None = None) -> dict:
     _require(isinstance(raw, bytes), "invalid_wire_bytes")
     _require(limit is None or len(raw) <= limit, "wire_size_limit")
     try:
-        text = raw.decode("utf-8", errors="strict")
-        value = json.loads(text, object_pairs_hook=_pairs, parse_constant=_nonfinite)
-        _require(isinstance(value, dict), "wire_object_required")
-        _pathless(value)
-        return value
-    except (UnicodeError, ValueError, RecursionError) as exc:
-        raise NarrativeTransportError("blocked", "invalid_json") from exc
+        value = loads_strict_object(raw)
+    except StrictJsonError as exc:
+        raise NarrativeTransportError(
+            "blocked", _STRICT_JSON_REASONS.get(exc.code, "invalid_json"),
+        ) from exc
+    _pathless(value)
+    return value
 
 
 def _date(value: Any) -> date:

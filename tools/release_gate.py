@@ -20,22 +20,25 @@ All paths are under assurance/runs/ (audit output); no production writes.
 
 from __future__ import annotations
 
-if __package__:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import cli_bootstrap
 else:
     from rf_owner_runtime import cli_bootstrap
 
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import DiagnosticParser, Invocation, exit_cli, observed_entry
 else:
     from rf_owner_runtime import DiagnosticParser, Invocation, exit_cli, observed_entry
 
 import hashlib
 import json
-import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+
+from rf_forecast.common.owner_atomic_io import replace_file_bytes
 
 SLI_KEYS = (
     "reuse", "download_avoidance", "artifact", "consumer_ready",
@@ -77,12 +80,8 @@ def publish_report(pending_path: Path, publish_dir: Path) -> dict:
         raise ValueError(f"pending report rejected: {reason}")
     publish_dir.mkdir(parents=True, exist_ok=True)
     target = publish_dir / f"{report['run_id']}.json"
-    tmp = publish_dir / f"{report['run_id']}.json.tmp"
-    with tmp.open("w", encoding="utf-8") as handle:
-        json.dump(report, handle, ensure_ascii=False, indent=2)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(tmp, target)
+    payload = json.dumps(report, ensure_ascii=False, indent=2).encode("utf-8")
+    replace_file_bytes(target, payload)
     pending_path.unlink(missing_ok=True)  # processed; interrupted rerun is idempotent
     return report
 
@@ -203,7 +202,7 @@ def mark_acked(alert_path: Path, run_id: str) -> int:
             lines[index] = json.dumps(entry, ensure_ascii=False, sort_keys=True)
             changed += 1
     if changed:
-        alert_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        replace_file_bytes(alert_path, ("\n".join(lines) + "\n").encode("utf-8"))
     return changed
 
 

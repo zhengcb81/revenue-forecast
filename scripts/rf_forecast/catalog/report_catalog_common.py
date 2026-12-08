@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from rf_forecast.common.strict_json import PathLeakError, check_pathless
+
 SCHEMA_VERSION = "rf-report-catalog/1"
 
 SOURCE_REF_FIELDS = frozenset(
@@ -25,17 +27,10 @@ def require(condition: bool, code: str, message: str) -> None:
 
 def assert_pathless(value: Any) -> None:
     """Refuse accidental publication of a private Windows/Unix file locator."""
-    if isinstance(value, dict):
-        require(not any(key in {"path", "relative_path", "original_path", "doc_root"} for key in value),
-                 "path_leak", "public projection contains a path key")
-        for child in value.values():
-            assert_pathless(child)
-    elif isinstance(value, list):
-        for child in value:
-            assert_pathless(child)
-    elif isinstance(value, str):
-        require(not re.search(r"(?:[A-Za-z]:[\\/]|\\\\|/(?:Users|home|tmp|var)/)", value),
-                 "path_leak", "public projection contains a physical locator")
+    try:
+        check_pathless(value, check_string_values=True)
+    except PathLeakError as exc:
+        raise CatalogError("path_leak", str(exc)) from exc
 
 
 def clean_id(value: Any, name: str) -> str:

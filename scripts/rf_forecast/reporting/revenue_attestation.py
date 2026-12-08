@@ -11,6 +11,10 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from rf_forecast.common.settings import (
+    DEFAULT_ATTESTATION_TIMEOUT_SECONDS,
+    ENV_ATTESTATION_PROVIDER,
+)
 from rf_forecast.contracts.evidence import ForecastInputError, canonical_sha256
 from rf_forecast.reporting.revenue_publication import (
     PUBLICATION_ATTESTATION_ALGORITHM,
@@ -69,7 +73,7 @@ def attestation_last_failure() -> dict[str, str] | None:
 # `T` (timeout) and `L` (stdout bound) are PARAMETERS, not frozen constants:
 # I-08-A OPEN-D7 owns their values.  These two are this implementation's
 # defaults, recorded in this attempt's binding.json and NOT claimed normative.
-ATTESTATION_PROVIDER_TIMEOUT_SECONDS = 10.0
+ATTESTATION_PROVIDER_TIMEOUT_SECONDS = DEFAULT_ATTESTATION_TIMEOUT_SECONDS
 ATTESTATION_PROVIDER_MAX_STDOUT_BYTES = 65536
 
 ATTESTATION_RESPONSE_FIELDS = (
@@ -110,7 +114,7 @@ def _run_attestation_provider(request: dict[str, Any]) -> dict[str, Any] | None:
     raises, because a publication that cannot be signed must degrade to an honest
     ``unattested`` publication rather than fail the research result.
     """
-    provider = os.environ.get("REVENUE_ATTESTATION_PROVIDER")
+    provider = os.environ.get(ENV_ATTESTATION_PROVIDER)
     if not provider:
         _record_attestation_failure(
             "provider_absent: REVENUE_ATTESTATION_PROVIDER is not set"

@@ -31,6 +31,7 @@ from __future__ import annotations
 from rf_forecast.observability.rf_cli_feedback import observe_startup
 
 from rf_forecast.catalog.identity_wire import IdentityBridgeError, require_pathless_identity_response
+from rf_forecast.common.settings import ENV_IDENTITY_BRIDGE_CONFIG
 
 from rf_forecast.observability.rf_cli_feedback import Invocation, exit_cli, observed_entry
 
@@ -45,7 +46,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 BRIDGE_SCHEMA_VERSION = "stockwiki.dashboard_identity/1"
-ENV_CONFIG = "RF_IDENTITY_BRIDGE_CONFIG"
+ENV_CONFIG = ENV_IDENTITY_BRIDGE_CONFIG
 MAX_CONFIG_BYTES = 65536
 TIMEOUT_FLOOR_SECONDS = 1
 TIMEOUT_CEILING_SECONDS = 60

@@ -1,33 +1,54 @@
 """Run RF's daily assurance against company-wiki's public read-only commands."""
 from __future__ import annotations
 
-if __package__:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import cli_bootstrap
 else:
     from rf_owner_runtime import cli_bootstrap
 
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import DiagnosticParser, Invocation, exit_cli, observed_entry
 else:
     from rf_owner_runtime import DiagnosticParser, Invocation, exit_cli, observed_entry
 
 from collections import Counter
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import time
 
-if __package__:
+from rf_forecast.common.settings import ENV_CWP_CATALOG_CONFIG, SettingsError, parse_optional_path
+
+if TYPE_CHECKING or __package__:
     from .cwp_catalog_status import CatalogStatusUnavailable, read_catalog_status
 else:
     from cwp_catalog_status import CatalogStatusUnavailable, read_catalog_status
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CONFIG = PROJECT_ROOT.parent / "company-wiki" / "config" / "source_catalog.yaml"
 DEFAULT_REPORT_ROOT = PROJECT_ROOT / "assurance" / "runs"
 OWNER_EXPORT = "company_wiki.source_catalog.source_export_v2_cli"
+
+
+def resolve_catalog_config(explicit: Path | None = None) -> Path:
+    """Resolve company-wiki catalog config from CLI flag or RF_CWP_CATALOG_CONFIG."""
+    if explicit is not None:
+        return explicit
+    try:
+        configured = parse_optional_path(
+            os.environ.get(ENV_CWP_CATALOG_CONFIG), name=ENV_CWP_CATALOG_CONFIG,
+        )
+    except SettingsError as exc:
+        raise ValueError(str(exc)) from exc
+    if configured is None:
+        raise ValueError(
+            f"catalog config is required: pass --config PATH or set {ENV_CWP_CATALOG_CONFIG}"
+        )
+    return configured
 
 
 def _object(body: bytes | str) -> dict:
@@ -140,19 +161,28 @@ def run_checks(
 @observed_entry
 def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
     parser = DiagnosticParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help=f"company-wiki source_catalog.yaml (or set {ENV_CWP_CATALOG_CONFIG})",
+    )
     parser.add_argument("--source-ref", action="append", type=Path, default=[],
                         help="Optional exact SourceRef JSON file to verify through the owner")
     parser.add_argument("--report-root", type=Path, default=DEFAULT_REPORT_ROOT)
     parser.add_argument("--run-id", default=None)
     args = parser.parse_args(argv)
+    try:
+        catalog_config = resolve_catalog_config(args.config)
+    except ValueError as exc:
+        parser.error(str(exc))
     runtime.note_operation("daily-owner-read", external_work_possible=False)
     try:
         refs = [json.loads(path.read_bytes()) for path in args.source_ref]
     except (OSError, UnicodeError, json.JSONDecodeError):
         parser.error("could not read a SourceRef as JSON")
     run_id = args.run_id or time.strftime("%Y%m%dT%H%M%SZ")
-    report, exit_code = run_checks(args.config.resolve(), run_id, source_refs=refs)
+    report, exit_code = run_checks(catalog_config.resolve(), run_id, source_refs=refs)
     out = args.report_root / run_id
     out.mkdir(parents=True, exist_ok=True)
     (out / "report.json").write_text(

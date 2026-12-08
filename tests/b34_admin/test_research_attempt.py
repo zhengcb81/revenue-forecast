@@ -723,7 +723,7 @@ def test_partial_seal_publish_never_claims_final_name(tmp_path, monkeypatch):
     primitive = "rename" if seal_store.os.name == "nt" else "link"
     original = getattr(seal_store.os, primitive)
 
-    def unavailable(*args):
+    def unavailable(*args, **_kwargs):
         raise OSError("controlled publication failure")
 
     monkeypatch.setattr(seal_store.os, primitive, unavailable)
