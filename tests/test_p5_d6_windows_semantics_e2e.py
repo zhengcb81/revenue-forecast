@@ -10,7 +10,6 @@ while staying symlink-safe.
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 import threading
@@ -228,7 +227,9 @@ def test_d6_atomic_io_refuses_a_directory_target_directly(tmp_path: Path) -> Non
     )
 
 
-def test_d6_atomic_io_publishes_regular_files_and_never_follows_a_link(tmp_path: Path) -> None:
+def test_d6_atomic_io_publishes_regular_files_and_never_follows_a_link(
+    tmp_path: Path, try_symlink
+) -> None:
     """An ordinary leaf is replaced atomically; a link leaf is refused by lstat."""
     target = tmp_path / "atomic" / "leaf.json"
     target.parent.mkdir(parents=True)
@@ -239,22 +240,26 @@ def test_d6_atomic_io_publishes_regular_files_and_never_follows_a_link(tmp_path:
     with open_regular_file(target) as handle:
         assert handle.read() == b"second\n"
 
-    if os.name == "nt":
-        link = tmp_path / "atomic" / "leaf-link.json"
-        real = tmp_path / "atomic" / "real.json"
-        real.write_bytes(b"real\n")
-        created = False
-        try:
-            link.symlink_to(real)
-            created = True
-        except (OSError, NotImplementedError):
-            created = False
-        if created:
-            with pytest.raises(OSError):
-                open_regular_file(link)
-            with pytest.raises(OSError):
-                replace_file_bytes(link, b"replacement\n")
-            assert real.read_bytes() == b"real\n", "a link leaf must not reach its target"
+    link = tmp_path / "atomic" / "leaf-link.json"
+    real = tmp_path / "atomic" / "real.json"
+    real.write_bytes(b"real\n")
+    if not try_symlink(link, real):
+        # This host cannot create a symbolic link. The capability-free half of the
+        # contract still holds, and it is asserted rather than skipped: the atomic
+        # publisher keeps ordinary leaves intact and never introduces a link itself.
+        assert not link.exists()
+        replace_file_bytes(real, b"real-again\n")
+        assert real.read_bytes() == b"real-again\n"
+        with open_regular_file(real) as handle:
+            assert handle.read() == b"real-again\n"
+        return
+
+    assert link.is_symlink()
+    with pytest.raises(OSError):
+        open_regular_file(link)
+    with pytest.raises(OSError):
+        replace_file_bytes(link, b"replacement\n")
+    assert real.read_bytes() == b"real\n", "a link leaf must not reach its target"
 
 
 def test_d6_concurrent_cli_children_never_share_a_partial_log_line(tmp_path: Path) -> None:
