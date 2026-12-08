@@ -27,7 +27,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 _NOTE_SEEN: set[str] = set()
 
@@ -37,12 +37,20 @@ _TOOLS = _HERE.parent
 if str(_TOOLS) not in sys.path:
     sys.path.insert(0, str(_TOOLS))
 
-from model_generalization_matrix import bootstrap  # noqa: E402
-from model_generalization_matrix import cases as C  # noqa: E402
-from model_generalization_matrix import combinations as CB  # noqa: E402
-from model_generalization_matrix import report as R  # noqa: E402
-from model_generalization_matrix.native import NativeEngine  # noqa: E402
-from model_generalization_matrix.runner import run_case  # noqa: E402
+if TYPE_CHECKING or __package__:
+    from . import bootstrap  # noqa: E402
+    from . import cases as C  # noqa: E402
+    from . import combinations as CB  # noqa: E402
+    from . import report as R  # noqa: E402
+    from .native import NativeEngine  # noqa: E402
+    from .runner import run_case  # noqa: E402
+else:
+    from model_generalization_matrix import bootstrap  # noqa: E402
+    from model_generalization_matrix import cases as C  # noqa: E402
+    from model_generalization_matrix import combinations as CB  # noqa: E402
+    from model_generalization_matrix import report as R  # noqa: E402
+    from model_generalization_matrix.native import NativeEngine  # noqa: E402
+    from model_generalization_matrix.runner import run_case  # noqa: E402
 from rf_forecast.engine import revenue_core  # noqa: E402
 
 

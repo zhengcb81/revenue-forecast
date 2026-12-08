@@ -8,7 +8,9 @@ available from company-wiki's public interface.
 
 from __future__ import annotations
 
-if __package__:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import cli_bootstrap
 else:
     try:
@@ -28,6 +30,7 @@ import sqlite3
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 
 def _sha256(path: Path) -> str:
@@ -105,8 +108,8 @@ def collect_configs(configs: list[Path]) -> dict:
     return out
 
 
-def collect_catalog(catalog_requested: bool) -> dict:
-    result = {
+def collect_catalog(catalog_requested: bool) -> dict[str, Any]:
+    result: dict[str, Any] = {
         "schema_version": None,
         "size_bytes": None,
         "recent_scan_status": None,

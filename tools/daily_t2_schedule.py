@@ -6,13 +6,15 @@ pins use the CWP public verifier. Existing daily ledgers still load normally.
 
 from __future__ import annotations
 
-if __package__:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import cli_bootstrap
 else:
     from rf_owner_runtime import cli_bootstrap
 
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import (DiagnosticParser, Invocation, exit_cli, observed_entry,
                                   record_local_error, traceback_facts, warn_local_failure)
 else:
@@ -25,13 +27,15 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
-if __package__:
-    from .daily_t2_runner import DEFAULT_CONFIG, DEFAULT_REPORT_ROOT
+if TYPE_CHECKING or __package__:
+    from .daily_t2_runner import DEFAULT_REPORT_ROOT, resolve_catalog_config
 else:
-    from daily_t2_runner import DEFAULT_CONFIG, DEFAULT_REPORT_ROOT
+    from daily_t2_runner import DEFAULT_REPORT_ROOT, resolve_catalog_config
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+from rf_forecast.common.settings import ENV_CWP_CATALOG_CONFIG  # noqa: E402
 from rf_forecast.observability.rf_assurance_history import AssuranceRun, get_run, path_reference, show_run, write_json  # noqa: E402
 
 RUNNER = PROJECT_ROOT / "tools" / "daily_t2_runner.py"
@@ -191,7 +195,7 @@ def run_daily(
     report = _read_runner_report(report_path)
     ok, outcome, detail = run_outcome(proc, report)
     exit_code = 0 if ok else proc.returncode or 1
-    diagnostic = {"owner_exit_code": proc.returncode, "report_available": report is not None}
+    diagnostic: dict[str, Any] = {"owner_exit_code": proc.returncode, "report_available": report is not None}
     if causes:
         diagnostic["cause_chain"] = causes
     elif report is not None:
@@ -356,7 +360,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--alerts", type=Path, default=DEFAULT_ALERTS)
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run-daily")
-    run.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    run.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help=f"company-wiki source_catalog.yaml (or set {ENV_CWP_CATALOG_CONFIG})",
+    )
     run.add_argument("--report-root", type=Path, default=DEFAULT_REPORT_ROOT)
     run.add_argument("--source-ref", action="append", type=Path, default=[])
     sub.add_parser("get-run", help="read from the RF assurance history").add_argument("--run-id")
@@ -367,11 +376,16 @@ def build_parser() -> argparse.ArgumentParser:
 
 @observed_entry
 def main(*, runtime: Invocation) -> int:
-    args = build_parser().parse_args()
+    parser = build_parser()
+    args = parser.parse_args()
     runtime.note_operation(args.command, external_work_possible=args.command in {"register", "unregister"})
     if args.command == "run-daily":
+        try:
+            config = resolve_catalog_config(args.config)
+        except ValueError as exc:
+            parser.error(str(exc))
         return run_daily(
-            args.config, args.report_root, args.ledger, args.alerts,
+            config, args.report_root, args.ledger, args.alerts,
             source_ref_files=tuple(args.source_ref),
         )
     if args.command == "get-run":

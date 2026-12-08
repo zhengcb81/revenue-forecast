@@ -15,7 +15,9 @@ checkout), so the same tests run identically in CI and locally.
 
 from __future__ import annotations
 
-if __package__:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import cli_bootstrap
 else:
     from rf_owner_runtime import cli_bootstrap

@@ -22,6 +22,7 @@ from urllib.parse import SplitResult, urlsplit
 from rf_forecast.catalog.report_catalog_identity_resolver import (
     BridgeConfig, IdentityBridgeError, resolve_identity,
 )
+from rf_forecast.common.strict_json import StrictJsonError, loads_strict
 
 _FIELDS = {"schema_version", "document_id", "source_id", "content_sha256", "byte_size", "mime_type"}
 _HEX = re.compile(r"[0-9a-f]{64}")
@@ -100,20 +101,11 @@ def w09_primary_source_refs(results: list[dict[str, Any]], company_query: str) -
 
 
 def _json(raw: bytes) -> dict[str, Any]:
-    def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
-        result: dict[str, Any] = {}
-        for key, value in items:
-            _check(key not in result, "source_alias_protocol_invalid")
-            result[key] = value
-        return result
-
-    def constant(_: str) -> None:
-        raise IdentityBridgeError("source_alias_protocol_invalid", "non-finite JSON refused")
-
     try:
-        return _object(json.loads(raw.decode("utf-8"), object_pairs_hook=pairs, parse_constant=constant))
-    except (UnicodeError, ValueError, RecursionError) as exc:
+        value = loads_strict(raw)
+    except StrictJsonError as exc:
         raise IdentityBridgeError("source_alias_protocol_invalid", "proof JSON refused") from exc
+    return _object(value)
 
 
 def _https_locator_ok(value: str, url: SplitResult) -> bool:

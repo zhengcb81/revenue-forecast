@@ -557,7 +557,7 @@ def _evaluate_dependency(receipt_index: int, dep: dict, span: dict | None,
         reasons.append("receipt_span_hash_mismatch")
 
     # -- claim edges ----------------------------------------------------------
-    claim = claims.get(claim_id)
+    claim = claims.get(claim_id) if isinstance(claim_id, str) else None
     if claim is None:
         _diag(diagnostics, "receipt_claim_not_in_input",
               f"receipt[{receipt_index}] cites claim {claim_id} absent from "
@@ -868,7 +868,7 @@ def build_adoption_report(
             params_by_claim.setdefault(claim_id, []).append(parameter_id)
     for claim_id, claim in claims.items():
         target = claim.get("target_id")
-        if claim.get("target_type") == "parameter" and target in parameters:
+        if claim.get("target_type") == "parameter" and isinstance(target, str) and target in parameters:
             params_by_claim.setdefault(claim_id, [])
             if target not in params_by_claim[claim_id]:
                 params_by_claim[claim_id].append(target)
@@ -976,7 +976,7 @@ def build_adoption_report(
                 extra = (["context_partition_cannot_support"]
                          if support_use == "context_only"
                          else ["unresolved_support_cannot_support"])
-                cited: list[dict] = []
+                cited = []
                 reasons = list(extra)
             elif not states:
                 status, extra = "not_observed", ["span_not_bound_in_consumption"]
@@ -1085,7 +1085,9 @@ def build_adoption_report(
     # -- source items --------------------------------------------------------
     claims_by_source: dict[str, list[str]] = {}
     for claim_id, claim in claims.items():
-        claims_by_source.setdefault(claim.get("source_id"), []).append(claim_id)
+        source_id_key = claim.get("source_id")
+        if isinstance(source_id_key, str):
+            claims_by_source.setdefault(source_id_key, []).append(claim_id)
     for source_id in sorted(sources_by_id):
         cited = list(index.by_source.get(source_id, []))
         own_claims = claims_by_source.get(source_id, [])

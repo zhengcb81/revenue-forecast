@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-if __package__:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import cli_bootstrap
 else:
     from rf_owner_runtime import cli_bootstrap
@@ -139,7 +141,7 @@ def _ci_commands(
     ]
     executor = [] if workers == 1 else ["-p", "xdist.plugin", "-n", str(workers), "--dist", "loadfile"]
     return [
-        ([sys.executable, "-m", "mypy", "scripts/rf_forecast"], "public contract types"),
+        ([sys.executable, "-m", "mypy", "scripts", "tools", "e2e"], "public contract types"),
         ([*pytest, "--collect-only", "--s6-evidence", collected], "owner test inventory"),
         ([*pytest, *executor, "--durations=20", "--s6-evidence", executed], "owner offline behavior"),
         ([sys.executable, "-m", "tools.anti_trick_gate_spec", "scan", "--root", ".",

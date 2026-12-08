@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-if __package__:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import cli_bootstrap
 else:
     from rf_owner_runtime import cli_bootstrap
 
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import DiagnosticParser, Invocation, exit_cli, observed_entry
 else:
     from rf_owner_runtime import DiagnosticParser, Invocation, exit_cli, observed_entry
@@ -20,10 +22,10 @@ from pathlib import Path
 from tempfile import mkdtemp
 from uuid import uuid4
 
-if __package__:
-    from .weekly_t3_assurance import add_owner_options, read_weekly_t3
+if TYPE_CHECKING or __package__:
+    from .weekly_t3_assurance import add_owner_options, read_weekly_t3, resolve_filing_fetch_root
 else:
-    from weekly_t3_assurance import add_owner_options, read_weekly_t3
+    from weekly_t3_assurance import add_owner_options, read_weekly_t3, resolve_filing_fetch_root
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 REPORT_ROOT = PROJECT_ROOT / "assurance" / "runs"
@@ -45,9 +47,14 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
     if not run_id or run_id in {".", ".."} or any(char in run_id for char in "/\\:"):
         parser.error("--run-id must be one local report name")
 
+    try:
+        filing_fetch_root = resolve_filing_fetch_root(args.filing_fetch_root)
+    except ValueError as exc:
+        parser.error(str(exc))
+
     runtime.note_operation("weekly-owner-read", external_work_possible=False)
     result = read_weekly_t3(
-        args.filing_fetch_root, receipts_dir=args.receipts_dir, owner_run_id=args.owner_run_id,
+        filing_fetch_root, receipts_dir=args.receipts_dir, owner_run_id=args.owner_run_id,
     )
     status = {"ok": "passed", "not-ok": "failed", "blocked": "blocked"}[result.status]
     if result.exit_code:

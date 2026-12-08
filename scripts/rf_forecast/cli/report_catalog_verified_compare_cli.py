@@ -42,24 +42,12 @@ with observe_startup(__file__, native_entry=__name__ == "__main__"):
         ScopeContractError,
     )
     from rf_forecast.catalog.report_catalog_verified_compare import SCHEMA_VERSION, compare_verified_scope
+    from rf_forecast.common.strict_json import StrictJsonError, loads_strict
 
 
 class _Parser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
         raise ScopeContractError("invalid_request", "scope command arguments are invalid")
-
-
-def _object_no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ScopeContractError("invalid_json", "request contains duplicate keys")
-        result[key] = value
-    return result
-
-
-def _reject_constant(_: str) -> None:
-    raise ScopeContractError("invalid_json", "non-finite JSON numbers are forbidden")
 
 
 def _emit_error(code: str, schema: str) -> int:
@@ -76,14 +64,15 @@ def _read_request(limit: int = MAX_INPUT_BYTES) -> dict[str, Any]:
     raw = sys.stdin.buffer.read(limit + 1)
     if len(raw) > limit:
         raise ScopeContractError("input_too_large", "request exceeds its input limit")
+    decode_cause: BaseException | None = None
     try:
-        value = json.loads(raw.decode("utf-8", errors="strict"),
-                           object_pairs_hook=_object_no_duplicates,
-                           parse_constant=_reject_constant)
-    except ScopeContractError:
-        raise
-    except (UnicodeError, json.JSONDecodeError, ValueError, RecursionError) as exc:
-        raise ScopeContractError("invalid_json", "request is not strict bounded JSON") from exc
+        value = loads_strict(raw)
+    except StrictJsonError as exc:
+        decode_cause = exc.__cause__ or exc
+    if decode_cause is not None:
+        raise ScopeContractError(
+            "invalid_json", "request is not strict bounded JSON"
+        ) from decode_cause
     if not isinstance(value, dict):
         raise ScopeContractError("invalid_request", "request must be an object")
     return value

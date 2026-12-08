@@ -22,7 +22,9 @@ start, are non-zero.
 
 from __future__ import annotations
 
-if __package__:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import cli_bootstrap
 else:
     try:
@@ -48,7 +50,7 @@ RC = ROOT / ".coveragerc"
 
 # Historical report decoder (AST-read by uc.quality._revenue_coverage).
 # Empty on purpose: per-module floors no longer decide qualification.
-PER_MODULE_MINIMUM = {}
+PER_MODULE_MINIMUM = {}  # type: dict[str, float]
 
 DEFAULT_TARGETS = ("tests",)
 DEFAULT_TIMEOUT = 900

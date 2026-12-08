@@ -67,14 +67,12 @@ def main() -> int:
     parser.add_argument("--private-key", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    private_key = Ed25519PrivateKey.from_private_bytes(
-        serialization.load_pem_private_key(
-            args.private_key.read_bytes(), password=None
-        ).private_bytes(
-            encoding=serialization.Encoding.Raw,
-            format=serialization.PrivateFormat.Raw,
-        )
+    loaded_key = serialization.load_pem_private_key(
+        args.private_key.read_bytes(), password=None
     )
+    if not isinstance(loaded_key, Ed25519PrivateKey):
+        raise TypeError("private key must be Ed25519")
+    private_key = loaded_key
     with args.output.open("w", encoding="utf-8", newline="\n") as out:
         for line in args.events.read_text(encoding="utf-8").splitlines():
             if not line.strip():

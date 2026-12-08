@@ -124,7 +124,7 @@ def test_diagnostic_write_failure_preserves_owner_verdict_ledger_and_alert(tmp_p
 
     monkeypatch.setattr(w3, "read_weekly_t3", lambda *args, **kwargs: result)
     monkeypatch.setattr(w3, "write_json", selective)
-    assert w3.run_weekly(ledger, alerts) == 1
+    assert w3.run_weekly(ledger, alerts, filing_fetch_root=tmp_path / "owner") == 1
     loaded = w3.read_ledger(ledger)
     assert loaded["ok"] is False
     assert loaded["report_path"].endswith(".log (NOT WRITTEN: OSError)")

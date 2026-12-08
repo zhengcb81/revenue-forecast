@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from rf_forecast.common.owner_atomic_io import native_path
+from rf_forecast.common.settings import DEFAULT_FILING_TIMEOUT_SECONDS
 from rf_forecast.jobs.rf_job_contract import DEPLOYMENT_SCHEMA, JobFacadeError
 
 
@@ -46,7 +47,7 @@ class Deployment:
         ):
             raise JobFacadeError("deployment_config_invalid", "source_reader_command must be an argv list")
         self.source_reader_command: list[str] | None = reader
-        self.source_timeout = self._positive(source, "timeout_seconds", default=900.0)
+        self.source_timeout = self._positive(source, "timeout_seconds", default=DEFAULT_FILING_TIMEOUT_SECONDS)
         template = source.get("request_template")
         if not isinstance(template, dict):
             raise JobFacadeError("deployment_config_invalid",
@@ -62,7 +63,7 @@ class Deployment:
         compute = stages.get("compute")
         if not isinstance(compute, dict):
             raise JobFacadeError("deployment_config_invalid", "stages.compute must be an object")
-        self.compute_timeout = self._positive(compute, "timeout_seconds", default=900.0)
+        self.compute_timeout = self._positive(compute, "timeout_seconds", default=DEFAULT_FILING_TIMEOUT_SECONDS)
         publication = stages.get("publication")
         if not isinstance(publication, dict):
             raise JobFacadeError("deployment_config_invalid", "stages.publication must be an object")

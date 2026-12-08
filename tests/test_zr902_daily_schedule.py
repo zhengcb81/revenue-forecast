@@ -23,6 +23,8 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
@@ -205,49 +207,56 @@ def test_c4_subcommands_are_positional(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_c5_bare_run_daily_parses_with_production_defaults(tmp_path):
-    """Regression (GP-008): the registered SYSTEM task fires the script with
-    bare run-daily plus the module-level ledger and alert defaults.
-    A bare invocation selects the public catalog configuration."""
+def test_c5_bare_run_daily_parses_with_configured_env_and_fails_fast_without_it(tmp_path, monkeypatch):
+    """Regression (GP-008 + RF-01): a bare scheduled run-daily resolves
+    --config from RF_CWP_CATALOG_CONFIG (no sibling-directory guessing)
+    and fails fast when neither --config nor RF_CWP_CATALOG_CONFIG is set."""
+    from daily_t2_runner import resolve_catalog_config
     from daily_t2_schedule import (  # noqa: F811
-        DEFAULT_CONFIG,
         DEFAULT_LEDGER,
         DEFAULT_REPORT_ROOT,
         build_parser,
     )
 
+    configured = tmp_path / "company-wiki" / "config" / "source_catalog.yaml"
+    monkeypatch.setenv("RF_CWP_CATALOG_CONFIG", str(configured))
     parser = build_parser()
-    # exactly what the scheduled task executes (no per-run flags)
     args = parser.parse_args([
         "--ledger", str(tmp_path / "daily_manifest.json"),
         "--alerts", str(tmp_path / "alerts.jsonl"),
         "run-daily",
     ])
     assert args.command == "run-daily"
-    assert args.config == DEFAULT_CONFIG
+    assert args.config is None
+    resolved = resolve_catalog_config(args.config)
+    assert resolved == configured
+    assert resolved.is_absolute() and resolved.name == "source_catalog.yaml"
     assert args.report_root == DEFAULT_REPORT_ROOT
-    # sanity: the defaults point at the real production surfaces
-    assert args.config.is_absolute() and args.config.name == "source_catalog.yaml"
     assert DEFAULT_LEDGER.name == "daily_manifest.json"
 
+    monkeypatch.delenv("RF_CWP_CATALOG_CONFIG", raising=False)
+    with pytest.raises(ValueError, match="RF_CWP_CATALOG_CONFIG"):
+        resolve_catalog_config(None)
 
-def test_c5_register_action_needs_no_extra_flags():
-    """The register subcommand stores a bare ``--run-daily`` action; parse
-    that exact argv (no --ledger/--alerts/--config/... overrides) to prove
-    a freshly registered task resolves every path from module defaults and
-    will not argparse-fail at trigger time."""
+
+def test_c5_register_action_needs_no_extra_flags(tmp_path, monkeypatch):
+    """The register subcommand stores a bare ``run-daily`` action; parse
+    that exact argv with RF_CWP_CATALOG_CONFIG set in the environment and
+    verify every path resolves without sibling guessing."""
+    from daily_t2_runner import resolve_catalog_config
     from daily_t2_schedule import (  # noqa: F811
         DEFAULT_ALERTS,
-        DEFAULT_CONFIG,
         DEFAULT_LEDGER,
         DEFAULT_REPORT_ROOT,
         build_parser,
     )
 
+    configured = tmp_path / "source_catalog.yaml"
+    monkeypatch.setenv("RF_CWP_CATALOG_CONFIG", str(configured))
     args = build_parser().parse_args(["run-daily"])
     assert args.ledger == DEFAULT_LEDGER
     assert args.alerts == DEFAULT_ALERTS
-    assert args.config == DEFAULT_CONFIG
+    assert resolve_catalog_config(args.config) == configured
     assert args.report_root == DEFAULT_REPORT_ROOT
 
 

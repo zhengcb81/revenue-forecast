@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import time
 from pathlib import Path
+from typing import Any
 
 
 def sha256_file(path: Path) -> str:
@@ -161,9 +162,9 @@ def tree_snapshot(root: Path, *, exclude_dirs=(".pytest_cache", "__pycache__"),
     return out
 
 
-def _file_record(p: Path, hash_files: bool) -> dict:
+def _file_record(p: Path, hash_files: bool) -> dict[str, Any]:
     st = p.stat()
-    rec = {"size": st.st_size, "mtime_ticks": st.st_mtime}
+    rec: dict[str, Any] = {"size": st.st_size, "mtime_ticks": st.st_mtime}
     if hash_files:
         rec["sha256"] = sha256_file(p)
     return rec

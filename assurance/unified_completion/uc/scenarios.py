@@ -189,7 +189,7 @@ def _evidence_problems(
                     problems.append("evidence_path is outside repo_root")
                 elif not evidence.is_file():
                     problems.append("evidence_path is not a file")
-                elif valid_hash:
+                elif valid_hash and isinstance(fixture_hash, str):
                     if sha256_file(evidence).lower() != fixture_hash.lower():
                         problems.append("evidence SHA-256 mismatch")
                 else:

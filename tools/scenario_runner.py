@@ -10,7 +10,9 @@ Usage: python tools/scenario_runner.py [--dry-run] [--limit N]
 """
 from __future__ import annotations
 
-if __package__:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import cli_bootstrap
 else:
     from rf_owner_runtime import cli_bootstrap
@@ -23,6 +25,13 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+
+from rf_forecast.common.settings import (
+    ENV_COMPANY_WIKI_ROOT,
+    ENV_FILING_FETCH_ROOT,
+    SettingsError,
+    parse_optional_path,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 REGISTRY_PATH = (
@@ -37,7 +46,7 @@ EVIDENCE_ROOT = PROJECT_ROOT / "assurance" / "unified_completion" / "scenarios" 
 # Scenario-to-test mapping: scenario_id -> (repo, test_file, description)
 # Tests that verify the scenario requirement.  Not exhaustive — covers
 # T0/T1 scenarios with clear test counterparts.
-SCENARIO_MAP: dict[str, tuple[str, str, str]] = {
+SCENARIO_MAP: dict[str, tuple[str, str, str] | tuple[str, str, str, str]] = {
     # EX: exact reuse
     "EX-01": ("wiki", "tests/contract/test_source_catalog_resolver.py", "companies-only exact reuse"),
     "EX-02": ("wiki", "tests/contract/test_source_catalog_resolver.py", "dayu-only exact reuse"),
@@ -270,16 +279,53 @@ SCENARIO_MAP: dict[str, tuple[str, str, str]] = {
 BLOCKED_SCENARIOS: set[str] = set()
 
 
+def _resolve_repo_root(
+    repo: str,
+    *,
+    wiki_root: Path | None = None,
+    filing_root: Path | None = None,
+) -> Path:
+    if repo == "revenue":
+        return PROJECT_ROOT
+    if repo == "wiki":
+        resolved = (
+            wiki_root
+            if wiki_root is not None
+            else parse_optional_path(os.environ.get(ENV_COMPANY_WIKI_ROOT), name=ENV_COMPANY_WIKI_ROOT)
+        )
+        if resolved is None:
+            raise ValueError(
+                f"company-wiki root is required for 'wiki' scenarios: pass --company-wiki-root "
+                f"or set {ENV_COMPANY_WIKI_ROOT}"
+            )
+        return resolved
+    if repo == "filing":
+        resolved = (
+            filing_root
+            if filing_root is not None
+            else parse_optional_path(os.environ.get(ENV_FILING_FETCH_ROOT), name=ENV_FILING_FETCH_ROOT)
+        )
+        if resolved is None:
+            raise ValueError(
+                f"filing-fetch root is required for 'filing' scenarios: pass --filing-fetch-root "
+                f"or set {ENV_FILING_FETCH_ROOT}"
+            )
+        return resolved
+    raise ValueError(f"unknown repository: {repo!r}")
+
+
 def run_test(
-    repo: str, test_file: str, node: str | None = None, timeout: int = 600
+    repo: str,
+    test_file: str,
+    node: str | None = None,
+    timeout: int = 600,
+    *,
+    wiki_root: Path | None = None,
+    filing_root: Path | None = None,
 ) -> tuple[bool, str]:
     """Run a single test file (optionally one node id) and return
     (passed, output_summary)."""
-    repo_root = {
-        "revenue": PROJECT_ROOT,
-        "wiki": PROJECT_ROOT.parent / "company-wiki",
-        "filing": PROJECT_ROOT.parent / "filing-fetch",
-    }[repo]
+    repo_root = _resolve_repo_root(repo, wiki_root=wiki_root, filing_root=filing_root)
     test_path = repo_root / test_file
     if not test_path.exists():
         return False, f"test file not found: {test_file}"
@@ -315,6 +361,18 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="GP-005 scenario runner")
     parser.add_argument("--dry-run", action="store_true", help="don't update registry")
     parser.add_argument("--limit", type=int, default=0, help="max scenarios to run (0=all)")
+    parser.add_argument(
+        "--company-wiki-root",
+        type=Path,
+        default=None,
+        help=f"explicit company-wiki root for wiki scenarios (or set {ENV_COMPANY_WIKI_ROOT})",
+    )
+    parser.add_argument(
+        "--filing-fetch-root",
+        type=Path,
+        default=None,
+        help=f"explicit filing-fetch root for filing scenarios (or set {ENV_FILING_FETCH_ROOT})",
+    )
     args = parser.parse_args()
 
     registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
@@ -359,7 +417,16 @@ def main() -> int:
             node = None
         run_count += 1
         print(f"[{run_count}] {sid}: {desc} ({repo}/{test_file}{node or ''})")
-        passed, summary = run_test(repo, test_file, node=node)
+        try:
+            passed, summary = run_test(
+                repo,
+                test_file,
+                node=node,
+                wiki_root=args.company_wiki_root,
+                filing_root=args.filing_fetch_root,
+            )
+        except (ValueError, SettingsError) as exc:
+            parser.error(str(exc))
         print(f"    -> {'PASS' if passed else 'FAIL'}: {summary}")
 
         evidence_file = EVIDENCE_ROOT / f"{sid.replace('-', '_')}.json"

@@ -9,13 +9,15 @@
 
 from __future__ import annotations
 
-if __package__:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import cli_bootstrap
 else:
     from rf_owner_runtime import cli_bootstrap
 
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import DiagnosticParser, Invocation, exit_cli, observed_entry
 else:
     from rf_owner_runtime import DiagnosticParser, Invocation, exit_cli, observed_entry
@@ -25,13 +27,22 @@ import subprocess
 import sys
 from pathlib import Path
 
-from daily_t2_schedule import (
-    freshness_status,
-    query_task_status,
-    read_ledger,
-    release_gate,
-)
-from monthly_broker_runner import DEFAULT_ALERT, DEFAULT_LEDGER, report_retired
+if TYPE_CHECKING or __package__:
+    from .daily_t2_schedule import (
+        freshness_status,
+        query_task_status,
+        read_ledger,
+        release_gate,
+    )
+    from .monthly_broker_runner import DEFAULT_ALERT, DEFAULT_LEDGER, report_retired
+else:
+    from daily_t2_schedule import (
+        freshness_status,
+        query_task_status,
+        read_ledger,
+        release_gate,
+    )
+    from monthly_broker_runner import DEFAULT_ALERT, DEFAULT_LEDGER, report_retired
 
 MONTHLY_TASK = "revenue_monthly_broker"
 MAX_AGE_DAYS = 35

@@ -15,7 +15,9 @@ from rf_forecast.observability.rf_cli_feedback import observe_startup
 from rf_forecast.reporting.forecast_output_validation import validate_forecast_output
 
 from rf_forecast.observability.rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observed_entry
+from rf_forecast.common.owner_atomic_io import replace_file_bytes
 from rf_forecast.common.runtime_layout import skill_root
+from rf_forecast.common.settings import DEFAULT_PUBLISHER, ENV_PUBLICATION_REGISTRY, ENV_PUBLISHER
 from rf_forecast.observability.rf_local_diagnostics import state_dir
 
 import json
@@ -29,8 +31,7 @@ from rf_forecast.contracts.evidence import ForecastInputError, canonical_sha256
 from rf_forecast.engine.analysis.confidence import confidence_calculation_version
 
 REGISTRY_FILE = "publications.jsonl"
-ENV_REGISTRY = "REVENUE_PUBLICATION_REGISTRY"
-DEFAULT_PUBLISHER = "revenue-forecast"
+ENV_REGISTRY = ENV_PUBLICATION_REGISTRY
 
 
 class RegistryError(RuntimeError):
@@ -174,7 +175,7 @@ def register_publication(
             "engine_version": result.get("engine_version"),
             "schema_version": result.get("schema_version"),
             "confidence_calculation_version": _confidence_revision(result.get("confidence", {})),
-            "publisher": os.environ.get("REVENUE_PUBLISHER", DEFAULT_PUBLISHER),
+            "publisher": os.environ.get(ENV_PUBLISHER, DEFAULT_PUBLISHER),
             "input_summary_sha256": input_summary_sha256(result),
             "artifact_type": artifact_type,
             "artifact_id": artifact_id,
@@ -201,7 +202,7 @@ def register_snapshot(snapshot: dict[str, Any]) -> dict[str, str]:
             "engine_version": snapshot.get("engine_version"),
             "schema_version": snapshot.get("forecast_schema_version"),
             "confidence_calculation_version": revision,
-            "publisher": os.environ.get("REVENUE_PUBLISHER", DEFAULT_PUBLISHER),
+            "publisher": os.environ.get(ENV_PUBLISHER, DEFAULT_PUBLISHER),
             "input_summary_sha256": input_summary_sha256(snapshot.get("forecast_result", {})),
             "artifact_type": "snapshot",
             "artifact_id": snapshot.get("snapshot_id"),
@@ -310,17 +311,10 @@ def rebuild_publications(result_files: list[Path], *, output_path: Path) -> dict
             "publisher": DEFAULT_PUBLISHER, "artifact_type": "forecast", "artifact_id": None,
             "note": "rebuilt_from_validated_artifact", "validation_status": "validated"}
         rows.append({**payload, "line_sha256": canonical_sha256(payload)})
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = output_path.with_name(output_path.name + f".{os.getpid()}.tmp")
-    try:
-        with temporary.open("w", encoding="utf-8", newline="\n") as handle:
-            for row in rows:
-                handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, output_path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    body = "".join(
+        json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in rows
+    ).encode("utf-8")
+    replace_file_bytes(output_path, body)
     return {"indexed": len(rows)}
 
 

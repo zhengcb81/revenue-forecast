@@ -51,19 +51,29 @@ import time
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from replay_support import cleanup as cleanup_mod          # noqa: E402
-from replay_support import fixtures as fixtures_mod        # noqa: E402
-from replay_support import netguard, observe               # noqa: E402
-from replay_support.deploy import (                        # noqa: E402
-    READ_ONLY_GIT_VERBS, DeployError, FrozenDeployment, RepoSpec,
-    git_operations, repo_activity, repo_head,
-)
+if TYPE_CHECKING or __package__:
+    from .replay_support import cleanup as cleanup_mod          # noqa: E402
+    from .replay_support import fixtures as fixtures_mod        # noqa: E402
+    from .replay_support import netguard, observe               # noqa: E402
+    from .replay_support.deploy import (                        # noqa: E402
+        READ_ONLY_GIT_VERBS, DeployError, FrozenDeployment, RepoSpec,
+        git_operations, repo_activity, repo_head,
+    )
+else:
+    from replay_support import cleanup as cleanup_mod          # noqa: E402
+    from replay_support import fixtures as fixtures_mod        # noqa: E402
+    from replay_support import netguard, observe               # noqa: E402
+    from replay_support.deploy import (                        # noqa: E402
+        READ_ONLY_GIT_VERBS, DeployError, FrozenDeployment, RepoSpec,
+        git_operations, repo_activity, repo_head,
+    )
 
 RUN_STAMP = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
 SCENARIO_ORDER = ["S1", "S2", "S3", "S5", "S6", "S4"]
@@ -623,6 +633,9 @@ def s1_download_verify_delete(ctx) -> dict:
         return sc.finish()
     spec = importlib.util.spec_from_file_location(
         "ff_isolated_wiki", ctx["deployment"].ff_isolated_wiki)
+    if spec is None or spec.loader is None:
+        sc.env_unavailable("isolated wiki loader spec unavailable")
+        return sc.finish()
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     wiki_dir = ctx["attempt"].path / "s1-wiki"
@@ -801,6 +814,7 @@ def main(argv=None) -> int:
             }
         # measured source-repo activity (F2/F8): HEAD + porcelain compared
         # across the whole run — not a hardcoded constant
+        activity_after: dict[str, Any]
         try:
             activity_after = {role: repo_activity(spec.repo)
                               for role, spec in specs.items()}
@@ -809,7 +823,8 @@ def main(argv=None) -> int:
         before = ctx.get("activity_before") or {}
         observed = {}
         for role, snap in before.items():
-            after_role = activity_after.get(role) or {}
+            raw_after = activity_after.get(role)
+            after_role = raw_after if isinstance(raw_after, dict) else {}
             delta = {}
             for key in ("tracked_changes", "untracked_added"):
                 added = sorted(set(after_role.get(key) or [])

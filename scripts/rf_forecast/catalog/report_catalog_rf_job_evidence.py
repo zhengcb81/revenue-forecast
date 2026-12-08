@@ -1,10 +1,10 @@
 """Verify already-admitted RF job evidence using the catalog's read port."""
 
 import hashlib
-import json
 import re
 from typing import Any, Callable
 
+from rf_forecast.common.strict_json import StrictJsonError, loads_strict_object
 from rf_forecast.contracts.evidence import canonical_sha256
 from rf_forecast.reporting.publication_registry import validate_registry_text
 from rf_forecast.catalog.report_catalog_common import CatalogError, require
@@ -25,22 +25,10 @@ def _mapping(value: Any, code: str, message: str) -> dict[str, Any]:
 
 
 def read_artifact_object(raw: bytes, code: str = "rf_job_artifact_invalid") -> dict[str, Any]:
-    def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
-        result: dict[str, Any] = {}
-        for key, value in items:
-            require(key not in result, code, "JSON contains duplicate keys")
-            result[key] = value
-        return result
-
-    def constant(_: str) -> None:
-        raise CatalogError(code, "JSON contains a non-finite number")
-
     try:
-        value = json.loads(raw.decode("utf-8"), object_pairs_hook=pairs, parse_constant=constant)
-    except (UnicodeError, ValueError, RecursionError) as exc:
-        raise CatalogError(code, "JSON artifact is invalid") from exc
-    require(isinstance(value, dict), code, "JSON artifact must contain an object")
-    return value
+        return loads_strict_object(raw)
+    except StrictJsonError as exc:
+        raise CatalogError(code, str(exc)) from exc
 
 
 def validate_retained_attempt(

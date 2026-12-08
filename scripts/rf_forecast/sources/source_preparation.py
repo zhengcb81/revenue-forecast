@@ -31,6 +31,10 @@ from rf_forecast.sources.source_narrative_context import narrative_read_receipt
 
 import json
 from rf_forecast.common.runtime_layout import legacy_script, runtime_directory, stage_arguments
+from rf_forecast.common.settings import (
+    DEFAULT_FILING_TIMEOUT_SECONDS,
+    DEFAULT_NARRATIVE_TIMEOUT_SECONDS,
+)
 import math
 import subprocess
 import sys
@@ -391,7 +395,7 @@ def _registered_manifest_constraints(candidate: dict, manifest: dict) -> None:
 
 def prepare_registered_source_result(
     candidate: dict, *, as_of_date: str, company_wiki_catalog_config: Path,
-    timeout_seconds: float = 30.0, source_reader_receipt_version: str = "2.1",
+    timeout_seconds: float = DEFAULT_NARRATIVE_TIMEOUT_SECONDS, source_reader_receipt_version: str = "2.1",
     source_reader_command: tuple[str, ...] | None = None,
     reverify_bytes: bool = False,
 ) -> dict:
@@ -416,7 +420,7 @@ def prepare_source_result(
     request: dict,
     *,
     allow_download: bool = False,
-    timeout_seconds: float = 900.0,
+    timeout_seconds: float = DEFAULT_FILING_TIMEOUT_SECONDS,
     python: tuple[str, ...] = (sys.executable,),
     company_wiki_config: Path | None = None,
     filing_fetch_root: Path | None = None,
@@ -489,7 +493,7 @@ def prepare_source_result(
 
 
 def prepare_source(
-    request: dict, *, allow_download: bool = False, timeout_seconds: float = 900.0,
+    request: dict, *, allow_download: bool = False, timeout_seconds: float = DEFAULT_FILING_TIMEOUT_SECONDS,
     python: tuple[str, ...] = (sys.executable,), company_wiki_config: Path | None = None,
     filing_fetch_root: Path | None = None, source_reader_v2: bool = True,
     company_wiki_catalog_config: Path | None = None, narrative_request: dict | None = None,
@@ -535,7 +539,7 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
         action="store_true",
         help="explicitly re-hash each trusted CWP original instead of trusting its verified read receipt",
     )
-    parser.add_argument("--timeout-seconds", type=float, default=900.0)
+    parser.add_argument("--timeout-seconds", type=float, default=DEFAULT_FILING_TIMEOUT_SECONDS)
     parser.add_argument(
         "--company-wiki-config",
         type=Path,

@@ -31,7 +31,9 @@ while a forecast executes.
 
 from __future__ import annotations
 
-if __package__:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import cli_bootstrap
 else:
     from rf_owner_runtime import cli_bootstrap
@@ -46,6 +48,7 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -56,16 +59,33 @@ from rf_forecast.common.installation_manifest import (  # noqa: E402
     installable_files as installable_files,
     manifest as manifest,
 )
+from rf_forecast.common.owner_atomic_io import replace_file_bytes  # noqa: E402
+from rf_forecast.common.strict_json import StrictJsonError, loads_strict_object  # noqa: E402
 
 SKILL_NAME = "revenue-forecast"
 PRESERVED_INSTALLATION_DIRECTORIES = {"output"}
-# Phase 6 B3 (F-08): every supported install root is a default check target so
-# a drift in any one of them cannot be silently missed.
-DEFAULT_DESTINATIONS = (
-    Path.home() / ".agents" / "skills",
-    Path.home() / ".claude" / "skills",
-    Path.home() / ".codex" / "skills",
+INSTALL_MANIFEST_FILE = ".skill-install-manifest.json"
+INSTALL_MANIFEST_SCHEMA = "rf-install-manifest/1"
+# Phase 4 RF-02: all four supported global skill roots, resolved lazily so an
+# explicit --destination never touches Path.home().
+DEFAULT_DESTINATION_SUFFIXES: tuple[tuple[str, ...], ...] = (
+    (".agents", "skills"),
+    (".claude", "skills"),
+    (".codex", "skills"),
+    (".gemini", "config", "skills"),
 )
+
+
+def default_destinations(home: Path | None = None) -> tuple[Path, ...]:
+    """Resolve all four global skill installation roots lazily."""
+    base = Path.home() if home is None else Path(home)
+    return tuple(base.joinpath(*parts) for parts in DEFAULT_DESTINATION_SUFFIXES)
+
+
+def __getattr__(name: str) -> Any:
+    if name == "DEFAULT_DESTINATIONS":
+        return default_destinations()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 PLAN_SCHEMA = "rf-install-plan/1"
 RESULT_SCHEMA = "rf-install-result/1"
@@ -81,11 +101,91 @@ class _SourceChangedError(Exception):
     """The bytes read from the canonical source changed during this operation."""
 
 
+def _is_owned_subtree(relative: str) -> bool:
+    if not relative or relative.startswith("/") or "\\" in relative:
+        return False
+    parts = PurePosixPath(relative).parts
+    if not parts or any(part in ("", ".", "..") for part in parts):
+        return False
+    if relative in ROOT_FILES:
+        return True
+    return len(parts) >= 2 and parts[0] in ROOT_DIRECTORIES
+
+
+def read_install_manifest(target: Path) -> set[str] | None:
+    """Read the persisted managed-file inventory from an installed target, if present."""
+    manifest_path = target / INSTALL_MANIFEST_FILE
+    if not manifest_path.is_file():
+        return None
+    try:
+        payload = loads_strict_object(manifest_path.read_bytes())
+    except (OSError, StrictJsonError):
+        return None
+    if payload.get("schema") != INSTALL_MANIFEST_SCHEMA:
+        return None
+    files = payload.get("managed_files")
+    if not isinstance(files, list):
+        return None
+    return {item for item in files if isinstance(item, str) and _is_owned_subtree(item)}
+
+
+def _persist_install_manifest(target: Path, written: list[str]) -> None:
+    """Atomically record managed paths inside owned subtrees after a write."""
+    if not written:
+        return
+    existing = read_install_manifest(target) or set()
+    kept_existing = {rel for rel in existing if _is_owned_subtree(rel) and (target / rel).is_file()}
+    managed = sorted(kept_existing | {rel for rel in written if _is_owned_subtree(rel)})
+    payload = (
+        json.dumps(
+            {
+                "schema": INSTALL_MANIFEST_SCHEMA,
+                "skill": SKILL_NAME,
+                "managed_files": managed,
+            },
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n"
+    ).encode("utf-8")
+    manifest_path = target / INSTALL_MANIFEST_FILE
+    if manifest_path.is_file():
+        try:
+            if manifest_path.read_bytes() == payload:
+                return
+        except OSError:
+            pass
+    replace_file_bytes(manifest_path, payload)
+
+
+def orphan_files(canonical: Path, destination: Path) -> list[str]:
+    """Return retired previously-managed files still present inside owned subtrees.
+
+    User-created files (e.g. ``config/user_local.json``, ``output/*``,
+    ``NOTES.md``) are never in ``.skill-install-manifest.json`` and are never
+    flagged or touched.
+    """
+    target = Path(destination) / SKILL_NAME
+    if not target.is_dir():
+        return []
+    previous = read_install_manifest(target)
+    if previous is None:
+        return []
+    expected = set(manifest(canonical))
+    return sorted(
+        rel
+        for rel in (previous - expected)
+        if _is_owned_subtree(rel) and (target / rel).is_file()
+    )
+
+
 def _installed_manifest(root: Path) -> dict[str, str]:
     return {
         path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
         for path in root.rglob("*")
         if path.is_file()
+        and path.relative_to(root).as_posix() != INSTALL_MANIFEST_FILE
         and not (set(path.relative_to(root).parts) & IGNORED_PARTS)
         and not (set(path.relative_to(root).parts) & PRESERVED_INSTALLATION_DIRECTORIES)
         and path.suffix not in {".pyc", ".pyo"}
@@ -93,13 +193,12 @@ def _installed_manifest(root: Path) -> dict[str, str]:
 
 
 def installation_diff(canonical: Path, destination: Path) -> list[str]:
-    """Drift of the RESPONSIBLE runtime only.
+    """Drift of the RESPONSIBLE runtime plus retired managed orphans.
 
-    Only files this package owns are compared.  Anything else in the
-    installation — old repository-only residue, user configuration,
-    ``output`` — is outside the comparison: it is neither drift nor a
-    licence to keep shipping it.  Owned files that are missing or whose
-    bytes differ are reported.
+    Only files this package owns (or previously installed per
+    ``.skill-install-manifest.json`` inside owned subtrees) are compared.
+    User configuration, credentials, ``output``, and untracked residue are
+    never flagged or touched.
     """
     expected = manifest(canonical)
     target = destination / SKILL_NAME
@@ -108,7 +207,9 @@ def installation_diff(canonical: Path, destination: Path) -> list[str]:
         # fresh machines have no copies; pre-commit on the author machine does).
         return []
     actual = _installed_manifest(target)
-    return sorted(key for key, digest in expected.items() if actual.get(key) != digest)
+    drifted = {key for key, digest in expected.items() if actual.get(key) != digest}
+    orphans = set(orphan_files(canonical, destination))
+    return sorted(drifted | orphans)
 
 
 def _sha(path: Path) -> str:
@@ -273,26 +374,19 @@ def build_plan(
 def _stage_and_replace(
     source: Path, staged: Path, final: Path, expected_sha: str
 ) -> None:
-    """Stage ``source`` and swap it in with one atomic ``os.replace``.
+    """Stage ``source`` and swap it in atomically via ``owner_atomic_io``.
 
     The staged bytes are hashed before they are published, so a source that
     changed while it was being copied surfaces as an explicit conflict instead
-    of silently landing.  Only this file's own stage entry and its
-    ``.{pid}.syncing`` sibling are touched; nothing globs the destination.
+    of silently landing.  ``replace_file_bytes`` fsyncs the temp file, retries
+    transient Windows WinError {5, 32, 33} locks, and cleans up temp residue.
     """
     staged.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source, staged)
-    if _sha(staged) != expected_sha:
+    data = staged.read_bytes()
+    if hashlib.sha256(data).hexdigest() != expected_sha:
         raise _SourceChangedError("canonical source changed during this operation")
-    final.parent.mkdir(parents=True, exist_ok=True)
-    temporary = final.with_name(final.name + f".{os.getpid()}.syncing")
-    try:
-        shutil.copy2(staged, temporary)
-        if _sha(temporary) != expected_sha:
-            raise _SourceChangedError("canonical source changed during this operation")
-        os.replace(temporary, final)
-    finally:
-        temporary.unlink(missing_ok=True)
+    replace_file_bytes(final, data)
 
 
 def apply_target(canonical: Path, destination: Path, target_plan: dict) -> dict:
@@ -415,15 +509,27 @@ def apply_target(canonical: Path, destination: Path, target_plan: dict) -> dict:
             else:
                 written.append(relative)
 
+    if written:
+        _persist_install_manifest(target, written)
+
+    whole_runtime = set(scope) == set(manifest(canonical))
     return _finish_target(
-        canonical, destination, target, scope, written, unchanged, failed, conflicts
+        canonical,
+        destination,
+        target,
+        scope,
+        written,
+        unchanged,
+        failed,
+        conflicts,
+        selective=not whole_runtime,
     )
 
 
 def check_target(
     canonical: Path, destination: Path, selected: list[str] | None = None
 ) -> dict:
-    """Read-only selected-scope check.
+    """Read-only selected-scope check (including retired managed orphan drift).
 
     A missing installation keeps the historical "not drifted" semantics, so a
     check never reports a target that does not exist as a failure.  An explicit
@@ -433,8 +539,14 @@ def check_target(
     target = destination / SKILL_NAME
     scope = _scope_paths(canonical, selected)
     drift = set(installation_diff(canonical, destination))
+    orphans = orphan_files(canonical, destination)
     selected_set = set(scope)
-    drifted = sorted(drift & selected_set)
+    if selected is None:
+        drifted = sorted(drift)
+        unselected: list[str] = []
+    else:
+        drifted = sorted(drift & selected_set)
+        unselected = sorted(drift - selected_set)
     drifted_set = set(drifted)
     return _finish_target(
         canonical,
@@ -446,7 +558,9 @@ def check_target(
         [],
         [],
         drifted=drifted,
-        unselected=sorted(drift - selected_set),
+        unselected=unselected,
+        orphans=orphans,
+        selective=selected is not None,
     )
 
 
@@ -461,13 +575,22 @@ def _finish_target(
     conflicts: list[str],
     drifted: list[str] | None = None,
     unselected: list[str] | None = None,
+    orphans: list[str] | None = None,
+    *,
+    selective: bool = False,
 ) -> dict:
     """Recompute the real post-operation byte state and package the result."""
+    if orphans is None:
+        orphans = orphan_files(canonical, destination)
     if drifted is None or unselected is None:
         drift = set(installation_diff(canonical, destination))
         selected_set = set(scope)
-        drifted = sorted(drift & selected_set)
-        unselected = sorted(drift - selected_set)
+        if selective:
+            drifted = sorted(drift & selected_set)
+            unselected = sorted(drift - selected_set)
+        else:
+            drifted = sorted(drift)
+            unselected = []
     if not failed:
         status = "completed"
     elif written or unchanged:
@@ -482,6 +605,7 @@ def _finish_target(
         "unchanged": unchanged,
         "failed": failed,
         "conflicts": conflicts,
+        "orphans": list(orphans),
         "drifted": list(drifted),
         "remaining_selected_drift": len(drifted),
         "remaining_unselected_drift": len(unselected),
@@ -566,13 +690,7 @@ def import_installation(source: Path, canonical: Path) -> None:
                 continue
             relative = staged.relative_to(staged_root)
             output = canonical / relative
-            output.parent.mkdir(parents=True, exist_ok=True)
-            temporary = output.with_name(output.name + f".{os.getpid()}.importing")
-            try:
-                shutil.copy2(staged, temporary)
-                os.replace(temporary, output)
-            finally:
-                temporary.unlink(missing_ok=True)
+            replace_file_bytes(output, staged.read_bytes())
 
 
 def unique_destinations(destinations: list[Path]) -> list[Path]:
@@ -709,7 +827,7 @@ def main() -> int:
     destinations = [
         Path(destination).resolve()
         for destination in unique_destinations(
-            args.destination or list(DEFAULT_DESTINATIONS)
+            args.destination or list(default_destinations())
         )
     ]
 

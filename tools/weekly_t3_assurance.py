@@ -3,23 +3,27 @@
 from __future__ import annotations
 
 import argparse
-import json
-import math
+import os
 import re
 import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
-if __package__:
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
     from .rf_owner_runtime import child_traceback_facts
 else:
     from rf_owner_runtime import child_traceback_facts
 
+from rf_forecast.common.settings import ENV_FILING_FETCH_ROOT, SettingsError, parse_optional_path
+from rf_forecast.common.strict_json import StrictJsonError, loads_strict_object
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
-FILING_ROOT = PROJECT_ROOT.parent / "filing-fetch"
 RECEIPT_SCHEMA = "ff-t3-assurance/1"
 REPORT_SCHEMA = "rf-weekly-t3-check/1"
 MAX_AGE_DAYS = 7
@@ -70,9 +74,30 @@ class WeeklyT3Result:
         }
 
 
+def resolve_filing_fetch_root(explicit: Path | None = None) -> Path:
+    """Resolve filing-fetch root from explicit CLI/argument or RF_FILING_FETCH_ROOT."""
+    if explicit is not None:
+        return explicit
+    try:
+        configured = parse_optional_path(
+            os.environ.get(ENV_FILING_FETCH_ROOT), name=ENV_FILING_FETCH_ROOT,
+        )
+    except SettingsError as exc:
+        raise ValueError(str(exc)) from exc
+    if configured is None:
+        raise ValueError(
+            f"filing-fetch root is required: pass --filing-fetch-root PATH or set {ENV_FILING_FETCH_ROOT}"
+        )
+    return configured
+
+
 def add_owner_options(parser: argparse.ArgumentParser, *, run_id_option: str = "--run-id") -> None:
-    parser.add_argument("--filing-fetch-root", type=Path, default=FILING_ROOT,
-                        help="checkout or installation containing the filing-fetch public receipt command")
+    parser.add_argument(
+        "--filing-fetch-root",
+        type=Path,
+        default=None,
+        help=f"checkout or installation containing filing-fetch (or set {ENV_FILING_FETCH_ROOT})",
+    )
     parser.add_argument("--receipts-dir", type=Path,
                         help="optional override passed to the filing-fetch owner command")
     parser.add_argument(run_id_option, dest="owner_run_id",
@@ -102,35 +127,12 @@ def _stamp(value: object) -> datetime | None:
     return parsed if parsed.tzinfo is not None else None
 
 
-def _unique_fields(items):
-    result = {}
-    for key, value in items:
-        if key in result:
-            raise ValueError("duplicate receipt field")
-        result[key] = value
-    return result
-
-
-def _reject_constant(_value):
-    raise ValueError("non-finite receipt number")
-
-
-def _finite_float(text: str) -> float:
-    value = float(text)
-    if not math.isfinite(value):
-        _reject_constant(text)
-    return value
-
-
 def _decode(payload: str) -> dict | None:
     try:
-        value = json.loads(
-            payload, object_pairs_hook=_unique_fields, parse_constant=_reject_constant,
-            parse_float=_finite_float,
-        )
-    except (TypeError, ValueError, RecursionError):
+        value = loads_strict_object(payload)
+    except StrictJsonError:
         return None
-    if not isinstance(value, dict) or value.get("schema_version") != RECEIPT_SCHEMA:
+    if value.get("schema_version") != RECEIPT_SCHEMA:
         return None
     return value
 
@@ -143,9 +145,9 @@ def _diagnostic(value: object) -> dict | None:
     return None
 
 
-def _project_receipt(raw: dict) -> dict:
+def _project_receipt(raw: dict) -> dict[str, Any]:
     """Keep named owner facts, rather than child stdout, stderr or paths."""
-    receipt = {"schema_version": RECEIPT_SCHEMA, "run_id": receipt_label(raw.get("run_id"))}
+    receipt: dict[str, Any] = {"schema_version": RECEIPT_SCHEMA, "run_id": receipt_label(raw.get("run_id"))}
     for field in ("mode", "state", "owner_revision", "reason"):
         if field in raw:
             receipt[field] = receipt_label(raw[field])
@@ -210,16 +212,17 @@ def _classify(receipt: dict, owner_exit: int, requested: str | None,
 
 
 def read_weekly_t3(
-    filing_fetch_root: Path = FILING_ROOT,
+    filing_fetch_root: Path | None = None,
     *,
     receipts_dir: Path | None = None,
     owner_run_id: str | None = None,
     now: datetime | None = None,
 ) -> WeeklyT3Result:
     """Locate an existing owner result. This port has no acquisition operation."""
+    root = resolve_filing_fetch_root(filing_fetch_root)
     requested = receipt_label(owner_run_id)
     try:
-        argv = [sys.executable, "-B", str(filing_fetch_root.absolute() / "scripts" / "ff_t3_receipt.py")]
+        argv = [sys.executable, "-B", str(root.absolute() / "scripts" / "ff_t3_receipt.py")]
         if receipts_dir is not None:
             argv.extend(("--receipts-dir", str(receipts_dir.absolute())))
         argv.append("get")
