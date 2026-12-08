@@ -127,8 +127,12 @@ def _is_existing_dir(path: Path) -> bool:
         return False
 
 
+def _is_windows_platform() -> bool:
+    return os.name == "nt"
+
+
 def _is_transient_win_replace_error(exc: PermissionError, path: Path) -> bool:
-    if os.name != "nt":
+    if not _is_windows_platform():
         return False
     winerror = getattr(exc, "winerror", None)
     if winerror not in (5, 32, 33):

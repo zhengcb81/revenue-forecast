@@ -84,7 +84,7 @@ def test_atomic_replace_retries_transient_winerror_with_or_without_hook(
         nonlocal hook_calls
         hook_calls += 1
 
-    monkeypatch.setattr(aio.os, "name", "nt")
+    monkeypatch.setattr(aio, "_is_windows_platform", lambda: True)
     monkeypatch.setattr(aio.os, "replace", flaky_replace)
     monkeypatch.setattr(aio.time, "sleep", sleeps.append)
 
@@ -107,7 +107,7 @@ def test_atomic_replace_winerror_5_on_existing_directory_fails_immediately(
     def fail_dir(src: Path, dst: Path) -> None:
         raise _win_perm_error(5)
 
-    monkeypatch.setattr(aio.os, "name", "nt")
+    monkeypatch.setattr(aio, "_is_windows_platform", lambda: True)
     monkeypatch.setattr(aio.os, "replace", fail_dir)
     monkeypatch.setattr(aio.time, "sleep", sleeps.append)
 
@@ -127,7 +127,7 @@ def test_atomic_replace_posix_permission_error_fails_immediately(
     def fail_posix(src: Path, dst: Path) -> None:
         raise PermissionError("permission denied")
 
-    monkeypatch.setattr(aio.os, "name", "posix")
+    monkeypatch.setattr(aio, "_is_windows_platform", lambda: False)
     monkeypatch.setattr(aio.os, "replace", fail_posix)
     monkeypatch.setattr(aio.time, "sleep", sleeps.append)
 
@@ -148,7 +148,7 @@ def test_atomic_replace_non_transient_winerror_fails_immediately(
     def fail_other(src: Path, dst: Path) -> None:
         raise _win_perm_error(winerror)
 
-    monkeypatch.setattr(aio.os, "name", "nt")
+    monkeypatch.setattr(aio, "_is_windows_platform", lambda: True)
     monkeypatch.setattr(aio.os, "replace", fail_other)
     monkeypatch.setattr(aio.time, "sleep", sleeps.append)
 
