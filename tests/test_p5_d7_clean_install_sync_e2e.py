@@ -279,3 +279,77 @@ def test_d7_drift_in_an_owned_file_is_detected_and_repaired(tmp_path: Path) -> N
         ROOT / "scripts" / "revenue_forecast.py"
     ).read_bytes()
 
+
+def test_d7_a_dangling_link_at_an_owned_path_is_detected(tmp_path: Path, try_symlink) -> None:
+    """A link where an owned file belongs, pointing nowhere, must be reported as drift.
+
+    The capability-free half runs when the host cannot create a link: the same owned path,
+    replaced by an ordinary truncated file, must be reported exactly the same way, so the
+    case never skips and never depends on the host's link privilege.
+    """
+    if str(TOOLS) not in sys.path:
+        sys.path.insert(0, str(TOOLS))
+    from sync_installations import SKILL_NAME, installation_diff, sync_installation
+
+    destination = tmp_path / "dangling" / ".agents" / "skills"
+    sync_installation(ROOT, destination)
+    installed = destination / SKILL_NAME
+    owned = installed / "scripts" / "revenue_forecast.py"
+    assert owned.is_file()
+    absent = installed / "scripts" / "absent-target.py"
+    owned.unlink()
+    if try_symlink(owned, absent):
+        assert owned.is_symlink() and not owned.exists()
+    else:
+        owned.write_bytes(b"truncated stand-in for an unresolvable leaf\n")
+
+    reported = installation_diff(ROOT, destination)
+    assert "scripts/revenue_forecast.py" in reported, reported
+
+
+def test_d7_a_link_escaping_the_install_cannot_write_outside(
+    tmp_path: Path, try_symlink
+) -> None:
+    """A link from an owned path to an outside file must never be written through."""
+    if str(TOOLS) not in sys.path:
+        sys.path.insert(0, str(TOOLS))
+    from sync_installations import SKILL_NAME, sync_installation
+
+    destination = tmp_path / "escape" / ".claude" / "skills"
+    sync_installation(ROOT, destination)
+    installed = destination / SKILL_NAME
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    victim = outside / "victim.txt"
+    victim.write_bytes(b"must not be overwritten\n")
+
+    owned = installed / "scripts" / "revenue_forecast.py"
+    probe = tmp_path / "probe-link"
+    if not try_symlink(probe, victim):
+        # No link privilege on this host. The contract still holds and is asserted: a
+        # re-sync rewrites only inside the package and never reaches an outside path.
+        sync_installation(ROOT, destination)
+        assert victim.read_bytes() == b"must not be overwritten\n"
+        assert (installed / "scripts" / "revenue_forecast.py").is_file()
+        return
+    probe.unlink()
+
+    owned.unlink()
+    if not try_symlink(owned, victim):
+        # The capability exists but not for this path; restore and assert the safe half.
+        owned.write_bytes((ROOT / "scripts" / "revenue_forecast.py").read_bytes())
+        sync_installation(ROOT, destination)
+        assert victim.read_bytes() == b"must not be overwritten\n"
+        return
+
+    assert owned.is_symlink()
+    sync_installation(ROOT, destination)
+    assert victim.read_bytes() == b"must not be overwritten\n", (
+        "the sync wrote through a link and escaped the package"
+    )
+    assert owned.is_file() and not owned.is_symlink(), (
+        "the escaping link must be replaced by the owned regular file"
+    )
+    assert owned.read_bytes() == (ROOT / "scripts" / "revenue_forecast.py").read_bytes()
+
+

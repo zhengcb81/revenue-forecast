@@ -30,6 +30,7 @@ from rf_e2e_harness import (
     tree_survivors,
     write_json,
     write_text,
+    hanging_loopback,
     wait_for,
 )
 
@@ -37,30 +38,31 @@ LIMITS_REF = "d3-offline-0usd"
 
 _UPSTREAM = '''\
 import sys
-import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[2]
-flag = Path(__file__).resolve().parents[1] / "hang.flag"
 sys.stdin.buffer.read()
 with (root / "dispatches").open("ab") as journal:
     journal.write(b"source\\n")
-if flag.exists():
-    time.sleep(120)
+try:
+    urllib.request.urlopen({url!r} + "/filing", timeout=600).read()
+except (urllib.error.URLError, OSError):
+    pass
 sys.stdout.write(
-    '{"schema_version": "2.0", "status": "fatal", "error_code": "d3_stop",'
-    ' "error": "d3 upstream stop", "retryable": false}'
+    '{{"schema_version": "2.0", "status": "fatal", "error_code": "d3_stop",'
+    ' "error": "d3 upstream stop", "retryable": false}}'
 )
 sys.exit(2)
 '''
 
 
-def _deployment(tmp_path: Path, root: Path, *, max_attempts: int = 1) -> Path:
-    """Build a deployment whose source stage blocks in a real upstream CLI."""
+def _deployment(tmp_path: Path, root: Path, *, base_url: str, max_attempts: int = 1) -> Path:
+    """Build a deployment whose source stage blocks on a real loopback HTTP request."""
     upstream = root / "upstream"
     (upstream / "scripts").mkdir(parents=True, exist_ok=True)
-    write_text(upstream / "scripts" / "fetch_filing.py", _UPSTREAM)
-    write_text(upstream / "hang.flag", "hang\n")
+    write_text(upstream / "scripts" / "fetch_filing.py", _UPSTREAM.format(url=base_url))
     connector = write_json(root / "connector.json", {})
     reader = write_text(root / "reader.py", "import sys\nsys.stdin.buffer.read()\n")
     return write_json(
@@ -157,46 +159,62 @@ def _status(root: Path, env: dict[str, str], job_id: str) -> dict[str, object]:
 
 def _interrupt_midflight(
     tmp_path: Path, *, max_attempts: int = 1, name: str = "d3"
-) -> tuple[Path, dict[str, str], str, list[int]]:
-    """Submit, wait until the upstream really received the request, then kill the tree."""
+) -> tuple[Path, dict[str, str], str, list[int], int]:
+    """Submit, wait until the upstream is blocked in a real loopback read, then kill the tree.
+
+    The returned integer is the number of HTTP requests the loopback actually accepted, so
+    a caller can prove the child was parked in a network read rather than in a local sleep.
+    """
     root = isolated_root(tmp_path, name)
-    _deployment(tmp_path, root, max_attempts=max_attempts)
-    env = child_env(root)
-    child = spawn_cli(
-        "rf_job_cli.py",
-        "--owner-root", str(root / "owner"),
-        "--deployment-config", str(root / "deployment.json"),
-        "submit",
-        env=env,
-        stdin_text=json.dumps(_request()),
-    )
     survivors: list[int] = []
-    try:
-        if not wait_for(
-            lambda: _dispatches(root) == 1 or child_exited(child), timeout=180.0
-        ):
-            child.kill()
-            raise AssertionError(f"the submit never reached the upstream: {child_failure(child)}")
-        if child_exited(child):
-            raise AssertionError(
-                "the submit refused before reaching the upstream: " + child_failure(child)
-            )
-        kill_process_tree(child.pid)
-        child.communicate(timeout=120)
-        survivors = tree_survivors(child.pid)
-    finally:
-        if child.poll() is None:
-            child.kill()
-            child.communicate(timeout=60)
-    assert child.returncode != 0, "a killed submit must not report success"
-    (root / "upstream" / "hang.flag").unlink()
-    return root, env, _job_id(root), survivors
+    accepted = 0
+    with hanging_loopback() as loop:
+        _deployment(tmp_path, root, base_url=loop.base_url, max_attempts=max_attempts)
+        env = child_env(root)
+        child = spawn_cli(
+            "rf_job_cli.py",
+            "--owner-root", str(root / "owner"),
+            "--deployment-config", str(root / "deployment.json"),
+            "submit",
+            env=env,
+            stdin_text=json.dumps(_request()),
+        )
+        try:
+            if not wait_for(
+                lambda: (loop.request_count >= 1 and _dispatches(root) == 1)
+                or child_exited(child),
+                timeout=180.0,
+            ):
+                child.kill()
+                raise AssertionError(
+                    f"the submit never blocked on the loopback: {child_failure(child)}"
+                )
+            if child_exited(child):
+                raise AssertionError(
+                    "the submit refused before reaching the loopback: " + child_failure(child)
+                )
+            accepted = loop.request_count
+            # The child is parked inside the socket read: the server has the request but has
+            # sent no response, so killing here is a genuine mid-transfer kill.
+            assert accepted >= 1, "the loopback never saw the request"
+            assert child.poll() is None, "the child must still be in flight at kill time"
+            kill_process_tree(child.pid)
+            child.communicate(timeout=120)
+            survivors = tree_survivors(child.pid)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.communicate(timeout=60)
+        assert child.returncode != 0, "a killed submit must not report success"
+        loop.release()
+    return root, env, _job_id(root), survivors, accepted
 
 
 def test_d3_midflight_kill_leaves_no_grandchild_and_preserves_unknown_cost(tmp_path: Path) -> None:
     """The kill must reap the whole tree, and cold recovery must invent no money."""
-    root, env, job_id, survivors = _interrupt_midflight(tmp_path)
+    root, env, job_id, survivors, accepted = _interrupt_midflight(tmp_path)
 
+    assert accepted >= 1, "the kill must interrupt a real in-flight loopback request"
     assert survivors == [], f"a strong kill left grandchildren alive: {survivors}"
     assert _dispatches(root) == 1
 
@@ -221,7 +239,7 @@ def test_d3_midflight_kill_leaves_no_grandchild_and_preserves_unknown_cost(tmp_p
 
 def test_d3_single_uncertain_attempt_is_never_redispatched(tmp_path: Path) -> None:
     """With one allowed attempt, an interrupted stage must not be re-sent, even by resume."""
-    root, env, job_id, _ = _interrupt_midflight(tmp_path, max_attempts=1, name="d3-single")
+    root, env, job_id, _, _ = _interrupt_midflight(tmp_path, max_attempts=1, name="d3-single")
 
     _status(root, env, job_id)
     _act(root, env, job_id, "reconcile")
@@ -236,7 +254,7 @@ def test_d3_single_uncertain_attempt_is_never_redispatched(tmp_path: Path) -> No
 
 def test_d3_resume_redispatch_requires_a_remaining_stage_budget(tmp_path: Path) -> None:
     """Resume re-runs the stage only because the deployment granted a second attempt."""
-    root, env, job_id, _ = _interrupt_midflight(tmp_path, max_attempts=2, name="d3-budget")
+    root, env, job_id, _, _ = _interrupt_midflight(tmp_path, max_attempts=2, name="d3-budget")
 
     _status(root, env, job_id)
     _act(root, env, job_id, "reconcile")
@@ -253,7 +271,7 @@ def test_d3_resume_redispatch_requires_a_remaining_stage_budget(tmp_path: Path) 
 
 def test_d3_late_stale_child_write_is_isolated_from_recovered_state(tmp_path: Path) -> None:
     """A write that lands after the kill cannot rewrite the durable job record."""
-    root, env, job_id, _ = _interrupt_midflight(tmp_path)
+    root, env, job_id, _, _ = _interrupt_midflight(tmp_path)
     store = _owner_store(root) / "jobs" / job_id
     before = (store / "job.json").read_bytes()
 
@@ -273,7 +291,7 @@ def test_d3_late_stale_child_write_is_isolated_from_recovered_state(tmp_path: Pa
 
 def test_d3_recovery_journal_keeps_every_attempt_row(tmp_path: Path) -> None:
     """Cold recovery must append to the owner journal, never rewrite or drop a row."""
-    root, env, job_id, _ = _interrupt_midflight(tmp_path)
+    root, env, job_id, _, _ = _interrupt_midflight(tmp_path)
     journal = _owner_store(root) / "index" / "jobs.jsonl"
     original = journal.read_bytes()
     rows_before = jsonl_rows(journal)
@@ -296,7 +314,7 @@ def test_d3_unknown_job_is_reported_unknown_and_never_dispatches(
 ) -> None:
     """Cold recovery of a job this owner never admitted reports unknown, inventing nothing."""
     root = isolated_root(tmp_path, "d3-unknown")
-    _deployment(tmp_path, root)
+    _deployment(tmp_path, root, base_url="http://127.0.0.1:1")
     env = child_env(root)
     completed = run_cli(
         "rf_job_cli.py",
@@ -323,3 +341,57 @@ def test_d3_unknown_job_is_reported_unknown_and_never_dispatches(
     assert not jobs.exists() or not any(jobs.iterdir())
     assert _dispatches(root) == 0
     assert str(tmp_path) not in completed.stdout
+
+
+def test_d3_filing_fetch_client_killed_while_parked_on_the_loopback(tmp_path: Path) -> None:
+    """The filing client itself, killed mid-request, must leave no orphan and no output.
+
+    This is the second half of the D3 requirement: not only the job facade, but the real
+    ``filing_fetch_client`` process is killed while blocked in an HTTP read, and it must
+    fail closed rather than emit a partial envelope or leave a grandchild behind.
+    """
+    root = isolated_root(tmp_path, "d3-client")
+    upstream = root / "upstream"
+    (upstream / "scripts").mkdir(parents=True, exist_ok=True)
+    with hanging_loopback() as loop:
+        write_text(
+            upstream / "scripts" / "fetch_filing.py",
+            _UPSTREAM.format(url=loop.base_url),
+        )
+        request = write_json(
+            root / "request.json",
+            {"company_query": "Biren", "filing_intent": "reuse_only",
+             "document_kind": "annual_report", "fiscal_year": 2025},
+        )
+        env = child_env(root, overrides={"RF_FILING_FETCH_ROOT": str(upstream)})
+        child = spawn_cli(
+            "filing_fetch_client.py", "--request-file", str(request), env=env
+        )
+        survivors: list[int] = []
+        try:
+            if not wait_for(
+                lambda: loop.request_count >= 1 or child_exited(child), timeout=180.0
+            ):
+                child.kill()
+                raise AssertionError(
+                    f"the client never blocked on the loopback: {child_failure(child)}"
+                )
+            if child_exited(child):
+                raise AssertionError(
+                    "the client refused before reaching the loopback: " + child_failure(child)
+                )
+            assert loop.request_count >= 1
+            assert child.poll() is None, "the client must still be in flight at kill time"
+            kill_process_tree(child.pid)
+            stdout, _ = child.communicate(timeout=120)
+            survivors = tree_survivors(child.pid)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.communicate(timeout=60)
+            loop.release()
+
+    assert child.returncode != 0, "a killed client must not report success"
+    assert stdout == "", "a killed client must not emit a partial machine envelope"
+    assert survivors == [], f"a strong kill left grandchildren alive: {survivors}"
+

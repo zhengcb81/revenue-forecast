@@ -265,15 +265,16 @@ _HOME_PROBE_STEMS = (
 def home_write_probe(home: Path) -> dict[str, tuple[int, int]]:
     """Fingerprint the owner-visible state locations a CLI could write to.
 
-    The probe stays bounded: the home directory's own leaf names plus the RF-shaped
-    state directories under the conventional per-user roots. A write anywhere else in
-    a deep unrelated tree is out of scope, and this function never claims otherwise.
+    Only *presence* is recorded for the home directory's own leaves: a live user profile has
+    background activity (sync clients, shells, backup agents) that legitimately rewrites the
+    mtime of unrelated top-level directories, and treating that as a production write would
+    make the probe meaningless. Depth and content are checked exactly where RF state lives.
     """
     observed: dict[str, tuple[int, int]] = {}
     if not home.is_dir():
         return observed
     for entry in sorted(home.iterdir()):
-        observed[f"~/{entry.name}"] = _stat_of(entry)
+        observed[f"~/{entry.name}"] = (0, 0)
     for parent in _HOME_PROBE_PARENTS:
         directory = home / parent
         if not directory.is_dir():
@@ -334,6 +335,100 @@ def windowless_run(run_fn: Any, **kwargs: Any) -> dict[str, Any]:
 def run_dual_readonly_fault(command: Sequence[str], **kwargs: Any) -> Any:
     """Run a real CLI with both its primary and fallback log paths blocked read-only."""
     return spec_fixtures().run_dual_readonly_fault(list(command), **kwargs)
+
+
+class HangingLoopback:
+    """A real ``ThreadingHTTPServer`` on ``127.0.0.1:0`` that accepts and never answers.
+
+    Each accepted request is counted, so a test can prove the child was genuinely blocked
+    in an HTTP read rather than in a local sleep; ``release`` lets pending handlers finish so
+    a post-kill recovery step is not held hostage by the outage the test created.
+    """
+
+    def __init__(self) -> None:
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        self._lock = threading.Lock()
+        self._paths: list[str] = []
+        self._release = threading.Event()
+        owner = self
+
+        class _Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, format: str, *args: Any) -> None:
+                return
+
+            def _hold(self) -> None:
+                with owner._lock:
+                    owner._paths.append(self.path)
+                owner._release.wait(300.0)
+                body = b'{"schema_version": "2.0", "status": "fatal", "error_code": "d3_stop", "error": "d3 upstream stop", "retryable": false}'
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                except OSError:
+                    # The client was killed mid-response; a reset socket is the expected
+                    # outcome of this fixture and must not print a server traceback.
+                    self.close_connection = True
+
+            def do_GET(self) -> None:
+                self._hold()
+
+            def do_POST(self) -> None:
+                self._hold()
+
+            def do_PUT(self) -> None:
+                self._hold()
+
+            def do_HEAD(self) -> None:
+                self._hold()
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        server.daemon_threads = True
+        server.allow_reuse_address = True
+        self._server = server
+        self._thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.05},
+            name="d3-hanging-loopback", daemon=True,
+        )
+
+    @property
+    def base_url(self) -> str:
+        return f"http://127.0.0.1:{int(self._server.server_address[1])}"
+
+    @property
+    def request_count(self) -> int:
+        with self._lock:
+            return len(self._paths)
+
+    @property
+    def paths(self) -> list[str]:
+        with self._lock:
+            return list(self._paths)
+
+    def release(self) -> None:
+        """Let every pending and future handler answer immediately."""
+        self._release.set()
+
+    def __enter__(self) -> "HangingLoopback":
+        self._thread.start()
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self._release.set()
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=10.0)
+
+
+def hanging_loopback() -> HangingLoopback:
+    """Return a loopback server that holds every request open until released."""
+    return HangingLoopback()
 
 
 def create_readonly_dir_blocker(path: Path) -> Path:

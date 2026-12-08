@@ -10,7 +10,9 @@ while staying symlink-safe.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+import time
 import sys
 import threading
 from pathlib import Path
@@ -226,6 +228,83 @@ def test_d6_atomic_io_refuses_a_directory_target_directly(tmp_path: Path) -> Non
     assert not list(target.parent.glob(".rf-*.tmp")), (
         "the staged temporary file must be cleaned up even when the publish fails"
     )
+
+
+def _hold_without_delete_sharing(path: Path):
+    """Open *path* with ``dwShareMode = 0`` so a Windows rename hits ``WinError 32``."""
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    ]
+    kernel32.CreateFileW.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    GENERIC_READ = 0x80000000
+    OPEN_EXISTING = 3
+    handle = kernel32.CreateFileW(str(path), GENERIC_READ, 0, None, OPEN_EXISTING, 0, None)
+    if handle is None or handle == wintypes.HANDLE(-1).value:
+        raise OSError(ctypes.get_last_error(), "CreateFileW failed")
+    return lambda: kernel32.CloseHandle(handle)
+
+
+def test_d6_atomic_io_retries_a_sharing_violation_then_publishes(tmp_path: Path) -> None:
+    """``WinError 32`` is transient: retry while the handle is held, succeed once released.
+
+    On POSIX an open target does not block a rename, so the case asserts the equivalent
+    contract -- holding the target open must not turn publishing into a failure -- and never
+    skips, so the platform policy stays at zero runtime skips.
+    """
+    target = tmp_path / "atomic" / "shared.json"
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"original\n")
+
+    if os.name != "nt":
+        with target.open("rb") as held:
+            replace_file_bytes(target, b"published\n", max_attempts=3)
+            assert held.read() == b"original\n", "the open handle keeps the old bytes"
+        assert target.read_bytes() == b"published\n"
+        return
+
+    release = _hold_without_delete_sharing(target)
+    try:
+        # One attempt must fail at once; several attempts must spend the backoff between
+        # them, which is the visible difference between "refused" and "retried as transient".
+        started = time.monotonic()
+        with pytest.raises(PermissionError) as immediate:
+            replace_file_bytes(target, b"published\n", max_attempts=1)
+        single = time.monotonic() - started
+        transient = getattr(immediate.value, "winerror", None)
+        assert transient in (5, 32, 33), (
+            "a held destination must raise one of the transient sharing errors, "
+            f"got winerror={transient}"
+        )
+
+        started = time.monotonic()
+        with pytest.raises(PermissionError) as caught:
+            replace_file_bytes(target, b"published\n", max_attempts=4)
+        retried = time.monotonic() - started
+
+        # The primary error must surface unchanged: the finally cleanup may not mask it.
+        assert type(caught.value) is PermissionError, caught.value
+        assert getattr(caught.value, "winerror", None) == transient
+        assert retried > single, (
+            "the helper must keep retrying a transient sharing error: "
+            f"single={single:.4f}s retried={retried:.4f}s"
+        )
+    finally:
+        release()
+
+    assert target.read_bytes() == b"original\n", "a refused publish must not alter the leaf"
+
+    assert not list(target.parent.glob(".rf-*.tmp")), (
+        "the staged temporary file must be cleaned up even when the publish fails"
+    )
+    replace_file_bytes(target, b"published\n", max_attempts=3)
+    assert target.read_bytes() == b"published\n"
 
 
 def test_d6_atomic_io_publishes_regular_files_and_never_follows_a_link(

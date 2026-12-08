@@ -8,7 +8,9 @@ asked for exact documents. Nothing here reaches the network or a sibling checkou
 
 from __future__ import annotations
 
+import hashlib
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -21,7 +23,17 @@ from rf_e2e_harness import (
     run_cli,
     strict_object,
     write_json,
+    write_text,
 )
+
+_TESTS_DIR = Path(__file__).resolve().parent
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
+
+# The repository's own source-stage fixture shape, reused so this dimension exercises the
+# real job facade rather than re-inventing a second, divergent stand-in.
+from test_company_wiki_source_v2 import BODY, _inputs  # noqa: E402
+from test_rf_job_facade import _request as _facade_request  # noqa: E402
 
 _SCENARIOS = ["low", "base", "high"]
 
@@ -239,6 +251,253 @@ def test_d1_catalog_requires_an_opaque_entity_identifier(tmp_path: Path) -> None
     assert payload["page"]["total_status"] == "exact"
     assert "read" in payload["snapshot"]["capabilities"]
     assert payload["catalog_revision"] == "0" * 64
+
+
+def _sealed_job(tmp_path: Path):
+    """Run the real job facade to a succeeded job and return its sealed owner tree.
+
+    The source stage is a real upstream CLI, the compute stage is the real engine and the
+    publication stage publishes into the isolated registry, so the resulting stage artifacts
+    are the same artifacts the admission path is asked to seal.
+    """
+    root = isolated_root(tmp_path, "d1-sealed")
+    (root / "owner" / "artifacts" / "report_catalog").mkdir(parents=True, exist_ok=True)
+    ref, receipt, manifest = _inputs()
+    manifest["display_name"] = "Biren Test Co"
+    manifest["fiscal_period"] = "FY"
+    candidate = {
+        "status": "source_candidate", "source_ref": ref,
+        "byte_verification": "pending_verified_open",
+        "document_kind": "annual_report", "fiscal_year": 2025, "fiscal_period": "FY",
+        "resolution_outcome": "reused_existing", "download_events": 0,
+    }
+    upstream = root / "upstream"
+    (upstream / "scripts").mkdir(parents=True, exist_ok=True)
+    write_json(upstream / "scripts" / "reply.json", {
+        "schema_version": "2.0", "status": "source_candidate",
+        "filing": candidate, "calls": 1, "downloads": 0,
+    })
+    write_text(
+        upstream / "scripts" / "fetch_filing.py",
+        "import sys\n"
+        "from pathlib import Path\n"
+        "sys.stdin.read()\n"
+        "sys.stdout.buffer.write(Path(__file__).with_name('reply.json').read_bytes())\n",
+    )
+    connector = write_json(root / "connector.json", {})
+    (root / "body.pdf").write_bytes(BODY)
+    write_json(root / "receipt.json", dict(receipt, manifest=manifest))
+    reader = write_text(
+        root / "reader.py",
+        "import sys\n"
+        "from pathlib import Path\n"
+        "root = Path(__file__).parent\n"
+        "sys.stdout.buffer.write((root / 'body.pdf').read_bytes())\n"
+        "sys.stderr.buffer.write((root / 'receipt.json').read_bytes() + b'\\n')\n",
+    )
+    deployment = write_json(root / "job-deployment.json", {
+        "schema_version": "rf-job-deployment/1",
+        "stages": {
+            "source": {
+                "filing_fetch_root": str(upstream),
+                "company_wiki_config": str(connector),
+                "company_wiki_catalog_config": str(connector),
+                "source_reader_command": [sys.executable, "-B", str(reader)],
+                "request_template": {
+                    "schema_version": "2.0", "market": "US", "document_kind": "annual_report",
+                    "fiscal_year": 2025, "mode": "exact", "filing_intent": "reuse_only",
+                },
+            },
+            "compute": {}, "publication": {},
+        },
+        "limits": {
+            "refs": {"d1-0usd": {"max_cost_usd": "0.00", "max_new_downloads": 0}},
+            "default_ref": "d1-0usd",
+        },
+    })
+    env = child_env(root)
+    request = _facade_request()
+    request["limits_ref"] = "d1-0usd"
+    submitted = run_cli(
+        "rf_job_cli.py",
+        "--owner-root", str(root / "owner"),
+        "--deployment-config", str(deployment),
+        "submit",
+        env=env,
+        stdin_text=json.dumps(request),
+    )
+    view = strict_object(submitted.stdout)["job_view"]
+    assert view["status"] == "succeeded", view
+    return root, env, view["owner_job_id"], root / "owner" / "artifacts" / "rf_jobs"
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def test_d1_stage_artifacts_are_sealed_by_their_recorded_digest(tmp_path: Path) -> None:
+    """Research evidence sealing: every stage artifact matches its recorded sha256 exactly."""
+    root, env, job_id, store = _sealed_job(tmp_path)
+    job = json.loads((store / "jobs" / job_id / "job.json").read_text(encoding="utf-8"))
+    assert job["status"] == "succeeded"
+    seals = job["result"]["stage_artifacts"]
+    assert set(seals) == {"source", "compute", "publication"}, sorted(seals)
+
+    for stage, seal in seals.items():
+        artifact = store / "jobs" / job_id / "stages" / stage / "a1" / seal["artifact"]
+        assert artifact.is_file(), (stage, seal["artifact"])
+        assert len(seal["sha256"]) == 64
+        assert _sha256(artifact) == seal["sha256"], (
+            f"the {stage} artifact does not match its sealed digest"
+        )
+
+
+def test_d1_a_tampered_stage_artifact_breaks_its_seal(tmp_path: Path) -> None:
+    """A sealed artifact that changes afterwards can no longer satisfy the recorded digest."""
+    root, env, job_id, store = _sealed_job(tmp_path)
+    job = json.loads((store / "jobs" / job_id / "job.json").read_text(encoding="utf-8"))
+    seal = job["result"]["stage_artifacts"]["compute"]
+    artifact = store / "jobs" / job_id / "stages" / "compute" / "a1" / seal["artifact"]
+    original = artifact.read_bytes()
+    assert _sha256(artifact) == seal["sha256"]
+
+    artifact.write_bytes(original + b"\n# tampered\n")
+    assert _sha256(artifact) != seal["sha256"], (
+        "the seal must not survive a modified artifact"
+    )
+    assert (store / "jobs" / job_id / "job.json").read_bytes(), "the durable record stays"
+
+
+def test_d1_catalog_admission_refuses_without_a_managed_catalog(tmp_path: Path) -> None:
+    """报告目录登记: admission is impossible without the managed catalog directory."""
+    root, env, job_id, store = _sealed_job(tmp_path)
+    bare = isolated_root(tmp_path, "d1-bare")
+    deployment = write_json(root / "import-config.json", {
+        "schema_version": "rf-job-import-deployment/1",
+        "company_wiki": {"python": sys.executable, "code_root": str(root),
+                         "catalog_config": str(root / "connector.json"),
+                         "timeout_seconds": 30, "max_output_bytes": 1048576},
+        "stockwiki_bridge_config": str(root / "connector.json"),
+    })
+    completed = run_cli(
+        "report_catalog_identity_cli.py",
+        "--owner-root", str(bare / "owner"),
+        "import-rf-job",
+        "--deployment-config", str(deployment),
+        "--job-root", str(store),
+        "--job-id", job_id,
+        "--job-sha256", _sha256(store / "jobs" / job_id / "job.json"),
+        "--report-sha256", _sha256(
+            store / "jobs" / job_id / "stages" / "compute" / "a1" / "report.md"
+        ),
+        "--entity-id", "ent-biren", "--listing-id", "lst-biren",
+        env=env,
+    )
+    assert completed.returncode != 0
+    assert completed.stdout == ""
+    error = strict_object(completed.stderr)
+    assert error["error_code"] == "owner_root_missing"
+
+
+def test_d1_catalog_admission_refuses_an_unsupported_deployment_schema(tmp_path: Path) -> None:
+    """The admission deployment contract is exact; a look-alike schema is refused by name."""
+    root, env, job_id, store = _sealed_job(tmp_path)
+    deployment = write_json(root / "import-config-bad.json", {
+        "schema_version": "rf-job-deployment/1",
+        "company_wiki": {"python": sys.executable, "code_root": str(root),
+                         "catalog_config": str(root / "connector.json"),
+                         "timeout_seconds": 30, "max_output_bytes": 1048576},
+        "stockwiki_bridge_config": str(root / "connector.json"),
+    })
+    completed = run_cli(
+        "report_catalog_identity_cli.py",
+        "--owner-root", str(root / "owner"),
+        "import-rf-job",
+        "--deployment-config", str(deployment),
+        "--job-root", str(store),
+        "--job-id", job_id,
+        "--job-sha256", _sha256(store / "jobs" / job_id / "job.json"),
+        "--report-sha256", _sha256(
+            store / "jobs" / job_id / "stages" / "compute" / "a1" / "report.md"
+        ),
+        "--entity-id", "ent-biren", "--listing-id", "lst-biren",
+        env=env,
+    )
+    assert completed.returncode != 0
+    assert completed.stdout == ""
+    error = strict_object(completed.stderr)
+    assert error["error_code"] == "deployment_config_invalid"
+
+
+def test_d1_catalog_admission_never_guesses_a_sibling_checkout(tmp_path: Path) -> None:
+    """Without a real company-wiki code root the admission stops instead of searching."""
+    root, env, job_id, store = _sealed_job(tmp_path)
+    deployment = write_json(root / "import-config-nocwp.json", {
+        "schema_version": "rf-job-import-deployment/1",
+        "company_wiki": {"python": sys.executable, "code_root": str(root),
+                         "catalog_config": str(root / "connector.json"),
+                         "timeout_seconds": 30, "max_output_bytes": 1048576},
+        "stockwiki_bridge_config": str(root / "connector.json"),
+    })
+    completed = run_cli(
+        "report_catalog_identity_cli.py",
+        "--owner-root", str(root / "owner"),
+        "import-rf-job",
+        "--deployment-config", str(deployment),
+        "--job-root", str(store),
+        "--job-id", job_id,
+        "--job-sha256", _sha256(store / "jobs" / job_id / "job.json"),
+        "--report-sha256", _sha256(
+            store / "jobs" / job_id / "stages" / "compute" / "a1" / "report.md"
+        ),
+        "--entity-id", "ent-biren", "--listing-id", "lst-biren",
+        env=env,
+    )
+    assert completed.returncode != 0
+    assert completed.stdout == ""
+    error = strict_object(completed.stderr)
+    assert error["error_code"] in {"deployment_config_invalid", "config_error"}
+    # The refusal is pathless and names the missing capability, so it neither leaks the
+    # workspace nor substitutes a guessed sibling checkout for the configured one.
+    message = json.dumps(error)
+    assert "CWP SourceExport v2 CLI is unavailable" in message, message
+    assert str(tmp_path) not in message, "the refusal must stay pathless"
+    assert "filing-fetch" not in message.lower(), "no sibling tool root may be guessed"
+
+
+def test_d1_comparison_chain_refuses_absent_reports_by_name(tmp_path: Path) -> None:
+    """report_catalog 对比/验证: both comparators answer with a structured refusal."""
+    root = isolated_root(tmp_path, "d1-compare")
+    (root / "owner" / "artifacts" / "report_catalog").mkdir(parents=True, exist_ok=True)
+    env = child_env(root)
+    request = {
+        "left_report_id": "rpt-left", "right_report_id": "rpt-right",
+        "scenario": "base", "metric_ids": ["revenue"],
+    }
+    compare = run_cli(
+        "report_catalog_compare_cli.py", "--owner-root", str(root / "owner"), "compare",
+        env=env, stdin_text=json.dumps(request),
+    )
+    assert compare.returncode != 0
+    assert compare.stdout == ""
+    compared = strict_object(compare.stderr)
+    assert compared["schema_version"] == "rf-report-comparison/1"
+    assert compared["error"]["code"] in {"not_found", "unavailable", "incompatible", "invalid_request"}
+
+    verified = run_cli(
+        "report_catalog_verified_compare_cli.py",
+        "--owner-root", str(root / "owner"), "get-bindings",
+        env=env,
+    )
+    assert verified.returncode != 0
+    assert verified.stdout == ""
+    verified_error = strict_object(verified.stderr)
+    assert verified_error["schema_version"] == "rf-verified-scope-comparison/1"
+    assert verified_error["error"]["code"] in {
+        "invalid_request", "not_found", "unavailable", "incompatible",
+    }
+    assert str(tmp_path) not in compare.stderr + verified.stderr
+
 
 
 @pytest.mark.parametrize("report_id", ["rpt-absent", "00000000000000000000000000000000"])

@@ -68,18 +68,50 @@ def _logs(root: Path) -> Path:
     return diagnostics_log_dir(root)
 
 
+def test_d2_over_long_digit_env_value_never_reaches_the_network(tmp_path: Path) -> None:
+    """>4300 digits exceeds CPython's int conversion limit; the knob must fall back safely.
+
+    A clamped operator knob is documented to fall back to its default instead of aborting, so
+    the run still completes and still dials the upstream exactly once. The counterpart - the
+    same over-long literal inside an input document - is refused outright, which the damaged
+    input case below asserts.
+    """
+    root = isolated_root(tmp_path, "d2-digits")
+    digits = "9" * 5000
+    with loopback_stub() as stub:
+        upstream = _upstream_root(root, stub.base_url)
+        env = child_env(
+            root,
+            overrides={
+                "RF_LOCAL_DIAGNOSTICS_LOG_BYTES": digits,
+                "RF_LOCAL_DIAGNOSTICS_LOG_GENERATIONS": digits,
+                "RF_FILING_FETCH_ROOT": str(upstream),
+            },
+        )
+        completed = run_cli(
+            "filing_fetch_client.py", "--request-file", str(_request_file(root)), env=env
+        )
+        assert stub.request_count == 1, "a clamped knob must not block the business path"
+
+    assert completed.returncode == 2
+    assert completed.stdout == ""
+    assert json.loads(completed.stderr)["error_code"] == "fatal"
+    assert "exceeds string conversion limit" not in completed.stderr
+
+
 @pytest.mark.parametrize(
     ("value", "fragment"),
     [
         ("0", "must be > 0"),
         ("-1", "must be > 0"),
         ("1e400", "must be finite"),
+        ("10**400", "must be a finite ASCII number"),
         ("nan", "must be finite"),
         ("inf", "must be finite"),
         ("   ", "must be a finite ASCII number"),
         ("12x", "must be a finite ASCII number"),
     ],
-    ids=["zero", "negative", "overflow", "nan", "inf", "blank", "nonsense"],
+    ids=["zero", "negative", "overflow", "python-power-text", "nan", "inf", "blank", "nonsense"],
 )
 def test_d2_invalid_timeout_fails_before_the_first_external_request(
     tmp_path: Path, value: str, fragment: str
