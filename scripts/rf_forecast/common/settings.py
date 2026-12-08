@@ -48,7 +48,10 @@ def _parse_ascii_int_text(raw: str, name: str) -> int:
     digits = stripped[1:] if stripped[0] in ("+", "-") else stripped
     if not digits or not digits.isascii() or not digits.isdigit():
         raise SettingsError(f"{name} must be an ASCII base-10 integer")
-    return int(stripped)
+    try:
+        return int(stripped)
+    except ValueError as exc:
+        raise SettingsError(f"{name} integer exceeds string conversion limit") from exc
 
 
 def parse_strict_int(

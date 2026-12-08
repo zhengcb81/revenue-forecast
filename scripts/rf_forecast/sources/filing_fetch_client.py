@@ -28,14 +28,15 @@ from rf_forecast.common.settings import (
     ENV_FILING_EXIT_GRACE_SECONDS,
     ENV_FILING_FETCH_ROOT,
     ENV_FILING_TIMEOUT_SECONDS,
+    ENV_STATEMENT_TIMEOUT_SECONDS,
     RFSettings,
     SettingsError,
     parse_optional_path,
+    parse_strict_float,
 )
 from rf_forecast.common.strict_json import PathLeakError, check_pathless
 
 import json
-import math
 import os
 import re
 import subprocess
@@ -336,40 +337,41 @@ def _statement_result(exit_code: int, stdout: bytes, stderr: bytes) -> Statement
     return _statement_error("upstream_error", "invalid_statement_response")
 
 
+def _scoped_timeout_env(
+    primary_env: str, timeout_seconds: float | None,
+) -> tuple[dict[str, str], bool]:
+    scoped: dict[str, str] = {}
+    if timeout_seconds is None and primary_env in os.environ:
+        scoped[primary_env] = os.environ[primary_env]
+    raw_grace = os.environ.get(ENV_FILING_EXIT_GRACE_SECONDS)
+    has_grace = bool(raw_grace)
+    if has_grace and raw_grace is not None:
+        scoped[ENV_FILING_EXIT_GRACE_SECONDS] = raw_grace
+    return scoped, has_grace
+
+
 def _statement_timeouts(timeout_seconds: float | None) -> tuple[float, float]:
-    settings = RFSettings.from_env()
-    effective = settings.statement_timeout_seconds if timeout_seconds is None else timeout_seconds
-    if (
-        isinstance(effective, bool)
-        or not isinstance(effective, (int, float))
-        or not math.isfinite(effective)
-        or effective <= 0
-    ):
-        raise SettingsError("invalid_statement_timeout")
-    grace = (
-        settings.filing_exit_grace_seconds
-        if ENV_FILING_EXIT_GRACE_SECONDS in os.environ
-        else _FILING_FETCH_EXIT_GRACE_SECONDS
+    scoped, has_grace = _scoped_timeout_env(ENV_STATEMENT_TIMEOUT_SECONDS, timeout_seconds)
+    settings = RFSettings.from_env(scoped)
+    effective = (
+        settings.statement_timeout_seconds
+        if timeout_seconds is None
+        else parse_strict_float(timeout_seconds, name="timeout_seconds", strictly_positive=True)
     )
-    return float(effective), grace
+    grace = settings.filing_exit_grace_seconds if has_grace else _FILING_FETCH_EXIT_GRACE_SECONDS
+    return effective, grace
 
 
 def _filing_timeouts(timeout_seconds: float | None) -> tuple[float, float]:
-    settings = RFSettings.from_env()
-    effective = settings.filing_timeout_seconds if timeout_seconds is None else timeout_seconds
-    if (
-        isinstance(effective, bool)
-        or not isinstance(effective, (int, float))
-        or not math.isfinite(effective)
-        or effective <= 0
-    ):
-        raise SettingsError("timeout_seconds must be a finite positive number")
-    grace = (
-        settings.filing_exit_grace_seconds
-        if ENV_FILING_EXIT_GRACE_SECONDS in os.environ
-        else _FILING_FETCH_EXIT_GRACE_SECONDS
+    scoped, has_grace = _scoped_timeout_env(ENV_FILING_TIMEOUT_SECONDS, timeout_seconds)
+    settings = RFSettings.from_env(scoped)
+    effective = (
+        settings.filing_timeout_seconds
+        if timeout_seconds is None
+        else parse_strict_float(timeout_seconds, name="timeout_seconds", strictly_positive=True)
     )
-    return float(effective), grace
+    grace = settings.filing_exit_grace_seconds if has_grace else _FILING_FETCH_EXIT_GRACE_SECONDS
+    return effective, grace
 
 
 def request_financial_statements(

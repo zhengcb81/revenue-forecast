@@ -63,6 +63,7 @@ from rf_forecast.common.strict_json import (  # noqa: E402
 )
 from rf_forecast.observability import rf_local_diagnostics  # noqa: E402
 from rf_forecast.sources import filing_fetch_client as ffc  # noqa: E402
+from rf_forecast.sources import source_preparation as prep  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -383,21 +384,31 @@ def test_rf_settings_defaults_and_strict_validation(tmp_path: Path) -> None:
         with pytest.raises(SettingsError):
             RFSettings(filing_timeout_seconds=cast(Any, bad_float))
 
-    # Reject non-ASCII digits and underscores in ASCII-only int parsing
-    for bad_int in ("²", "٣", "١٢٣", "1_000", "12.5", ""):
+    # Reject non-ASCII digits, underscores, and >4300-digit ints in ASCII-only int parsing
+    huge_pos = "9" * 5000
+    huge_neg = "-" + huge_pos
+    for bad_int in ("²", "٣", "١٢٣", "1_000", "12.5", "", huge_pos, huge_neg):
         with pytest.raises(SettingsError):
             parse_strict_int(bad_int, name="count")
 
-    # Safe clamping rejects NaN/Inf/Unicode digits and non-str values without AttributeError
+    # Safe clamping rejects NaN/Inf/Unicode/overlong digits and non-str values cleanly
     assert read_clamped_float("K", 1.0, 0.05, 30.0, environ={"K": "NaN"}) == 1.0
     assert read_clamped_float("K", 1.0, 0.05, 30.0, environ={"K": "inf"}) == 1.0
     assert read_clamped_float("K", 1.0, 0.05, 30.0, environ={"K": None}) == 1.0
     assert read_clamped_float("K", 1.0, 0.05, 30.0, environ={"K": 5}) == 1.0
     assert read_clamped_float("K", 1.0, 0.05, 30.0, environ={"K": True}) == 1.0
     assert read_clamped_int("K", 3, 2, 16, environ={"K": "²"}) == 3
+    assert read_clamped_int("K", 3, 2, 16, environ={"K": huge_pos}) == 3
+    assert read_clamped_int("K", 3, 2, 16, environ={"K": huge_neg}) == 3
     assert read_clamped_int("K", 3, 2, 16, environ={"K": None}) == 3
     assert read_clamped_int("K", 3, 2, 16, environ={"K": 5}) == 3
     assert read_clamped_int("K", 3, 2, 16, environ={"K": True}) == 3
+
+    # RFSettings.from_env never crashes with ValueError on >4300-digit integer env vars
+    overlong_pos = RFSettings.from_env({"RF_LOCAL_DIAGNOSTICS_LOG_BYTES": huge_pos})
+    overlong_neg = RFSettings.from_env({"RF_LOCAL_DIAGNOSTICS_LOG_GENERATIONS": huge_neg})
+    assert overlong_pos.local_diagnostics_log_bytes == defaults.local_diagnostics_log_bytes
+    assert overlong_neg.local_diagnostics_log_generations == defaults.local_diagnostics_log_generations
 
     # from_env strictly enforces str values (never silently accepts non-str ints/Paths/bools)
     for bad_env in (
@@ -483,6 +494,111 @@ def test_timeout_env_vars_are_wired_in_filing_fetch_client(
     assert out["status"] == "source_candidate"
     assert seen_filing["cmd"][seen_filing["cmd"].index("--timeout-seconds") + 1] == "222.0"
     assert seen_filing["timeout"] == pytest.approx(226.5)
+
+
+def test_scoped_timeout_env_isolation_empty_grace_and_overflow_rejection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ff_root = tmp_path / "ff"
+    (ff_root / "scripts").mkdir(parents=True)
+    (ff_root / "scripts" / "fetch_statements.py").write_text("# stub\n", encoding="utf-8")
+    (ff_root / "scripts" / "fetch_filing.py").write_text("# stub\n", encoding="utf-8")
+    catalog_cfg = tmp_path / "catalog.yaml"
+    catalog_cfg.write_text("catalog: {}\n", encoding="utf-8")
+
+    # Unrelated malformed env var must NOT break statement/filing/source-prep calls.
+    monkeypatch.setenv("RF_COMPANY_WIKI_ROOT", "   ")
+    monkeypatch.setenv(ENV_FILING_EXIT_GRACE_SECONDS, "")
+    monkeypatch.delenv(ENV_STATEMENT_TIMEOUT_SECONDS, raising=False)
+    monkeypatch.delenv(ENV_FILING_TIMEOUT_SECONDS, raising=False)
+    # Empty RF_FILING_EXIT_GRACE_SECONDS="" must keep _FILING_FETCH_EXIT_GRACE_SECONDS.
+    monkeypatch.setattr(ffc, "_FILING_FETCH_EXIT_GRACE_SECONDS", 7.25)
+
+    seen_stmt_timeout: list[float] = []
+
+    def fake_run_bounded(command: list[str], body: bytes, **kwargs: Any) -> Any:
+        seen_stmt_timeout.append(kwargs["timeout_seconds"])
+        wire = json.dumps({
+            "schema_version": ffc.STATEMENTS_RESPONSE,
+            "status": "not_found",
+            "statements": [],
+        }).encode("utf-8")
+        return SimpleNamespace(returncode=0, stdout=wire, stderr=b"")
+
+    monkeypatch.setattr(ffc, "run_bounded", fake_run_bounded)
+    stmt_res = ffc.request_financial_statements(
+        {"schema_version": "financial-statements-request/1"},
+        filing_fetch_root=ff_root,
+    )
+    assert stmt_res.exit_code == 0
+    assert seen_stmt_timeout == [pytest.approx(DEFAULT_STATEMENT_TIMEOUT_SECONDS + 7.25)]
+
+    seen_filing_timeout: list[float] = []
+
+    def fake_subproc_run(cmd: list[str], **kwargs: Any) -> Any:
+        seen_filing_timeout.append(kwargs["timeout"])
+        wire = json.dumps({
+            "schema_version": "2.0",
+            "status": "source_candidate",
+            "filing": {"status": "source_candidate", "source_ref": {"source_id": "s1"}},
+        }).encode("utf-8")
+        return SimpleNamespace(returncode=0, stdout=wire, stderr=b"")
+
+    monkeypatch.setattr(ffc.subprocess, "run", fake_subproc_run)
+    filing_out = ffc.resolve_filing_result(
+        {"company": "Test"}, filing_fetch_root=ff_root, source_ref_v2=True,
+    )
+    assert filing_out["status"] == "source_candidate"
+    assert seen_filing_timeout == [pytest.approx(DEFAULT_FILING_TIMEOUT_SECONDS + 7.25)]
+
+    # prepare_source_result also ignores unrelated malformed RF_COMPANY_WIKI_ROOT.
+    seen_prep: list[float] = []
+    monkeypatch.setattr(
+        prep,
+        "_run_filing_fetch",
+        lambda req, cmd, rem: (seen_prep.append(rem), {
+            "schema_version": "2.0",
+            "status": "source_candidate",
+            "filing": {"status": "source_candidate", "source_ref": {"source_id": "s1"}},
+        })[1],
+    )
+    monkeypatch.setattr(
+        prep,
+        "_prepare_source_ref_v2",
+        lambda *_a, **_kw: {"source_id": "s1"},
+    )
+    prep_out = prep.prepare_source_result({}, company_wiki_catalog_config=catalog_cfg)
+    assert prep_out["source"] == {"source_id": "s1"}
+    assert len(seen_prep) == 1 and seen_prep[0] > 0
+
+    # Explicit timeout_seconds=10**400 fails closed via SettingsError (never OverflowError).
+    with pytest.raises(SettingsError):
+        ffc._statement_timeouts(cast(Any, 10**400))
+    with pytest.raises(SettingsError):
+        ffc._filing_timeouts(cast(Any, 10**400))
+
+    bad_stmt = ffc.request_financial_statements(
+        {"schema_version": "financial-statements-request/1"},
+        timeout_seconds=cast(Any, 10**400),
+        filing_fetch_root=ff_root,
+    )
+    assert bad_stmt.exit_code == 2
+    assert bad_stmt.envelope["reason"] == "invalid_statement_timeout"
+
+    with pytest.raises(ffc._ClientError) as exc_filing:
+        ffc.resolve_filing_result(
+            {"company": "Test"},
+            timeout_seconds=cast(Any, 10**400),
+            filing_fetch_root=ff_root,
+        )
+    assert exc_filing.value.error_code == "config_error"
+
+    with pytest.raises(RuntimeError, match="invalid_source_preparation_timeout"):
+        prep.prepare_source_result(
+            {},
+            company_wiki_catalog_config=catalog_cfg,
+            timeout_seconds=cast(Any, 10**400),
+        )
 
 
 def test_write_admission_seal_translates_oserror_after_file_exists(

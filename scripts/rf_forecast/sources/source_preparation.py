@@ -37,8 +37,10 @@ from rf_forecast.common.settings import (
     ENV_FILING_TIMEOUT_SECONDS,
     RFSettings,
     SettingsError,
+    parse_strict_float,
 )
 import math
+import os
 import subprocess
 import sys
 import time
@@ -55,12 +57,21 @@ from rf_forecast.sources.filing_fetch_client import select_filing  # noqa: E402
 from rf_forecast.sources.source_period_semantics import valid_fiscal_year  # noqa: E402
 
 def _resolve_timeout_seconds(timeout_seconds: float | None) -> float:
-    if timeout_seconds is None:
-        try:
-            return RFSettings.from_env().filing_timeout_seconds
-        except SettingsError as exc:
-            raise RuntimeError(f"invalid_source_preparation_timeout: {exc}") from exc
-    return timeout_seconds
+    try:
+        if timeout_seconds is None:
+            scoped = (
+                {ENV_FILING_TIMEOUT_SECONDS: os.environ[ENV_FILING_TIMEOUT_SECONDS]}
+                if ENV_FILING_TIMEOUT_SECONDS in os.environ
+                else {}
+            )
+            return RFSettings.from_env(scoped).filing_timeout_seconds
+        if isinstance(timeout_seconds, str):
+            raise SettingsError("timeout_seconds must be a finite positive number")
+        return parse_strict_float(
+            timeout_seconds, name="timeout_seconds", strictly_positive=True,
+        )
+    except SettingsError as exc:
+        raise RuntimeError(f"invalid_source_preparation_timeout: {exc}") from exc
 
 
 def _read_deadline(timeout_seconds: float) -> float:
