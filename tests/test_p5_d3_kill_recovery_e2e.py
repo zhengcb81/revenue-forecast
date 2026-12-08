@@ -10,6 +10,7 @@ one real request the fleet actually made.
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -71,7 +72,7 @@ def _deployment(tmp_path: Path, root: Path, *, max_attempts: int = 1) -> Path:
                     "filing_fetch_root": str(upstream),
                     "company_wiki_config": str(connector),
                     "company_wiki_catalog_config": str(connector),
-                    "source_reader_command": ["python", "-B", str(reader)],
+                    "source_reader_command": [sys.executable, "-B", str(reader)],
                     "request_template": {
                         "schema_version": "2.0",
                         "market": "US",

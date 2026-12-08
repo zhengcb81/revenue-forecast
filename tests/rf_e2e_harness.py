@@ -400,7 +400,10 @@ def spawn_cli(
         except (BrokenPipeError, OSError):
             # The child refused the request before reading it; the caller reports the
             # child's own stderr rather than a transport error of the harness.
-            process.stdin = None
+            pass
+        # ``communicate`` flushes ``stdin`` when it is set, so detach the closed pipe:
+        # leaving it attached raises "I/O operation on closed file" on POSIX.
+        process.stdin = None
     return process
 
 
@@ -437,16 +440,26 @@ def kill_process_tree(pid: int) -> None:
 
 
 def tree_survivors(pid: int) -> list[int]:
-    """Return the descendants of *pid* that outlived a tree kill."""
+    """Return the descendants of *pid* that outlived a tree kill.
+
+    POSIX reaps a killed grandchild asynchronously, so the probe is allowed to settle for a
+    bounded moment; it still fails the assertion if anything is genuinely alive.
+    """
     if os.name == "nt":
         return sorted(process_tree(pid) - {pid})
-    try:
-        os.killpg(pid, 0)
-    except ProcessLookupError:
-        return []
-    except PermissionError:
-        return [pid]
-    return [pid]
+    import time
+
+    deadline = time.monotonic() + 5.0
+    while True:
+        try:
+            os.killpg(pid, 0)
+        except ProcessLookupError:
+            return []
+        except PermissionError:
+            return [pid]
+        if time.monotonic() >= deadline:
+            return [pid]
+        time.sleep(0.05)
 
 
 def wait_for(predicate: Any, *, timeout: float = 120.0, interval: float = 0.05) -> bool:
