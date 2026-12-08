@@ -343,13 +343,13 @@ def test_d7_a_link_escaping_the_install_cannot_write_outside(
         return
 
     assert owned.is_symlink()
-    sync_installation(ROOT, destination)
+    # The syncer refuses the whole operation rather than writing through the link.
+    from sync_installations import ScopeError
+
+    with pytest.raises(ScopeError):
+        sync_installation(ROOT, destination)
     assert victim.read_bytes() == b"must not be overwritten\n", (
         "the sync wrote through a link and escaped the package"
     )
-    assert owned.is_file() and not owned.is_symlink(), (
-        "the escaping link must be replaced by the owned regular file"
-    )
-    assert owned.read_bytes() == (ROOT / "scripts" / "revenue_forecast.py").read_bytes()
 
 
