@@ -45,6 +45,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import sys
 import tempfile
 from pathlib import Path, PurePosixPath
@@ -87,6 +88,10 @@ def __getattr__(name: str) -> Any:
         return default_destinations()
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | {"DEFAULT_DESTINATIONS"})
+
 PLAN_SCHEMA = "rf-install-plan/1"
 RESULT_SCHEMA = "rf-install-result/1"
 
@@ -112,10 +117,74 @@ def _is_owned_subtree(relative: str) -> bool:
     return len(parts) >= 2 and parts[0] in ROOT_DIRECTORIES
 
 
+def _is_reparse_point(info: os.stat_result) -> bool:
+    flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+    return bool(flag and (getattr(info, "st_file_attributes", 0) & flag))
+
+
+def _validate_manifest_path(target: Path, *, allow_missing: bool) -> Path | None:
+    """Return the install manifest path after rejecting symlinks/reparse points and escapes."""
+    base = os.path.realpath(target)
+    manifest_path = target / INSTALL_MANIFEST_FILE
+    info: os.stat_result | None = None
+    try:
+        info = os.lstat(manifest_path)
+    except FileNotFoundError:
+        info = None
+    if info is None:
+        if not allow_missing:
+            return None
+        if not _within(base, os.path.realpath(manifest_path.parent)):
+            raise OSError(f"install manifest parent escapes installation target: {manifest_path}")
+        return manifest_path
+    if stat.S_ISLNK(info.st_mode) or _is_reparse_point(info):
+        raise OSError(f"install manifest must not be a symlink: {manifest_path}")
+    if not stat.S_ISREG(info.st_mode):
+        raise OSError(f"install manifest must be a regular file: {manifest_path}")
+    if not _within(base, os.path.realpath(manifest_path)):
+        raise OSError(f"install manifest escapes installation target: {manifest_path}")
+    return manifest_path
+
+
+def _present_owned_entry(target: Path, relative: str) -> bool:
+    """Return True if ``relative`` exists as a file or symlink strictly within ``target``."""
+    if not _is_owned_subtree(relative):
+        return False
+    base = os.path.realpath(target)
+    current = target
+    parts = PurePosixPath(relative).parts
+    for part in parts[:-1]:
+        current = current / part
+        try:
+            info = os.lstat(current)
+        except OSError:
+            return False
+        if not _within(base, os.path.realpath(current)):
+            return False
+        if stat.S_ISLNK(info.st_mode) or _is_reparse_point(info):
+            if not current.is_dir():
+                return False
+        elif not stat.S_ISDIR(info.st_mode):
+            return False
+    leaf = current / parts[-1]
+    try:
+        leaf_info = os.lstat(leaf)
+    except OSError:
+        return False
+    if stat.S_ISLNK(leaf_info.st_mode) or _is_reparse_point(leaf_info):
+        return True
+    if stat.S_ISREG(leaf_info.st_mode):
+        return _within(base, os.path.realpath(leaf))
+    return False
+
+
 def read_install_manifest(target: Path) -> set[str] | None:
     """Read the persisted managed-file inventory from an installed target, if present."""
-    manifest_path = target / INSTALL_MANIFEST_FILE
-    if not manifest_path.is_file():
+    try:
+        manifest_path = _validate_manifest_path(target, allow_missing=False)
+    except OSError:
+        return None
+    if manifest_path is None:
         return None
     try:
         payload = loads_strict_object(manifest_path.read_bytes())
@@ -129,13 +198,20 @@ def read_install_manifest(target: Path) -> set[str] | None:
     return {item for item in files if isinstance(item, str) and _is_owned_subtree(item)}
 
 
-def _persist_install_manifest(target: Path, written: list[str]) -> None:
-    """Atomically record managed paths inside owned subtrees after a write."""
-    if not written:
+def _persist_install_manifest(target: Path, managed_paths: list[str]) -> None:
+    """Atomically record managed paths inside owned subtrees after a write or full seed."""
+    if not managed_paths:
         return
+    manifest_path = _validate_manifest_path(target, allow_missing=True)
+    if manifest_path is None:
+        raise OSError(f"install manifest path unavailable: {target}")
     existing = read_install_manifest(target) or set()
-    kept_existing = {rel for rel in existing if _is_owned_subtree(rel) and (target / rel).is_file()}
-    managed = sorted(kept_existing | {rel for rel in written if _is_owned_subtree(rel)})
+    kept_existing = {
+        rel for rel in existing if _present_owned_entry(target, rel)
+    }
+    managed = sorted(
+        kept_existing | {rel for rel in managed_paths if _is_owned_subtree(rel)}
+    )
     payload = (
         json.dumps(
             {
@@ -149,14 +225,17 @@ def _persist_install_manifest(target: Path, written: list[str]) -> None:
         )
         + "\n"
     ).encode("utf-8")
-    manifest_path = target / INSTALL_MANIFEST_FILE
     if manifest_path.is_file():
         try:
             if manifest_path.read_bytes() == payload:
                 return
         except OSError:
             pass
-    replace_file_bytes(manifest_path, payload)
+    replace_file_bytes(
+        manifest_path,
+        payload,
+        before_replace=lambda: _validate_manifest_path(target, allow_missing=True),
+    )
 
 
 def orphan_files(canonical: Path, destination: Path) -> list[str]:
@@ -176,7 +255,7 @@ def orphan_files(canonical: Path, destination: Path) -> list[str]:
     return sorted(
         rel
         for rel in (previous - expected)
-        if _is_owned_subtree(rel) and (target / rel).is_file()
+        if _present_owned_entry(target, rel)
     )
 
 
@@ -389,7 +468,13 @@ def _stage_and_replace(
     replace_file_bytes(final, data)
 
 
-def apply_target(canonical: Path, destination: Path, target_plan: dict) -> dict:
+def apply_target(
+    canonical: Path,
+    destination: Path,
+    target_plan: dict,
+    *,
+    seed_manifest: bool = False,
+) -> dict:
     """Execute one planned target, re-verifying bytes immediately before each swap.
 
     Nothing is written from a stale plan: the canonical source and the
@@ -509,10 +594,27 @@ def apply_target(canonical: Path, destination: Path, target_plan: dict) -> dict:
             else:
                 written.append(relative)
 
-    if written:
-        _persist_install_manifest(target, written)
-
     whole_runtime = set(scope) == set(manifest(canonical))
+    manifest_candidates: list[str] = []
+    if written:
+        manifest_candidates = (
+            sorted(set(written) | set(unchanged)) if whole_runtime else list(written)
+        )
+    elif seed_manifest and whole_runtime and not failed and target.is_dir():
+        if read_install_manifest(target) is None:
+            manifest_candidates = list(unchanged)
+    if manifest_candidates:
+        try:
+            _persist_install_manifest(target, manifest_candidates)
+        except OSError as exc:
+            failed.append(
+                {
+                    "path": INSTALL_MANIFEST_FILE,
+                    "reason": "write_error",
+                    "detail": f"{type(exc).__name__}: {exc}",
+                }
+            )
+
     return _finish_target(
         canonical,
         destination,
@@ -849,7 +951,7 @@ def main() -> int:
         except ScopeError as exc:
             parser.error(str(exc))
         results = [
-            apply_target(canonical, item, plan)
+            apply_target(canonical, item, plan, seed_manifest=(selected is None))
             for item, plan in zip(destinations, plans)
         ]
         if args.json:
@@ -859,10 +961,15 @@ def main() -> int:
                 )
             )
         elif selected is None:
-            return 1 if _legacy_report(canonical, destinations) else 0
+            drift_failed = _legacy_report(canonical, destinations)
+            return 1 if (drift_failed or any(item["failed"] for item in results)) else 0
         else:
             _report_selected_apply(results)
-        return 1 if any(item["remaining_selected_drift"] for item in results) else 0
+        return (
+            1
+            if any(item["remaining_selected_drift"] or item["failed"] for item in results)
+            else 0
+        )
 
     if args.json or selected is not None:
         results = [check_target(canonical, item, selected) for item in destinations]

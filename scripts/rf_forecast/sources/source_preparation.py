@@ -34,6 +34,9 @@ from rf_forecast.common.runtime_layout import legacy_script, runtime_directory, 
 from rf_forecast.common.settings import (
     DEFAULT_FILING_TIMEOUT_SECONDS,
     DEFAULT_NARRATIVE_TIMEOUT_SECONDS,
+    ENV_FILING_TIMEOUT_SECONDS,
+    RFSettings,
+    SettingsError,
 )
 import math
 import subprocess
@@ -50,6 +53,15 @@ from rf_forecast.observability.rf_cli_feedback import DiagnosticParser, Invocati
 from rf_forecast.observability.rf_local_diagnostics import redact_text  # noqa: E402
 from rf_forecast.sources.filing_fetch_client import select_filing  # noqa: E402
 from rf_forecast.sources.source_period_semantics import valid_fiscal_year  # noqa: E402
+
+def _resolve_timeout_seconds(timeout_seconds: float | None) -> float:
+    if timeout_seconds is None:
+        try:
+            return RFSettings.from_env().filing_timeout_seconds
+        except SettingsError as exc:
+            raise RuntimeError(f"invalid_source_preparation_timeout: {exc}") from exc
+    return timeout_seconds
+
 
 def _read_deadline(timeout_seconds: float) -> float:
     if (isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
@@ -420,7 +432,7 @@ def prepare_source_result(
     request: dict,
     *,
     allow_download: bool = False,
-    timeout_seconds: float = DEFAULT_FILING_TIMEOUT_SECONDS,
+    timeout_seconds: float | None = None,
     python: tuple[str, ...] = (sys.executable,),
     company_wiki_config: Path | None = None,
     filing_fetch_root: Path | None = None,
@@ -442,7 +454,8 @@ def prepare_source_result(
     legacy fallback.
     """
     version = validate_source_reader_receipt_version(source_reader_receipt_version)
-    deadline = _read_deadline(timeout_seconds)
+    effective_timeout = _resolve_timeout_seconds(timeout_seconds)
+    deadline = _read_deadline(effective_timeout)
     reader_options: dict[str, Any] = (
         {"source_reader_receipt_version": version} if version == "2.2" else {}
     )
@@ -454,7 +467,7 @@ def prepare_source_result(
         filing_fetch_root=filing_fetch_root,
         company_wiki_config=company_wiki_config,
         allow_download=allow_download,
-        timeout_seconds=timeout_seconds,
+        timeout_seconds=effective_timeout,
     )
     filing_fetch = _run_filing_fetch(request, command, _remaining_timeout(deadline))
     stage = "source_reader"
@@ -493,7 +506,7 @@ def prepare_source_result(
 
 
 def prepare_source(
-    request: dict, *, allow_download: bool = False, timeout_seconds: float = DEFAULT_FILING_TIMEOUT_SECONDS,
+    request: dict, *, allow_download: bool = False, timeout_seconds: float | None = None,
     python: tuple[str, ...] = (sys.executable,), company_wiki_config: Path | None = None,
     filing_fetch_root: Path | None = None, source_reader_v2: bool = True,
     company_wiki_catalog_config: Path | None = None, narrative_request: dict | None = None,
@@ -539,7 +552,15 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
         action="store_true",
         help="explicitly re-hash each trusted CWP original instead of trusting its verified read receipt",
     )
-    parser.add_argument("--timeout-seconds", type=float, default=DEFAULT_FILING_TIMEOUT_SECONDS)
+    parser.add_argument(
+        "--timeout-seconds",
+        type=float,
+        default=None,
+        help=(
+            f"overall timeout in seconds "
+            f"(default: {ENV_FILING_TIMEOUT_SECONDS} or {DEFAULT_FILING_TIMEOUT_SECONDS})"
+        ),
+    )
     parser.add_argument(
         "--company-wiki-config",
         type=Path,

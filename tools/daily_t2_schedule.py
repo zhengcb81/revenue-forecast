@@ -282,7 +282,11 @@ def task_status() -> tuple[str, str]:
     return query_task_status(TASK_NAME)
 
 
-def cmd_register(_args: argparse.Namespace) -> int:
+def _ps_single_quoted(text: str) -> str:
+    return text.replace("'", "''")
+
+
+def cmd_register(args: argparse.Namespace | None) -> int:
     """Register via PowerShell Register-ScheduledTask (no password prompt).
 
     ``schtasks /create /ru SYSTEM`` without ``/rp`` pops a credential dialog
@@ -299,10 +303,18 @@ def cmd_register(_args: argparse.Namespace) -> int:
     powers the machine off overnight — StartWhenAvailable fires the missed
     daily run once when the machine is next turned on, without the
     multiple-runs-per-day risk of a bare boot trigger).
+
+    Pass ``--config PATH`` to forward the company-wiki catalog config explicitly
+    into the SYSTEM scheduled-task action; if omitted, machine-level
+    ``RF_CWP_CATALOG_CONFIG`` must be configured for the SYSTEM account.
     """
+    action_arg = f'"{Path(__file__).resolve()}" run-daily'
+    explicit_config = getattr(args, "config", None)
+    if explicit_config is not None:
+        action_arg += f' --config "{Path(explicit_config).resolve()}"'
     script = (
         "$action = New-ScheduledTaskAction -Execute "
-        f"'{sys.executable}' -Argument '\"{Path(__file__).resolve()}\" run-daily'; "
+        f"'{_ps_single_quoted(sys.executable)}' -Argument '{_ps_single_quoted(action_arg)}'; "
         "$trigger = New-ScheduledTaskTrigger -Daily -At 22:00; "
         "$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' "
         "-LogonType ServiceAccount -RunLevel Highest; "
@@ -369,7 +381,17 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--report-root", type=Path, default=DEFAULT_REPORT_ROOT)
     run.add_argument("--source-ref", action="append", type=Path, default=[])
     sub.add_parser("get-run", help="read from the RF assurance history").add_argument("--run-id")
-    for name in ("register", "unregister", "query", "verify"):
+    reg = sub.add_parser("register")
+    reg.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help=(
+            f"company-wiki source_catalog.yaml forwarded to run-daily "
+            f"(else requires machine-level {ENV_CWP_CATALOG_CONFIG})"
+        ),
+    )
+    for name in ("unregister", "query", "verify"):
         sub.add_parser(name)
     return parser
 

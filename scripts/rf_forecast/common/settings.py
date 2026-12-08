@@ -27,8 +27,8 @@ ENV_CWP_CATALOG_CONFIG = "RF_CWP_CATALOG_CONFIG"
 ENV_STATEMENT_TIMEOUT_SECONDS = "RF_STATEMENT_TIMEOUT_SECONDS"
 ENV_FILING_TIMEOUT_SECONDS = "RF_FILING_TIMEOUT_SECONDS"
 ENV_FILING_EXIT_GRACE_SECONDS = "RF_FILING_EXIT_GRACE_SECONDS"
-ENV_REPORT_CATALOG = "RF_REPORT_CATALOG"
-ENV_STOCKWIKI_IDENTITY_CONFIG = "RF_STOCKWIKI_IDENTITY_CONFIG"
+ENV_REPORT_CATALOG = "REVENUE_REPORT_CATALOG"
+ENV_IDENTITY_BRIDGE_CONFIG = "RF_IDENTITY_BRIDGE_CONFIG"
 ENV_PUBLICATION_REGISTRY = "REVENUE_PUBLICATION_REGISTRY"
 ENV_PUBLISHER = "REVENUE_PUBLISHER"
 ENV_ATTESTATION_PROVIDER = "REVENUE_ATTESTATION_PROVIDER"
@@ -115,7 +115,10 @@ def parse_strict_float(
     if isinstance(value, bool):
         raise SettingsError(f"{name} must be a finite number, not bool")
     if isinstance(value, (int, float)):
-        parsed = float(value)
+        try:
+            parsed = float(value)
+        except OverflowError as exc:
+            raise SettingsError(f"{name} exceeds finite float range") from exc
     elif isinstance(value, str):
         parsed = _parse_ascii_float_text(value, name)
     else:
@@ -154,12 +157,12 @@ def read_clamped_int(
     minimum: int,
     maximum: int,
     *,
-    environ: Mapping[str, str] | None = None,
+    environ: Mapping[str, object] | None = None,
 ) -> int:
     """Read an optional operator integer knob, clamping valid values and falling back safely."""
     source = os.environ if environ is None else environ
-    raw = source.get(name, "")
-    if not raw.strip():
+    raw = source.get(name)
+    if not isinstance(raw, str) or not raw.strip():
         return default
     try:
         parsed = parse_strict_int(raw, name=name)
@@ -174,12 +177,12 @@ def read_clamped_float(
     minimum: float,
     maximum: float,
     *,
-    environ: Mapping[str, str] | None = None,
+    environ: Mapping[str, object] | None = None,
 ) -> float:
     """Read an optional operator float knob, rejecting NaN/Inf/bool and clamping safely."""
     source = os.environ if environ is None else environ
-    raw = source.get(name, "")
-    if not raw.strip():
+    raw = source.get(name)
+    if not isinstance(raw, str) or not raw.strip():
         return default
     try:
         parsed = parse_strict_float(raw, name=name)
@@ -188,15 +191,28 @@ def read_clamped_float(
     return min(max(parsed, minimum), maximum)
 
 
+def _env_str(source: Mapping[str, object], name: str) -> str | None:
+    raw = source.get(name)
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise SettingsError(f"{name} must be a string in environment")
+    return raw
+
+
+def _env_path(source: Mapping[str, object], name: str) -> Path | None:
+    return parse_optional_path(_env_str(source, name), name=name)
+
+
 def _env_timeout(
-    source: Mapping[str, str],
+    source: Mapping[str, object],
     name: str,
     default: float,
     *,
     strictly_positive: bool = True,
     minimum: float | None = None,
 ) -> float:
-    raw = source.get(name)
+    raw = _env_str(source, name)
     if raw is None or raw == "":
         return default
     return parse_strict_float(
@@ -204,11 +220,29 @@ def _env_timeout(
     )
 
 
-def _env_text(source: Mapping[str, str], name: str, default: str | None) -> str | None:
-    raw = source.get(name)
+def _env_text(source: Mapping[str, object], name: str, default: str | None) -> str | None:
+    raw = _env_str(source, name)
     if raw is None or raw == "":
         return default
     return raw
+
+
+def _env_clamped_int(
+    source: Mapping[str, object], name: str, default: int, minimum: int, maximum: int,
+) -> int:
+    raw = _env_str(source, name)
+    if raw is None:
+        return default
+    return read_clamped_int(name, default, minimum, maximum, environ={name: raw})
+
+
+def _env_clamped_float(
+    source: Mapping[str, object], name: str, default: float, minimum: float, maximum: float,
+) -> float:
+    raw = _env_str(source, name)
+    if raw is None:
+        return default
+    return read_clamped_float(name, default, minimum, maximum, environ={name: raw})
 
 
 @dataclass(frozen=True)
@@ -222,7 +256,7 @@ class RFSettings:
     filing_timeout_seconds: float = DEFAULT_FILING_TIMEOUT_SECONDS
     filing_exit_grace_seconds: float = DEFAULT_FILING_EXIT_GRACE_SECONDS
     report_catalog: Path | None = None
-    stockwiki_identity_config: Path | None = None
+    identity_bridge_config: Path | None = None
     publication_registry: Path | None = None
     publisher: str = DEFAULT_PUBLISHER
     attestation_provider: str | None = None
@@ -272,8 +306,8 @@ class RFSettings:
             parse_optional_path(self.report_catalog, name=ENV_REPORT_CATALOG),
         )
         object.__setattr__(
-            self, "stockwiki_identity_config",
-            parse_optional_path(self.stockwiki_identity_config, name=ENV_STOCKWIKI_IDENTITY_CONFIG),
+            self, "identity_bridge_config",
+            parse_optional_path(self.identity_bridge_config, name=ENV_IDENTITY_BRIDGE_CONFIG),
         )
         object.__setattr__(
             self, "publication_registry",
@@ -312,20 +346,14 @@ class RFSettings:
         )
 
     @classmethod
-    def from_env(cls, environ: Mapping[str, str] | None = None) -> RFSettings:
+    def from_env(cls, environ: Mapping[str, object] | None = None) -> RFSettings:
         """Build validated RFSettings from the process environment or a mapping."""
         source = os.environ if environ is None else environ
         publisher = _env_text(source, ENV_PUBLISHER, DEFAULT_PUBLISHER) or DEFAULT_PUBLISHER
         return cls(
-            filing_fetch_root=parse_optional_path(
-                source.get(ENV_FILING_FETCH_ROOT), name=ENV_FILING_FETCH_ROOT,
-            ),
-            company_wiki_root=parse_optional_path(
-                source.get(ENV_COMPANY_WIKI_ROOT), name=ENV_COMPANY_WIKI_ROOT,
-            ),
-            cwp_catalog_config=parse_optional_path(
-                source.get(ENV_CWP_CATALOG_CONFIG), name=ENV_CWP_CATALOG_CONFIG,
-            ),
+            filing_fetch_root=_env_path(source, ENV_FILING_FETCH_ROOT),
+            company_wiki_root=_env_path(source, ENV_COMPANY_WIKI_ROOT),
+            cwp_catalog_config=_env_path(source, ENV_CWP_CATALOG_CONFIG),
             statement_timeout_seconds=_env_timeout(
                 source, ENV_STATEMENT_TIMEOUT_SECONDS, DEFAULT_STATEMENT_TIMEOUT_SECONDS,
             ),
@@ -339,36 +367,30 @@ class RFSettings:
                 strictly_positive=False,
                 minimum=0.0,
             ),
-            report_catalog=parse_optional_path(
-                source.get(ENV_REPORT_CATALOG), name=ENV_REPORT_CATALOG,
-            ),
-            stockwiki_identity_config=parse_optional_path(
-                source.get(ENV_STOCKWIKI_IDENTITY_CONFIG), name=ENV_STOCKWIKI_IDENTITY_CONFIG,
-            ),
-            publication_registry=parse_optional_path(
-                source.get(ENV_PUBLICATION_REGISTRY), name=ENV_PUBLICATION_REGISTRY,
-            ),
+            report_catalog=_env_path(source, ENV_REPORT_CATALOG),
+            identity_bridge_config=_env_path(source, ENV_IDENTITY_BRIDGE_CONFIG),
+            publication_registry=_env_path(source, ENV_PUBLICATION_REGISTRY),
             publisher=publisher,
             attestation_provider=_env_text(source, ENV_ATTESTATION_PROVIDER, None),
-            local_diagnostics_log_bytes=read_clamped_int(
+            local_diagnostics_log_bytes=_env_clamped_int(
+                source,
                 ENV_LOCAL_DIAGNOSTICS_LOG_BYTES,
                 DEFAULT_LOG_BYTES,
                 512,
                 64 * 1024 * 1024,
-                environ=source,
             ),
-            local_diagnostics_log_generations=read_clamped_int(
+            local_diagnostics_log_generations=_env_clamped_int(
+                source,
                 ENV_LOCAL_DIAGNOSTICS_LOG_GENERATIONS,
                 DEFAULT_LOG_GENERATIONS,
                 2,
                 16,
-                environ=source,
             ),
-            local_diagnostics_lock_wait=read_clamped_float(
+            local_diagnostics_lock_wait=_env_clamped_float(
+                source,
                 ENV_LOCAL_DIAGNOSTICS_LOCK_WAIT,
                 DEFAULT_LOG_LOCK_WAIT_SECONDS,
                 0.05,
                 30.0,
-                environ=source,
             ),
         )

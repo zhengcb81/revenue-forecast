@@ -46,17 +46,18 @@ def write_admission_seal(root: Path, seal: Path, body: bytes) -> None:
         return
     owned_unlinked_path(root, seal.parent)
     try:
-        create_file_bytes(
-            seal,
-            body,
-            before_create=lambda: owned_unlinked_path(root, seal.parent),
-        )
-    except FileExistsError:
-        _require(
-            owned_unlinked_path(root, seal).read_bytes() == body,
-            "research_import_conflict",
-            "sealed admission bytes disagree",
-        )
+        try:
+            create_file_bytes(
+                seal,
+                body,
+                before_create=lambda: owned_unlinked_path(root, seal.parent),
+            )
+        except FileExistsError:
+            _require(
+                owned_unlinked_path(root, seal).read_bytes() == body,
+                "research_import_conflict",
+                "sealed admission bytes disagree",
+            )
     except OSError as exc:
         raise CatalogError(
             "catalog_unavailable", "sealed research evidence cannot be published"

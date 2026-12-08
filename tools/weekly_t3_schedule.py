@@ -56,6 +56,7 @@ else:
     )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+from rf_forecast.common.settings import ENV_FILING_FETCH_ROOT  # noqa: E402
 from rf_forecast.observability.rf_assurance_history import AssuranceRun, get_run, path_reference, show_run, write_json  # noqa: E402
 
 WEEKLY_LEDGER = PROJECT_ROOT / "assurance" / "runs" / "weekly_manifest.json"
@@ -126,16 +127,28 @@ def run_weekly(
     return exit_code
 
 
-def cmd_register_weekly(_args: argparse.Namespace) -> int:
+def _ps_single_quoted(text: str) -> str:
+    return text.replace("'", "''")
+
+
+def cmd_register_weekly(args: argparse.Namespace | None) -> int:
     """Register via PowerShell Register-ScheduledTask (no password prompt).
 
     Power/wake fix (0x800710E0, diagnosed 2026-09-05): explicit settings
     allow any power source, wake the computer to run on schedule, and
     StartWhenAvailable catches up a missed Sunday run on the next boot.
+
+    Pass ``--filing-fetch-root PATH`` to forward the filing-fetch checkout root
+    explicitly into the SYSTEM scheduled-task action; if omitted, machine-level
+    ``RF_FILING_FETCH_ROOT`` must be configured for the SYSTEM account.
     """
+    action_arg = f'"{Path(__file__).resolve()}" run-weekly'
+    explicit_root = getattr(args, "filing_fetch_root", None)
+    if explicit_root is not None:
+        action_arg += f' --filing-fetch-root "{Path(explicit_root).resolve()}"'
     script = (
         "$action = New-ScheduledTaskAction -Execute "
-        f"'{sys.executable}' -Argument '\"{Path(__file__).resolve()}\" run-weekly'; "
+        f"'{_ps_single_quoted(sys.executable)}' -Argument '{_ps_single_quoted(action_arg)}'; "
         "$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At 04:30; "
         "$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' "
         "-LogonType ServiceAccount -RunLevel Highest; "
@@ -198,7 +211,17 @@ def main(*, runtime: Invocation) -> int:
     run = sub.add_parser("run-weekly")
     add_owner_options(run)
     sub.add_parser("get-run", help="read from the RF assurance history").add_argument("--run-id")
-    for name in ("register", "unregister", "query", "verify"):
+    reg = sub.add_parser("register")
+    reg.add_argument(
+        "--filing-fetch-root",
+        type=Path,
+        default=None,
+        help=(
+            f"filing-fetch checkout root forwarded to run-weekly "
+            f"(else requires machine-level {ENV_FILING_FETCH_ROOT})"
+        ),
+    )
+    for name in ("unregister", "query", "verify"):
         sub.add_parser(name)
     args = parser.parse_args()
     runtime.note_operation(args.command, external_work_possible=args.command in {"register", "unregister"})

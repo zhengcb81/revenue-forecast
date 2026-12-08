@@ -9,7 +9,10 @@ import json
 from pathlib import Path
 import sys
 
-from rf_forecast.common.settings import DEFAULT_STATEMENT_TIMEOUT_SECONDS
+from rf_forecast.common.settings import (
+    DEFAULT_STATEMENT_TIMEOUT_SECONDS,
+    ENV_STATEMENT_TIMEOUT_SECONDS,
+)
 from rf_forecast.sources.company_wiki_narrative_contracts import NarrativeTransportError, decode_object
 from rf_forecast.sources.filing_fetch_client import STATEMENTS_RESPONSE, request_financial_statements
 
@@ -18,7 +21,15 @@ from rf_forecast.sources.filing_fetch_client import STATEMENTS_RESPONSE, request
 def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
     parser = DiagnosticParser(description=__doc__)
     parser.add_argument("--request-file", type=Path, help="read JSON from this file instead of stdin")
-    parser.add_argument("--timeout-seconds", type=float, default=DEFAULT_STATEMENT_TIMEOUT_SECONDS)
+    parser.add_argument(
+        "--timeout-seconds",
+        type=float,
+        default=None,
+        help=(
+            f"statement request timeout in seconds "
+            f"(default: {ENV_STATEMENT_TIMEOUT_SECONDS} or {DEFAULT_STATEMENT_TIMEOUT_SECONDS})"
+        ),
+    )
     root = parser.add_mutually_exclusive_group()
     root.add_argument("--filing-fetch-root", type=Path)
     root.add_argument("--filing-fetch-root-config", type=Path)

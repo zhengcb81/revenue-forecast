@@ -38,3 +38,15 @@ def directory_link():
 
         CreateJunction(str(target.resolve(strict=True)), str(link))
     return create
+
+
+@pytest.fixture
+def try_symlink():
+    """Create a real OS symlink when permitted by host capabilities; return False otherwise."""
+    def create(link, target, *, target_is_directory: bool = False) -> bool:
+        try:
+            link.symlink_to(target, target_is_directory=target_is_directory)
+            return True
+        except OSError:
+            return False
+    return create

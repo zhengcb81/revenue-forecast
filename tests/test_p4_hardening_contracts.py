@@ -14,11 +14,15 @@ Covers:
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 from pathlib import Path
+import stat
 import sys
+from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import patch
 
 import pytest
 
@@ -26,12 +30,23 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tools"))
 
+from rf_forecast.catalog import (  # noqa: E402
+    report_catalog,
+    report_catalog_identity_resolver,
+    report_catalog_research_seal,
+)
+from rf_forecast.catalog.report_catalog_common import CatalogError  # noqa: E402
 from rf_forecast.common import owner_atomic_io as aio  # noqa: E402
 from rf_forecast.common.settings import (  # noqa: E402
     DEFAULT_FILING_EXIT_GRACE_SECONDS,
     DEFAULT_FILING_TIMEOUT_SECONDS,
     DEFAULT_STATEMENT_TIMEOUT_SECONDS,
+    ENV_FILING_EXIT_GRACE_SECONDS,
     ENV_FILING_FETCH_ROOT,
+    ENV_FILING_TIMEOUT_SECONDS,
+    ENV_IDENTITY_BRIDGE_CONFIG,
+    ENV_REPORT_CATALOG,
+    ENV_STATEMENT_TIMEOUT_SECONDS,
     RFSettings,
     SettingsError,
     parse_strict_float,
@@ -102,9 +117,12 @@ def test_atomic_replace_winerror_5_on_existing_directory_fails_immediately(
 ) -> None:
     target_dir = tmp_path / "occupied_dir"
     target_dir.mkdir()
+    attempts = 0
     sleeps: list[float] = []
 
     def fail_dir(src: Path, dst: Path) -> None:
+        nonlocal attempts
+        attempts += 1
         raise _win_perm_error(5)
 
     monkeypatch.setattr(aio, "_is_windows_platform", lambda: True)
@@ -114,8 +132,120 @@ def test_atomic_replace_winerror_5_on_existing_directory_fails_immediately(
     with pytest.raises(PermissionError):
         aio.replace_file_bytes(target_dir, b"payload")
 
+    assert attempts == 1
     assert sleeps == []
     assert not list(tmp_path.glob(".rf-*.tmp"))
+
+
+def test_atomic_replace_symlink_to_directory_is_retried_under_winerror_5(
+    tmp_path: Path, try_symlink: Any, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """os.lstat sees S_IFLNK (not S_IFDIR), so replacing a symlink-to-dir retries WinError 5."""
+    real_dir = tmp_path / "real_dir"
+    real_dir.mkdir()
+    link_path = tmp_path / "dir_link"
+    real_lstat = os.lstat
+    real_replace = os.replace
+    used_real_symlink = bool(try_symlink(link_path, real_dir, target_is_directory=True))
+    if not used_real_symlink:
+        link_path.write_bytes(b"placeholder")
+
+    if not used_real_symlink:
+        def fake_lstat(p: object) -> Any:
+            if Path(str(p)).name == link_path.name:
+                return SimpleNamespace(st_mode=stat.S_IFLNK | 0o777)
+            return real_lstat(cast(Any, p))
+
+        monkeypatch.setattr(aio.os, "lstat", fake_lstat)
+
+    attempts = 0
+    sleeps: list[float] = []
+
+    def flaky_replace(src: Path, dst: Path) -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise _win_perm_error(5)
+        if used_real_symlink and os.name == "nt":
+            link_path.rmdir()
+        real_replace(src, dst)
+
+    monkeypatch.setattr(aio, "_is_windows_platform", lambda: True)
+    monkeypatch.setattr(aio.os, "replace", flaky_replace)
+    monkeypatch.setattr(aio.time, "sleep", sleeps.append)
+
+    aio.replace_file_bytes(link_path, b"replaced")
+
+    assert attempts == 2
+    assert len(sleeps) == 1
+    assert link_path.read_bytes() == b"replaced"
+    assert real_dir.is_dir()
+
+
+def test_atomic_replace_temp_unlink_oserror_does_not_mask_original_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    target = tmp_path / "target.json"
+    real_unlink = Path.unlink
+
+    def boom_unlink(self: Path, missing_ok: bool = False) -> None:
+        if self.name.startswith(".rf-") and self.name.endswith(".tmp"):
+            raise PermissionError("simulated locked temp cleanup failure")
+        real_unlink(self, missing_ok=missing_ok)
+
+    def boom_hook() -> None:
+        raise RuntimeError("original failure before replace")
+
+    monkeypatch.setattr(Path, "unlink", boom_unlink)
+    with pytest.raises(RuntimeError, match="original failure before replace"):
+        aio.replace_file_bytes(target, b"payload", before_replace=boom_hook)
+
+    monkeypatch.undo()
+    for leftover in tmp_path.glob(".rf-*.tmp"):
+        leftover.unlink(missing_ok=True)
+
+
+def test_atomic_replace_validates_retry_bounds_before_touching_disk_and_caps_backoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    uncreated_dir = tmp_path / "never_created"
+    target = uncreated_dir / "file.json"
+
+    for bad_attempts in (True, False, 0, -1, 1.5, "3"):
+        with pytest.raises(ValueError):
+            aio.replace_file_bytes(target, b"x", max_attempts=cast(Any, bad_attempts))
+    for bad_delay in (True, False, 0, -0.1, float("nan"), float("inf"), float("-inf"), 10**400, "0.1"):
+        with pytest.raises(ValueError):
+            aio.replace_file_bytes(target, b"x", base_delay=cast(Any, bad_delay))
+        with pytest.raises(ValueError):
+            aio.replace_file_bytes(target, b"x", max_delay=cast(Any, bad_delay))
+
+    # Validation happened before touching disk: parent directory was never created.
+    assert not uncreated_dir.exists()
+
+    # Overflow-safe capped backoff even across >1024 retries.
+    live_target = tmp_path / "capped.json"
+    real_replace = os.replace
+    attempts = 0
+    sleeps: list[float] = []
+
+    def flaky(src: Path, dst: Path) -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 1050:
+            raise _win_perm_error(32)
+        real_replace(src, dst)
+
+    monkeypatch.setattr(aio, "_is_windows_platform", lambda: True)
+    monkeypatch.setattr(aio.os, "replace", flaky)
+    monkeypatch.setattr(aio.time, "sleep", sleeps.append)
+
+    aio.replace_file_bytes(live_target, b"ok", max_attempts=1060, base_delay=0.01, max_delay=0.5)
+    assert live_target.read_bytes() == b"ok"
+    assert attempts == 1050
+    assert len(sleeps) == 1049
+    assert max(sleeps) <= 0.5
+    assert sleeps[:4] == [0.01, 0.02, 0.04, 0.08]
 
 
 def test_atomic_replace_posix_permission_error_fails_immediately(
@@ -243,8 +373,11 @@ def test_rf_settings_defaults_and_strict_validation(tmp_path: Path) -> None:
     with pytest.raises(SettingsError):
         RFSettings(local_diagnostics_log_generations=cast(Any, True))
 
-    # Reject NaN / Inf / non-positive timeouts
-    for bad_float in (float("nan"), float("inf"), float("-inf"), "NaN", "Infinity", "-inf", "0", "-5"):
+    # Reject NaN / Inf / Overflow / non-positive timeouts
+    for bad_float in (
+        float("nan"), float("inf"), float("-inf"), 10**400, -10**400,
+        "NaN", "Infinity", "-inf", "0", "-5",
+    ):
         with pytest.raises(SettingsError):
             parse_strict_float(bad_float, name="timeout", strictly_positive=True)
         with pytest.raises(SettingsError):
@@ -255,21 +388,149 @@ def test_rf_settings_defaults_and_strict_validation(tmp_path: Path) -> None:
         with pytest.raises(SettingsError):
             parse_strict_int(bad_int, name="count")
 
-    # Safe clamping rejects NaN/Inf/Unicode digits and falls back to default
+    # Safe clamping rejects NaN/Inf/Unicode digits and non-str values without AttributeError
     assert read_clamped_float("K", 1.0, 0.05, 30.0, environ={"K": "NaN"}) == 1.0
     assert read_clamped_float("K", 1.0, 0.05, 30.0, environ={"K": "inf"}) == 1.0
+    assert read_clamped_float("K", 1.0, 0.05, 30.0, environ={"K": None}) == 1.0
+    assert read_clamped_float("K", 1.0, 0.05, 30.0, environ={"K": 5}) == 1.0
+    assert read_clamped_float("K", 1.0, 0.05, 30.0, environ={"K": True}) == 1.0
     assert read_clamped_int("K", 3, 2, 16, environ={"K": "²"}) == 3
+    assert read_clamped_int("K", 3, 2, 16, environ={"K": None}) == 3
+    assert read_clamped_int("K", 3, 2, 16, environ={"K": 5}) == 3
+    assert read_clamped_int("K", 3, 2, 16, environ={"K": True}) == 3
+
+    # from_env strictly enforces str values (never silently accepts non-str ints/Paths/bools)
+    for bad_env in (
+        {ENV_FILING_TIMEOUT_SECONDS: 42},
+        {ENV_STATEMENT_TIMEOUT_SECONDS: 30.0},
+        {ENV_FILING_EXIT_GRACE_SECONDS: 5},
+        {ENV_FILING_FETCH_ROOT: tmp_path},
+        {ENV_REPORT_CATALOG: 123},
+        {"REVENUE_PUBLISHER": 999},
+        {"RF_LOCAL_DIAGNOSTICS_LOG_BYTES": 1024},
+    ):
+        with pytest.raises(SettingsError):
+            RFSettings.from_env(bad_env)
+
+    # Canonical env-var alignment with production owners
+    assert ENV_REPORT_CATALOG == "REVENUE_REPORT_CATALOG" == report_catalog.ENV_CATALOG
+    assert ENV_IDENTITY_BRIDGE_CONFIG == "RF_IDENTITY_BRIDGE_CONFIG" == report_catalog_identity_resolver.ENV_CONFIG
 
     loaded = RFSettings.from_env({
-        "RF_FILING_FETCH_ROOT": str(tmp_path),
-        "RF_STATEMENT_TIMEOUT_SECONDS": "120.5",
-        "RF_FILING_TIMEOUT_SECONDS": "600",
-        "RF_FILING_EXIT_GRACE_SECONDS": "5",
+        ENV_FILING_FETCH_ROOT: str(tmp_path),
+        ENV_STATEMENT_TIMEOUT_SECONDS: "120.5",
+        ENV_FILING_TIMEOUT_SECONDS: "600",
+        ENV_FILING_EXIT_GRACE_SECONDS: "5",
+        ENV_REPORT_CATALOG: str(tmp_path / "catalog.jsonl"),
+        ENV_IDENTITY_BRIDGE_CONFIG: str(tmp_path / "bridge.json"),
     })
     assert loaded.filing_fetch_root == tmp_path
     assert loaded.statement_timeout_seconds == 120.5
     assert loaded.filing_timeout_seconds == 600.0
     assert loaded.filing_exit_grace_seconds == 5.0
+    assert loaded.report_catalog == tmp_path / "catalog.jsonl"
+    assert loaded.identity_bridge_config == tmp_path / "bridge.json"
+
+
+def test_timeout_env_vars_are_wired_in_filing_fetch_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ff_root = tmp_path / "ff"
+    (ff_root / "scripts").mkdir(parents=True)
+    (ff_root / "scripts" / "fetch_statements.py").write_text("# stub\n", encoding="utf-8")
+    (ff_root / "scripts" / "fetch_filing.py").write_text("# stub\n", encoding="utf-8")
+
+    monkeypatch.setenv(ENV_STATEMENT_TIMEOUT_SECONDS, "77.5")
+    monkeypatch.setenv(ENV_FILING_TIMEOUT_SECONDS, "222.0")
+    monkeypatch.setenv(ENV_FILING_EXIT_GRACE_SECONDS, "4.5")
+
+    seen_stmt: dict[str, Any] = {}
+
+    def fake_run_bounded(command: list[str], body: bytes, **kwargs: Any) -> Any:
+        seen_stmt["command"] = command
+        seen_stmt["timeout_seconds"] = kwargs["timeout_seconds"]
+        wire = json.dumps({
+            "schema_version": ffc.STATEMENTS_RESPONSE,
+            "status": "not_found",
+            "statements": [],
+        }).encode("utf-8")
+        return SimpleNamespace(returncode=0, stdout=wire, stderr=b"")
+
+    monkeypatch.setattr(ffc, "run_bounded", fake_run_bounded)
+    res = ffc.request_financial_statements(
+        {"schema_version": "financial-statements-request/1"},
+        filing_fetch_root=ff_root,
+    )
+    assert res.exit_code == 0
+    assert "--timeout-seconds" in seen_stmt["command"]
+    assert seen_stmt["command"][seen_stmt["command"].index("--timeout-seconds") + 1] == "77.5"
+    assert seen_stmt["timeout_seconds"] == pytest.approx(82.0)
+
+    seen_filing: dict[str, Any] = {}
+
+    def fake_subproc_run(cmd: list[str], **kwargs: Any) -> Any:
+        seen_filing["cmd"] = cmd
+        seen_filing["timeout"] = kwargs["timeout"]
+        wire = json.dumps({
+            "schema_version": "2.0",
+            "status": "source_candidate",
+            "filing": {"status": "source_candidate", "source_ref": {"source_id": "s1"}},
+        }).encode("utf-8")
+        return SimpleNamespace(returncode=0, stdout=wire, stderr=b"")
+
+    monkeypatch.setattr(ffc.subprocess, "run", fake_subproc_run)
+    out = ffc.resolve_filing_result({"company": "Test"}, filing_fetch_root=ff_root, source_ref_v2=True)
+    assert out["status"] == "source_candidate"
+    assert seen_filing["cmd"][seen_filing["cmd"].index("--timeout-seconds") + 1] == "222.0"
+    assert seen_filing["timeout"] == pytest.approx(226.5)
+
+
+def test_write_admission_seal_translates_oserror_after_file_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seal = tmp_path / "seals" / "seal.json"
+    seal.parent.mkdir(parents=True)
+
+    def raise_exists(*_args: Any, **_kwargs: Any) -> None:
+        seal.write_bytes(b'{"peer":true}')
+        raise FileExistsError("race")
+
+    real_read_bytes = Path.read_bytes
+
+    def fail_read(self: Path) -> bytes:
+        if self == seal:
+            raise OSError("unreadable after race")
+        return real_read_bytes(self)
+
+    monkeypatch.setattr(report_catalog_research_seal, "create_file_bytes", raise_exists)
+    monkeypatch.setattr(Path, "read_bytes", fail_read)
+    with pytest.raises(CatalogError) as exc_info:
+        report_catalog_research_seal.write_admission_seal(tmp_path, seal, b'{"ok":true}')
+    assert exc_info.value.code == "catalog_unavailable"
+
+
+def test_schedule_register_forwards_explicit_config_and_filing_root(tmp_path: Path) -> None:
+    import daily_t2_schedule
+    import weekly_t3_schedule
+
+    cfg = tmp_path / "source_catalog.yaml"
+    ff_root = tmp_path / "filing-fetch"
+
+    with patch("subprocess.run") as mock_daily:
+        mock_daily.return_value.returncode = 0
+        mock_daily.return_value.stderr = ""
+        assert daily_t2_schedule.cmd_register(argparse.Namespace(config=cfg)) == 0
+    daily_script = mock_daily.call_args[0][0][4]
+    assert '" run-daily --config "' in daily_script
+    assert str(cfg.resolve()) in daily_script
+
+    with patch("subprocess.run") as mock_weekly:
+        mock_weekly.return_value.returncode = 0
+        mock_weekly.return_value.stderr = ""
+        assert weekly_t3_schedule.cmd_register_weekly(argparse.Namespace(filing_fetch_root=ff_root)) == 0
+    weekly_script = mock_weekly.call_args[0][0][4]
+    assert '" run-weekly --filing-fetch-root "' in weekly_script
+    assert str(ff_root.resolve()) in weekly_script
 
 
 def test_local_diagnostics_lock_wait_rejects_nan_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -358,7 +619,7 @@ def test_rf01_five_tools_fail_fast_without_sibling_guesses(monkeypatch: pytest.M
 def test_rf01_no_dead_company_wiki_json_or_personal_paths() -> None:
     assert not (ROOT / "config" / "company_wiki.json").exists()
     personal_marker = "".join(("\u90d1", "\u66fe", "\u6ce2"))
-    venv_marker = ".venv/Scripts/python.exe"
+    venv_markers = (".venv/Scripts/python.exe", r".venv\Scripts\python.exe")
     offenders: list[str] = []
     for folder in ("config", "scripts", "tools", "e2e"):
         base = ROOT / folder
@@ -368,6 +629,6 @@ def test_rf01_no_dead_company_wiki_json_or_personal_paths() -> None:
             if path.suffix in {".pyc", ".pyo", ".png", ".pdf", ".zip"}:
                 continue
             text = path.read_text(encoding="utf-8", errors="ignore")
-            if personal_marker in text or venv_marker in text:
+            if personal_marker in text or any(marker in text for marker in venv_markers):
                 offenders.append(path.relative_to(ROOT).as_posix())
     assert offenders == [], offenders

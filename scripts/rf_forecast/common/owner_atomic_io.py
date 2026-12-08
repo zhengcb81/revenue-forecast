@@ -1,8 +1,9 @@
 """File acquisition and atomic replacement for RF-owned durable artifacts."""
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import errno
+import math
 import os
 from pathlib import Path
 import stat
@@ -95,15 +96,53 @@ def _staged_file(path: Path, data: bytes) -> Iterator[tuple[Path, Path]]:
             os.fsync(handle.fileno())
         yield temporary, path
     finally:
-        temporary.unlink(missing_ok=True)
+        with suppress(OSError):
+            temporary.unlink(missing_ok=True)
 
 
-def replace_file_bytes(path: Path, data: bytes, *, before_replace: Callable[[], object] | None = None) -> None:
+def _validate_positive_float(value: object, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{name} must be a finite positive number")
+    try:
+        numeric = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{name} exceeds finite float range") from exc
+    if not math.isfinite(numeric) or numeric <= 0.0:
+        raise ValueError(f"{name} must be a finite positive number")
+    return numeric
+
+
+def _validate_retry_bounds(
+    max_attempts: int, base_delay: float, max_delay: float,
+) -> tuple[int, float, float]:
+    if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts <= 0:
+        raise ValueError("max_attempts must be a positive integer")
+    valid_base = _validate_positive_float(base_delay, "base_delay")
+    valid_max = _validate_positive_float(max_delay, "max_delay")
+    return max_attempts, valid_base, valid_max
+
+
+def replace_file_bytes(
+    path: Path,
+    data: bytes,
+    *,
+    before_replace: Callable[[], object] | None = None,
+    max_attempts: int = 5,
+    base_delay: float = 0.01,
+    max_delay: float = 0.5,
+) -> None:
     """Prepare complete bytes in the same directory, then publish atomically."""
+    attempts, valid_base, valid_max = _validate_retry_bounds(max_attempts, base_delay, max_delay)
     with _staged_file(path, data) as (temporary, destination):
         if before_replace is not None:
             before_replace()
-        _replace(temporary, destination)
+        _replace(
+            temporary,
+            destination,
+            max_attempts=attempts,
+            base_delay=valid_base,
+            max_delay=valid_max,
+        )
 
 
 def create_file_bytes(
@@ -122,7 +161,7 @@ def create_file_bytes(
 
 def _is_existing_dir(path: Path) -> bool:
     try:
-        return path.is_dir()
+        return stat.S_ISDIR(os.lstat(path).st_mode)
     except OSError:
         return False
 
@@ -142,15 +181,25 @@ def _is_transient_win_replace_error(exc: PermissionError, path: Path) -> bool:
     return True
 
 
-def _replace(temporary: Path, path: Path) -> None:
+def _replace(
+    temporary: Path,
+    path: Path,
+    *,
+    max_attempts: int = 5,
+    base_delay: float = 0.01,
+    max_delay: float = 0.5,
+) -> None:
     # Windows readers may briefly hold the old or new name without delete
     # sharing. Keep the same fully-written replacement while the handle closes.
-    for delay in (0.01, 0.02, 0.04, 0.08, 0):
+    attempts, valid_base, valid_max = _validate_retry_bounds(max_attempts, base_delay, max_delay)
+    delay = min(valid_base, valid_max)
+    for attempt in range(attempts):
         try:
             os.replace(temporary, path)
         except PermissionError as exc:
-            if not delay or not _is_transient_win_replace_error(exc, path):
+            if attempt + 1 >= attempts or not _is_transient_win_replace_error(exc, path):
                 raise
             time.sleep(delay)
+            delay = min(delay * 2.0, valid_max)
         else:
             return

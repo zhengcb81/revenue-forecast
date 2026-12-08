@@ -72,9 +72,10 @@ from rf_forecast.engine.research.input_quantities import (
     money_unit_currency,
     money_unit_scale_factor,
 )
+from rf_forecast.common.settings import ENV_REPORT_CATALOG
 from rf_forecast.contracts.schema_compatibility import validating_engine_allowed
 
-ENV_CATALOG = "REVENUE_REPORT_CATALOG"
+ENV_CATALOG = ENV_REPORT_CATALOG
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
 
