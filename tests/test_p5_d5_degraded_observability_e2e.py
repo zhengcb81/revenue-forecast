@@ -19,6 +19,7 @@ from rf_e2e_harness import (
     ROOT,
     TOOLS,
     child_env,
+    diagnostics_log_dir,
     isolated_root,
     run_cli,
     run_dual_readonly_fault,
@@ -149,7 +150,7 @@ def test_d5_a_credential_in_a_refusal_is_not_written_to_the_diagnostics_log(
     assert completed.returncode == 2
     assert secret in completed.stderr or completed.stderr, "the refusal must be observable"
 
-    log_dir = root / "home" / "AppData" / "Local" / "revenue-forecast" / "logs"
+    log_dir = diagnostics_log_dir(root)
     written = ""
     if log_dir.is_dir():
         written = "".join(

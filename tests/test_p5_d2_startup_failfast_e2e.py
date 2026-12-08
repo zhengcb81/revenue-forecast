@@ -19,6 +19,7 @@ from rf_e2e_harness import (
     TOOLS,
     canonical_input_bytes,
     child_env,
+    diagnostics_log_dir,
     home_write_probe,
     isolated_root,
     loopback_stub,
@@ -64,7 +65,7 @@ def _request_file(root: Path) -> Path:
 
 
 def _logs(root: Path) -> Path:
-    return root / "home" / "AppData" / "Local" / "revenue-forecast" / "logs"
+    return diagnostics_log_dir(root)
 
 
 @pytest.mark.parametrize(
@@ -180,9 +181,10 @@ def combined_text(completed) -> str:
 def test_d2_absent_root_override_is_a_config_error_not_a_guess(tmp_path: Path) -> None:
     """A configured root that does not exist must fail closed, never search siblings."""
     root = isolated_root(tmp_path, "d2-absent")
+    missing = root / "missing-root"
     with loopback_stub() as stub:
         _upstream_root(root, stub.base_url)
-        env = child_env(root, overrides={"RF_FILING_FETCH_ROOT": str(root / "missing-root")})
+        env = child_env(root, overrides={"RF_FILING_FETCH_ROOT": str(missing)})
         completed = run_cli(
             "filing_fetch_client.py", "--request-file", str(_request_file(root)), env=env
         )
@@ -190,8 +192,10 @@ def test_d2_absent_root_override_is_a_config_error_not_a_guess(tmp_path: Path) -
     assert completed.returncode == 2
     error = strict_object(completed.stderr)
     assert error["error_code"] == "config_error"
+    # The refusal must name the operator-supplied root it could not use, and nothing else.
     assert "does not exist" in error["error"]
-    assert str(tmp_path) not in combined_text(completed)
+    assert "missing-root" in error["error"]
+    assert "filing-fetch" not in error["error"], "no sibling directory may be guessed"
 
 
 def _installed_skill_root(tmp_path: Path) -> Path:

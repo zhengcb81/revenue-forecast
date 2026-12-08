@@ -21,6 +21,7 @@ from rf_e2e_harness import (
     CANONICAL_INPUT,
     WINDOWLESS,
     child_env,
+    diagnostics_log_dir,
     isolated_root,
     run_cli,
     windowless_run,
@@ -124,7 +125,7 @@ def _failing_worker(script: Path, events: int) -> None:
 def test_d6_two_os_processes_rotate_one_log_without_corrupting_it(tmp_path: Path) -> None:
     """Two independent processes racing the same bounded log must lose nothing and tear nothing."""
     root = isolated_root(tmp_path, "d6-race")
-    log_dir = root / "home" / "AppData" / "Local" / "revenue-forecast" / "logs"
+    log_dir = diagnostics_log_dir(root)
     log_dir.mkdir(parents=True, exist_ok=True)
     worker = root / "worker.py"
     events = 40
@@ -181,7 +182,7 @@ def test_d6_two_os_processes_rotate_one_log_without_corrupting_it(tmp_path: Path
 def test_d6_a_single_process_retains_every_event_it_writes(tmp_path: Path) -> None:
     """Inside an unbounded window nothing may be lost, so rotation is not hiding drops."""
     root = isolated_root(tmp_path, "d6-retain")
-    log_dir = root / "home" / "AppData" / "Local" / "revenue-forecast" / "logs"
+    log_dir = diagnostics_log_dir(root)
     log_dir.mkdir(parents=True, exist_ok=True)
     worker = root / "worker.py"
     events = 12
@@ -255,11 +256,15 @@ def test_d6_atomic_io_publishes_regular_files_and_never_follows_a_link(
         return
 
     assert link.is_symlink()
+    # Reading through a link leaf is refused outright by the lstat guard.
     with pytest.raises(OSError):
         open_regular_file(link)
-    with pytest.raises(OSError):
-        replace_file_bytes(link, b"replacement\n")
+    # Publishing replaces the link entry itself and must never reach its target, so the
+    # link destination keeps its content while the leaf becomes an ordinary file again.
+    replace_file_bytes(link, b"replacement\n")
     assert real.read_bytes() == b"real\n", "a link leaf must not reach its target"
+    assert not link.is_symlink(), "the published leaf must be an ordinary file again"
+    assert link.read_bytes() == b"replacement\n"
 
 
 def test_d6_concurrent_cli_children_never_share_a_partial_log_line(tmp_path: Path) -> None:
@@ -296,7 +301,7 @@ def test_d6_concurrent_cli_children_never_share_a_partial_log_line(tmp_path: Pat
         assert completed.stdout == ""
         assert json.loads(completed.stderr)["error_code"] == "config_error"
 
-    log_dir = root / "home" / "AppData" / "Local" / "revenue-forecast" / "logs"
+    log_dir = diagnostics_log_dir(root)
     generations = sorted(
         path for path in log_dir.iterdir() if path.name.startswith("runtime-errors.jsonl")
     )

@@ -173,6 +173,22 @@ def run_cli_bytes(
     )
 
 
+def state_dir(root: Path) -> Path:
+    """Return the per-user state directory the shipped runtime actually uses here.
+
+    The production layout reads ``LOCALAPPDATA`` on Windows and ``XDG_STATE_HOME`` on
+    POSIX, so a test may only find the rotating log through this helper.
+    """
+    if os.name == "nt":
+        return root / "home" / "AppData" / "Local"
+    return root / "home" / "state"
+
+
+def diagnostics_log_dir(root: Path) -> Path:
+    """Return the rotating local-diagnostics directory for an isolated owner root."""
+    return state_dir(root) / "revenue-forecast" / "logs"
+
+
 def listed_scripts() -> list[str]:
     """Return every shipped top-level CLI module name, sorted."""
     return sorted(
