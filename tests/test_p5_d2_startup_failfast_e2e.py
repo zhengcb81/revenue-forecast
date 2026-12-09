@@ -68,7 +68,7 @@ def _logs(root: Path) -> Path:
     return diagnostics_log_dir(root)
 
 
-def test_d2_over_long_digit_env_value_never_reaches_the_network(tmp_path: Path) -> None:
+def test_d2_over_long_digit_clamped_env_falls_back_safely(tmp_path: Path) -> None:
     """>4300 digits exceeds CPython's int conversion limit; the knob must fall back safely.
 
     A clamped operator knob is documented to fall back to its default instead of aborting, so

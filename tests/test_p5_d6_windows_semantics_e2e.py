@@ -178,6 +178,9 @@ def test_d6_two_os_processes_rotate_one_log_without_corrupting_it(tmp_path: Path
     # Rotation is a bounded window, so events may legally age out; what may never happen
     # is a torn line, an unparseable record or a silently empty log.
     assert seen > 0, "the racing workers produced no readable record"
+    assert len(generations) >= 2, (
+        f"rotation must roll over into at least two generations, found {len(generations)}"
+    )
     assert len(generations) <= 5, "rotation must respect the configured generation bound"
 
 

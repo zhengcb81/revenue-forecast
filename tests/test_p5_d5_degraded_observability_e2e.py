@@ -148,16 +148,17 @@ def test_d5_a_credential_in_a_refusal_is_not_written_to_the_diagnostics_log(
         env=dict(env, RF_FILING_FETCH_ROOT=poisoned),
     )
     assert completed.returncode == 2
-    assert secret in completed.stderr or completed.stderr, "the refusal must be observable"
+    assert completed.stderr, "the refusal must be observable"
+    assert secret not in completed.stderr, "a credential leaked onto stderr"
 
     log_dir = diagnostics_log_dir(root)
-    written = ""
-    if log_dir.is_dir():
-        written = "".join(
-            path.read_text(encoding="utf-8", errors="replace")
-            for path in log_dir.rglob("*")
-            if path.is_file()
-        )
+    assert log_dir.is_dir(), "expected the diagnostics log directory to exist"
+    written = "".join(
+        path.read_text(encoding="utf-8", errors="replace")
+        for path in log_dir.rglob("*")
+        if path.is_file()
+    )
+    assert written, "expected a non-empty diagnostics log entry to be written"
     assert secret not in written, "a credential reached the local diagnostics log"
 
 

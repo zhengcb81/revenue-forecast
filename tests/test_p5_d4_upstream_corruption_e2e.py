@@ -282,3 +282,43 @@ def test_d4_torn_journal_append_is_reported_and_history_survives(tmp_path: Path)
     recovered = strict_object(lookup.stdout)
     assert document["input_sha256"] in json.dumps(recovered)
     assert jsonl_rows(registry) == rows
+
+
+def test_d4_tampered_registry_seal_is_detected_by_audit(tmp_path: Path) -> None:
+    """A valid-JSON registry row whose payload was altered breaks its seal on audit."""
+    root = isolated_root(tmp_path, "d4-corrupt-seal")
+    env = child_env(root)
+    forecast = write_json(root / "out" / "forecast.json", {})
+    completed = run_cli(
+        "revenue_forecast.py",
+        str(Path("e2e") / "fixtures" / "biren_input.json"),
+        "--output", str(forecast),
+        env=env,
+    )
+    assert completed.returncode == 0, completed.stderr
+    document = json.loads(forecast.read_text(encoding="utf-8"))
+    registry = root / "registry" / "publications.jsonl"
+    rows = jsonl_rows(registry)
+    assert len(rows) == 1
+
+    clean = run_cli("publication_registry.py", "audit", env=env)
+    assert clean.returncode == 0, clean.stdout + clean.stderr
+
+    # Mutate a payload field while leaving line_sha256 untouched (still valid JSON).
+    tampered_row = dict(rows[0])
+    tampered_row["note"] = "tampered after seal"
+    write_text(registry, json.dumps(tampered_row, ensure_ascii=False, sort_keys=True) + "\n")
+
+    audited = run_cli("publication_registry.py", "audit", env=env)
+    assert audited.returncode == 1
+    combined = audited.stdout + audited.stderr
+    assert "registry line 1" in combined, combined
+    assert "hash mismatch" in combined and "tampered" in combined, combined
+
+    blocked = run_cli(
+        "publication_registry.py",
+        "lookup", "--input-sha", document["input_sha256"],
+        env=env,
+    )
+    assert blocked.returncode == 1
+    assert blocked.stdout == ""

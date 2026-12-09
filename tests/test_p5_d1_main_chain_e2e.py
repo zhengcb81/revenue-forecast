@@ -353,18 +353,47 @@ def test_d1_stage_artifacts_are_sealed_by_their_recorded_digest(tmp_path: Path) 
 
 
 def test_d1_a_tampered_stage_artifact_breaks_its_seal(tmp_path: Path) -> None:
-    """A sealed artifact that changes afterwards can no longer satisfy the recorded digest."""
+    """A sealed artifact that changes afterwards is detected by the production job CLI."""
     root, env, job_id, store = _sealed_job(tmp_path)
+    owner = root / "owner"
     job = json.loads((store / "jobs" / job_id / "job.json").read_text(encoding="utf-8"))
     seal = job["result"]["stage_artifacts"]["compute"]
     artifact = store / "jobs" / job_id / "stages" / "compute" / "a1" / seal["artifact"]
     original = artifact.read_bytes()
     assert _sha256(artifact) == seal["sha256"]
 
+    before = run_cli(
+        "rf_job_cli.py",
+        "--owner-root", str(owner),
+        "get-status",
+        "--job-id", job_id,
+        env=env,
+    )
+    assert before.returncode == 0, before.stderr
+    before_view = strict_object(before.stdout)["job_view"]
+    assert before_view["status"] == "succeeded", before_view
+    assert next(s for s in before_view["stages"] if s["stage"] == "compute")["status"] == "completed"
+
     artifact.write_bytes(original + b"\n# tampered\n")
     assert _sha256(artifact) != seal["sha256"], (
         "the seal must not survive a modified artifact"
     )
+
+    after = run_cli(
+        "rf_job_cli.py",
+        "--owner-root", str(owner),
+        "get-status",
+        "--job-id", job_id,
+        env=env,
+    )
+    assert after.returncode == 0, after.stderr
+    after_view = strict_object(after.stdout)["job_view"]
+    assert after_view["status"] == "interrupted", (
+        f"production CLI must detect the broken stage seal: {after_view}"
+    )
+    compute_stage = next(s for s in after_view["stages"] if s["stage"] == "compute")
+    assert compute_stage["status"] == "interrupted", compute_stage
+    assert "reconcile" in after_view["allowed_actions"], after_view
     assert (store / "jobs" / job_id / "job.json").read_bytes(), "the durable record stays"
 
 
