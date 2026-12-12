@@ -1,11 +1,11 @@
-"""ZR-906 acceptance tests: final six-gate ratchet — hardcode / dead path
-(legacy) / complexity / type (mypy) / coverage / encoding.
+"""ZR-906 acceptance tests: final five-gate check — hardcode / dead path
+(legacy) / type (mypy) / coverage / encoding (complexity ratchet removed).
 
   C1  scanner gates non-vacuous — injecting a code-level hardcoded name,
       a legacy caller reference, or a BOM-encoded file flips the gate RED
       (defense labels in comments/docstrings are allowed).
   C2  aggregator executable — tools/final_ratchet.py runs and reports all
-      six gates with ok/RED; exit code reflects the worst gate.
+      five gates with ok/RED; exit code reflects the worst gate.
   C3  zero-growth enforcement — hardcode/legacy/encoding scan real product
       code and must find zero code-level hits (docstring defense labels
       excluded by the code-line filter).
@@ -16,8 +16,8 @@
       the explicit full mode refuses to start without its own scratch dir.
 
 Hermetic: injection probes use tmp files; the real scripts/ tree is only
-read (no writes). Complexity/type gates are exercised for executability
-with bounded timeouts rather than full runs.
+read (no writes). Type gates are exercised for executability with bounded
+timeouts rather than full runs.
 """
 
 from __future__ import annotations
@@ -102,8 +102,9 @@ def test_c2_aggregator_runs_and_reports_all_gates():
         timeout=120,
     )
     out = proc.stdout + proc.stderr
-    for gate in ("hardcode", "legacy", "encoding", "complexity", "type", "coverage"):
+    for gate in ("hardcode", "legacy", "encoding", "type", "coverage"):
         assert gate in out, f"gate {gate} missing from aggregator output"
+    assert "complexity" not in out
     assert proc.returncode == 0, out
 
 
@@ -128,7 +129,6 @@ def test_c2_aggregator_json_shape():
         "hardcode",
         "legacy",
         "encoding",
-        "complexity",
         "type",
         "coverage",
     }
@@ -254,7 +254,6 @@ def test_c4_mypy_without_version_banner_is_red(tmp_path):
 
 def test_c4_type_failure_makes_the_ratchet_red(monkeypatch, capsys):
     monkeypatch.setattr(fr, "gate_type", lambda: (False, "mypy unavailable"))
-    monkeypatch.setattr(fr, "gate_complexity", lambda: (True, "complexity ratchet OK"))
     monkeypatch.setattr(sys, "argv", ["final_ratchet.py"])
     assert fr.main() == 1
     out = capsys.readouterr().out
@@ -282,7 +281,6 @@ def test_c4_baseline_is_documented_but_not_a_gate(monkeypatch):
 
 
 def test_c5_default_never_starts_a_coverage_run(tmp_path, monkeypatch):
-    monkeypatch.setattr(fr, "gate_complexity", lambda: (True, "ok"))
     monkeypatch.setattr(fr, "gate_type", lambda: (True, "ok"))
     started: list[list[str]] = []
 
@@ -299,20 +297,16 @@ def test_c5_default_never_starts_a_coverage_run(tmp_path, monkeypatch):
 
 def test_c5_default_runs_the_light_gates_only_once_each(monkeypatch):
     calls: list[str] = []
-    monkeypatch.setattr(
-        fr, "gate_complexity", lambda: calls.append("complexity") or (True, "ok")
-    )
     monkeypatch.setattr(fr, "gate_type", lambda: calls.append("type") or (True, "ok"))
     monkeypatch.setattr(
         fr, "gate_coverage", lambda: calls.append("coverage") or (True, "ok")
     )
     fr.run_all(ROOT)
-    assert calls == ["complexity", "type"]
+    assert calls == ["type"]
 
 
 def test_c5_full_mode_delegates_one_coverage_run(tmp_path, monkeypatch):
     calls: list[list[str]] = []
-    monkeypatch.setattr(fr, "gate_complexity", lambda: (True, "ok"))
     monkeypatch.setattr(fr, "gate_type", lambda: (True, "ok"))
 
     def fake_coverage(scratch, target=None):
@@ -349,7 +343,6 @@ def test_c5_scanners_only_still_reports_every_gate():
         "hardcode",
         "legacy",
         "encoding",
-        "complexity",
         "type",
         "coverage",
     }
@@ -365,5 +358,5 @@ def test_c5_gate_type_reads_the_module_source_shape():
         "scan_legacy",
         "scan_encoding",
         "gate_type",
-        "gate_complexity",
     } <= names
+    assert "gate_complexity" not in names

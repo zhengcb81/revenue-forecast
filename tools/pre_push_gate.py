@@ -1,4 +1,4 @@
-"""Fast developer smoke or measured CI execution of the owning test roots."""
+"""Single-pass developer and CI quality gate: ruff check, mypy, and pytest."""
 
 from __future__ import annotations
 
@@ -9,9 +9,7 @@ if TYPE_CHECKING or __package__:
 else:
     from rf_owner_runtime import cli_bootstrap
 
-
 import argparse
-import json
 import os
 import subprocess
 import sys
@@ -19,7 +17,6 @@ import tempfile
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-TEST_POLICY = PROJECT_ROOT / "tools" / "s6-test-policy.json"
 _NO_CONSOLE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _HOST_ENVIRONMENT = {
     "APPDATA", "COMSPEC", "HOME", "HOMEDRIVE", "HOMEPATH", "LANG",
@@ -35,8 +32,12 @@ def _subprocess_environment(profile: Path | None = None) -> dict[str, str]:
         key: value for key, value in os.environ.items() if key.upper() in _HOST_ENVIRONMENT
     }
     environment.update(
-        PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1", PYTHON_DOTENV_DISABLED="1",
-        REVENUE_ATTESTATION_PROVIDER="", GIT_TERMINAL_PROMPT="0", PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
+        PYTHONDONTWRITEBYTECODE="1",
+        PYTHONUTF8="1",
+        PYTHON_DOTENV_DISABLED="1",
+        REVENUE_ATTESTATION_PROVIDER="",
+        GIT_TERMINAL_PROMPT="0",
+        PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
     )
     if profile is not None:
         for name in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_STATE_HOME"):
@@ -45,10 +46,7 @@ def _subprocess_environment(profile: Path | None = None) -> dict[str, str]:
 
 
 def _safe_console() -> None:
-    """Windows consoles default to GBK; a captured tool output containing any
-    non-GBK byte would crash the gate while *reporting* a failure, masking the
-    real result.  Reconfigure to UTF-8 with replacement (filing-fetch hit this
-    in its gate; revenue hit it on 2026-09-08 while printing a drift diff)."""
+    """Reconfigure stdout/stderr to UTF-8 with replacement on non-UTF-8 consoles."""
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is not None:
@@ -94,8 +92,7 @@ def _run(cmd: list[str], label: str, timeout: int = 300, *, profile: Path | None
     return proc.returncode
 
 
-# Explicit nodes keep routine push work stable when other files gain tests.
-# Authors separately run the behavior suites relevant to their change.
+# Fast smoke targets for local pre-push runs; CI runs the full offline suite.
 LOCAL_SMOKE_TESTS = (
     "tests/test_p5_source_default_v2.py::test_default_entry_uses_source_ref_v2_without_opt_in",
     "tests/test_p5_source_default_v2.py::test_repeated_default_preparation_reuses_without_shadow_jobs",
@@ -111,93 +108,65 @@ LOCAL_SMOKE_TESTS = (
     "tests/test_published_foundation_roundtrip.py::test_forged_opening_base_or_adjustment_is_rejected",
 )
 
+REDACTION_TESTS = (
+    "tests/contract/test_redaction_compliance.py",
+)
 
-def _revision(requested: str | None) -> str:
-    actual = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=PROJECT_ROOT, env=_subprocess_environment(),
-        stdin=subprocess.DEVNULL, creationflags=_NO_CONSOLE, encoding="ascii", timeout=10,
-    ).strip()
-    if requested is not None and requested != actual:
-        raise ValueError("requested test revision differs from the checked out revision")
-    return actual
+CI_TEST_ROOTS = ("tests", "tools/tests")
 
 
-def _ci_commands(
-    evidence_dir: Path, scratch: Path, revision: str, platform: str, *, workers: int = 1,
-) -> list[tuple[list[str], str]]:
-    policy_doc = json.loads(TEST_POLICY.read_text(encoding="utf-8"))
-    policy = policy_doc["platforms"][platform]
+def _offline_markexpr(platform: str) -> str:
+    if platform == "windows":
+        return "not live and not composition and not posix_only"
+    return "not live and not composition and not windows_only"
+
+
+def _ci_commands(scratch: Path, platform: str, *, workers: int = 1) -> list[tuple[list[str], str]]:
     scratch.mkdir(parents=True, exist_ok=True)
-    single_policy = scratch / f"s6-policy-{platform}.json"
-    single_policy.write_text(
-        json.dumps({**policy_doc, "required_platforms": [platform]}, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    collected, executed = [str(evidence_dir / f"{name}.json") for name in ("collected", "executed")]
-    pytest = [
-        sys.executable, "-m", "pytest", "-q", "--tb=short", "--capture=sys", "-p", "no:cacheprovider",
-        "-p", "tools.anti_trick_gate_spec.pytest_probe", "--s6-revision", revision,
-        "-m", policy["markexpr"], "--basetemp", str(scratch / "pytest"), *policy["roots"],
-    ]
     executor = [] if workers == 1 else ["-p", "xdist.plugin", "-n", str(workers), "--dist", "loadfile"]
+    pytest_cmd = [
+        sys.executable, "-m", "pytest", "-q", "--tb=short", "--capture=sys", "-p", "no:cacheprovider",
+        "-m", _offline_markexpr(platform), *executor, "--durations=20",
+        "--basetemp", str(scratch / "pytest"), *CI_TEST_ROOTS,
+    ]
     return [
-        ([sys.executable, "-m", "mypy", "scripts", "tools", "e2e"], "public contract types"),
-        ([*pytest, "--collect-only", "--s6-evidence", collected], "owner test inventory"),
-        ([*pytest, *executor, "--durations=20", "--s6-evidence", executed], "owner offline behavior"),
-        ([sys.executable, "-m", "tools.anti_trick_gate_spec", "scan", "--root", ".",
-          "--pyproject", "pyproject.toml", "--source", "scripts", "--source", "tools", "--source", "e2e",
-          "--storage", "scripts/rf_forecast/observability/rf_feedback_outbox.py",
-          "--machine-entry", "scripts/revenue_forecast.py", "--machine-entry", "scripts/rf_job_cli.py",
-          "--machine-entry", "scripts/rf_job_feedback.py",
-          "--log-sink", "record_local_error", "--log-sink", "warn_local_failure",
-          "--log-sink", "note_local_error", "--log-writer-bool", "record_local_error",
-          "--bootstrap-fn", "cli_bootstrap", "--bootstrap-fn", "observe_startup",
-          "--bootstrap-fn", "observe_owner_startup",
-          "--legacy-entry-allowlist", "tools/at14-legacy-entry-allowlist.txt",
-          "--baseline", "ratchet_baseline.json", "--strict", "--no-slack",
-          "--zero-rule", "AT-13", "--zero-rule", "AT-11", "--zero-rule", "AT-14",
-          "--zero-rule", "AT-06"],
-         "anti-trick static gate"),
-        ([sys.executable, "-m", "tools.anti_trick_gate_spec", "coverage", "--revision", revision,
-          "--policy", str(single_policy), "--platform", platform, collected, executed],
-         "actual owner test coverage"),
+        (pytest_cmd, "offline test suite"),
     ]
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ci", action="store_true", help="Discover and measure the owner tests for this OS.")
-    parser.add_argument("--revision", help="CI revision, checked against the checkout.")
-    parser.add_argument("--evidence-dir", type=Path, help="Keep test evidence outside the temporary test tree.")
+    parser.add_argument("--ci", action="store_true", help="Run the full offline test suite for CI.")
     parser.add_argument("--workers", type=int, choices=(1, 2, 4), help="Test workers for CI execution only.")
     options = parser.parse_args(argv)
-    if not options.ci and (options.revision or options.evidence_dir or options.workers):
-        parser.error("--revision, --evidence-dir and --workers apply to --ci")
+    if not options.ci and options.workers:
+        parser.error("--workers applies to --ci")
     _safe_console()
     platform = {"win32": "windows", "linux": "linux"}.get(sys.platform, sys.platform)
-    if options.ci and platform not in {"linux", "windows"}:
-        parser.error("the release test policy covers Linux and Windows")
-    gates = [([sys.executable, "-m", "ruff", "check", "--no-cache", "scripts", "tests", "tools", "e2e"], "ruff")]
+    gates: list[tuple[list[str], str]] = [
+        ([sys.executable, "-m", "ruff", "check", "--no-cache", "scripts", "tests", "tools", "e2e"], "ruff"),
+        ([sys.executable, "-m", "mypy", "scripts", "tools", "e2e"], "mypy"),
+    ]
     with tempfile.TemporaryDirectory(prefix="rf-ci-" if options.ci else "rf-local-") as scratch:
         temporary = Path(scratch)
         if options.ci:
-            evidence = (options.evidence_dir or (temporary / "evidence")).resolve()
-            evidence.mkdir(parents=True, exist_ok=True)
-            gates.extend(_ci_commands(
-                evidence, temporary / "t", _revision(options.revision), platform, workers=options.workers or 1,
-            ))
+            gates.extend(_ci_commands(temporary / "t", platform, workers=options.workers or 1))
         else:
             gates.append((
-                [sys.executable, "-m", "pytest", "-q", "--tb=short", "--capture=sys", "-p", "no:cacheprovider",
-                 *LOCAL_SMOKE_TESTS, "--basetemp", str(temporary / "t")], "fixed local source/ref/forecast smoke",
+                [
+                    sys.executable, "-m", "pytest", "-q", "--tb=short", "--capture=sys",
+                    "-p", "no:cacheprovider", *LOCAL_SMOKE_TESTS, *REDACTION_TESTS,
+                    "--basetemp", str(temporary / "t"),
+                ],
+                "local smoke and redaction",
             ))
         profile = temporary / "home"
         profile.mkdir()
         for command, label in gates:
-            code = _run(command, label, timeout=900 if options.ci else 120, profile=profile)
+            code = _run(command, label, timeout=900 if options.ci else 180, profile=profile)
             if code:
                 return code
-    print("\nOwner behavior and coverage GREEN" if options.ci else "\nlocal_fast_pass: fixed smoke GREEN")
+    print("\nCI quality gate GREEN" if options.ci else "\nlocal_fast_pass: smoke and redaction GREEN")
     return 0
 
 

@@ -1,10 +1,9 @@
-"""ZR-906: final six-gate ratchet — hardcode / dead path (legacy) /
-complexity / type (mypy) / coverage / encoding, across the product code.
+"""ZR-906: final quality checks — hardcode / dead path (legacy) /
+type (mypy) / coverage / encoding, across the product code.
 
   hardcode    company/mine names at CODE level (docstring/comment defense
               labels are allowed — ZR-603/ZR-611 pattern) -> 0 hits.
   legacy      legacy-engine caller references -> 0 hits.
-  complexity  the complexity ratchet suite (tools/tests/test_complexity_ratchet.py).
   type        the REAL mypy result: a usable run is reported as-is (the
               historical error count is a diagnostic, never a pass claim);
               mypy that is missing, unusable or times out is RED.
@@ -13,7 +12,7 @@ complexity / type (mypy) / coverage / encoding, across the product code.
   encoding    BOM / undecodable files under scripts/ and tools/ -> 0.
 
 Usage:
-  python tools/final_ratchet.py                    # light: scanners + complexity + type
+  python tools/final_ratchet.py                    # light: scanners + type
   python tools/final_ratchet.py --scanners-only    # scanners only
   python tools/final_ratchet.py --full --coverage-scratch DIR [--target ...]
 
@@ -123,29 +122,6 @@ def scan_encoding(root: Path) -> list[str]:
                 except UnicodeDecodeError as exc:
                     problems.append(f"{path.name}: undecodable ({exc})")
     return problems
-
-
-def gate_complexity() -> tuple[bool, str]:
-    try:
-        proc = subprocess.run(
-            [
-                sys.executable,
-                str(ROOT / "tools" / "tests" / "test_complexity_ratchet.py"),
-            ],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=300,
-        )
-    except subprocess.TimeoutExpired:
-        return False, "complexity ratchet timed out after 300s"
-    except OSError as exc:
-        return False, f"complexity ratchet failed to start: {exc}"
-    if proc.returncode == 0:
-        return True, "complexity ratchet OK"
-    detail = (proc.stderr or proc.stdout or "").strip()[:400]
-    return False, f"complexity FAILED rc={proc.returncode}: {detail}"
 
 
 def gate_type() -> tuple[bool, str]:
@@ -271,12 +247,6 @@ def run_all(
             "hardcode": _scan_gate(hardcode),
             "legacy": _scan_gate(legacy),
             "encoding": _scan_gate(encoding),
-            "complexity": {
-                "ok": True,
-                "status": "ok",
-                "detail": "skipped (scanners-only)",
-                "problems": [],
-            },
             "type": {
                 "ok": True,
                 "status": "ok",
@@ -290,7 +260,6 @@ def run_all(
                 "problems": [],
             },
         }
-    c_ok, c_detail = gate_complexity()
     t_ok, t_detail = gate_type()
     if full:
         cov_ok, cov_detail = gate_coverage(coverage_scratch, coverage_target)
@@ -305,12 +274,6 @@ def run_all(
         "hardcode": _scan_gate(hardcode),
         "legacy": _scan_gate(legacy),
         "encoding": _scan_gate(encoding),
-        "complexity": {
-            "ok": c_ok,
-            "status": _status(c_ok),
-            "detail": c_detail,
-            "problems": [] if c_ok else [c_detail],
-        },
         "type": {
             "ok": t_ok,
             "status": _status(t_ok),

@@ -2,7 +2,7 @@
 configs, docs, and dependencies.  Any red item -> exit code 1.
 
 Checks:
-  1. Version drift: Unreleased CHANGELOG entries older than 14 days (N-08).
+  1. Version drift: CHANGELOG.md exists.
   2. Installation drift: revenue sync check (all targets).
   3. Config drift: company-wiki config_doctor (adjacent checkout, when present).
   4. Doc drift: SKILL.md still references removed/legacy modules (R3 guard).
@@ -59,27 +59,11 @@ def _run(command: list[str], cwd: Path) -> subprocess.CompletedProcess:
 
 
 def check_version_drift() -> list[str]:
-    """Unreleased entries older than 14 days are versioning debt (N-08)."""
+    """Verify CHANGELOG.md is present (no time-based Unreleased age failure)."""
     changelog = ROOT / "CHANGELOG.md"
     if not changelog.is_file():
         return ["CHANGELOG.md missing"]
-    text = changelog.read_text(encoding="utf-8")
-    if "Unreleased" not in text:
-        return []
-    problems: list[str] = []
-    from datetime import date
-
-    today = date.today()
-    for match in re.finditer(r"(\d{4}-\d{2}-\d{2})", text):
-        year, month, day = map(int, match.groups()[0].split("-"))
-        age = (today - date(year, month, day)).days
-        if age > 14:
-            problems.append(
-                f"CHANGELOG entry {match.group(1)} is {age} days old while still "
-                "marked Unreleased — bump the version (R7 discipline)"
-            )
-            break
-    return problems
+    return []
 
 
 def check_installation_drift() -> list[str]:

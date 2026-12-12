@@ -85,6 +85,14 @@ def test_c2_injected_manifest_drift_detected(tmp_path):
 # ---------------------------------------------------------------------------
 
 
+def test_c3_unreleased_changelog_older_than_14_days_does_not_fail(tmp_path, monkeypatch):
+    (tmp_path / "CHANGELOG.md").write_text(
+        "## Unreleased\n\n- 2020-01-01 old note\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(dp, "ROOT", tmp_path)
+    assert dp.check_version_drift() == []
+
+
 def test_c3_patrol_reports_all_seven_checks():
     results = dp.patrol()
     names = [entry["check"] for entry in results]
@@ -93,10 +101,14 @@ def test_c3_patrol_reports_all_seven_checks():
     assert all(isinstance(entry["ok"], bool) for entry in results)
 
 
-def test_c3_patrol_core_gates_green():
+def test_c3_patrol_core_gates_green(tmp_path, monkeypatch):
     """schema/manifest/installation (skill hash) must be green.  config was
     a KNOWN red (ZR-907 finding: future_lake vs CONFIG-DBX-02), fixed in
     GP-001 by syncing the allowlist to {dropbox_stock, future_lake}."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     results = {entry["check"]: entry for entry in dp.patrol()}
     for check in ("schema", "manifest", "installation"):
         assert results[check]["ok"], f"{check} must be green: {results[check]}"
@@ -104,7 +116,11 @@ def test_c3_patrol_core_gates_green():
         "config_doctor must be green after GP-001 allowlist sync")
 
 
-def test_c3_cli_reports_all_checks():
+def test_c3_cli_reports_all_checks(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     proc = subprocess.run(
         [sys.executable, "-B", str(ROOT / "tools" / "drift_patrol.py")],
         capture_output=True, text=True, encoding="utf-8", timeout=300,

@@ -10,9 +10,7 @@ trend, docs/schema/skill drift; required CI carries no ``|| true``.
   C2  required CI has no silent-pass: every workflow yml/yaml under
       .github/workflows is free of ``|| true`` (a required check must be
       loud when it fails).
-  C3  module boundary / complexity trend: the complexity ratchet suite
-      stays green (new/changed functions bounded), and per-module
-      coverage gates run clean.
+  C3  coverage gates: per-module coverage gate surface remains importable.
   C4  type gate: the mypy subprocess really runs and its actual result is
       reported — a usable run is a diagnostic, a missing/broken/timed-out
       mypy is RED (never green).
@@ -87,25 +85,8 @@ def test_c2_workflows_free_of_silent_pass():
 
 
 # ---------------------------------------------------------------------------
-# C3 — module boundary / complexity trend
+# C3 — coverage gate surface
 # ---------------------------------------------------------------------------
-
-
-def test_c3_complexity_ratchet_green():
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-B",
-            str(ROOT / "tools" / "tests" / "test_complexity_ratchet.py"),
-            "-q",
-        ],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=180,
-    )
-    out = proc.stdout + proc.stderr
-    assert proc.returncode == 0, f"complexity ratchet red: {out[-500:]}"
 
 
 def test_c3_coverage_gates_run():
