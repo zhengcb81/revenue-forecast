@@ -46,11 +46,19 @@ def test_workflow_runs_clean_single_pass_gate_without_anti_trick_ceremony():
     ]
     gates = [tokens for tokens in commands if tokens[:2] == ["python", "tools/pre_push_gate.py"]]
     assert gates == [["python", "tools/pre_push_gate.py", "--ci", "--workers", "4"]]
+    assert "coverage==7.12.0" in workflow_text
     assert not any(step.get("uses", "").startswith("actions/upload-artifact") for step in job["steps"])
     assert "anti_trick_gate_spec" not in workflow_text
     assert "verify-manifest" not in workflow_text
     assert "ci-contract" not in workflow_text
     assert "rf-s6-evidence" not in workflow_text
+
+
+def test_githook_pre_push_invokes_pre_push_gate_with_skip_opt_out():
+    hook = (ROOT / ".githooks" / "pre-push").read_text(encoding="utf-8")
+    assert "S6_SKIP_PRE_PUSH" in hook
+    assert "tools/pre_push_gate.py" in hook
+    assert "anti_trick_gate_spec" not in hook
 
 
 def test_default_local_plan_runs_ruff_mypy_smoke_and_redaction(monkeypatch):

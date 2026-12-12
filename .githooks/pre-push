@@ -1,3 +1,15 @@
 #!/bin/sh
-# Module checks run for the change. Full acceptance belongs to the release batch.
-exit 0
+# Single-pass pre-push gate: ruff check + mypy + local smoke and redaction tests.
+# Set S6_SKIP_PRE_PUSH=1 only to recover from a hook failure on a broken host.
+set -e
+
+if [ "${S6_SKIP_PRE_PUSH:-0}" = "1" ]; then
+    echo "pre-push: skipped by S6_SKIP_PRE_PUSH=1" >&2
+    exit 0
+fi
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+
+PYTHON=${S6_PYTHON:-python}
+exec "$PYTHON" -B "$root/tools/pre_push_gate.py"

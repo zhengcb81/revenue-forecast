@@ -290,7 +290,7 @@ def run_all(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Final six-gate ratchet (ZR-906)")
+    parser = argparse.ArgumentParser(description="Final five-gate ratchet (ZR-906)")
     parser.add_argument("--scripts", type=Path, default=SCRIPTS)
     parser.add_argument("--print-json", action="store_true")
     parser.add_argument(
