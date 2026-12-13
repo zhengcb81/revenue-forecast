@@ -32,7 +32,9 @@ from rf_forecast.reporting.revenue_report import (  # noqa: E402
 )
 from rf_forecast.sources.company_wiki_narrative_contracts import (  # noqa: E402
     NarrativeTransportError,
+    validate_evidence_span_record,
     validate_narrative_response,
+    validate_summary_claim_record,
 )
 from test_company_wiki_narrative_reader import _resign, _valid  # noqa: E402
 from test_company_wiki_source_v2 import _inputs  # noqa: E402
@@ -153,7 +155,9 @@ def test_optional_receipts_and_attestation_are_non_blocking_but_hashes_stay_boun
         include_workflow_receipt=False,
     )
     validate_publication_receipt(result)
-    validate_publication_attestation(result, {"attestation_status": "host_signed"})
+    validate_publication_attestation(result, {"attestation_status": "unattested"})
+    with pytest.raises(ForecastInputError, match="attestation_missing_record"):
+        validate_publication_attestation(result, {"attestation_status": "host_signed"})
     validate_forecast_output(result)
 
     # Tampering with result_sha256 still fails
@@ -176,3 +180,91 @@ def test_optional_receipts_and_attestation_are_non_blocking_but_hashes_stay_boun
     }
     checked = validate_source_capture(minimal, date(2026, 7, 12))
     assert checked["snapshot_sha256"] == "a" * 64
+
+
+def test_lineage_iterative_1100_deep_acyclic_and_cyclic_never_hits_recursion_error(tmp_path) -> None:
+    from b35_lineage.fixtures import build
+
+    # 1,100-level nested dict/list in public_pathless
+    nested: dict = {"leaf": "ok"}
+    for _ in range(1100):
+        nested = {"child": [nested]}
+    public_pathless(nested)
+
+    leaked: dict = {"path": "/etc/passwd"}
+    for _ in range(1100):
+        leaked = {"child": leaked}
+    with pytest.raises(CatalogError) as leak_exc:
+        public_pathless(leaked)
+    assert leak_exc.value.code == "path_leak"
+
+    # 1,100-node deep acyclic parameter dependency chain
+    c = build(tmp_path)
+    rows = c.result["parameter_trace"]
+    template = copy.deepcopy(rows[2])
+    rows[2]["input_parameter_ids"] = ["deep0"]
+    rows[2]["formula"] = "x0"
+    for i in range(1100):
+        p = copy.deepcopy(template)
+        p.update(
+            parameter_id=f"deep{i}",
+            input_parameter_ids=[f"deep{i + 1}"] if i < 1099 else ["observed"],
+            formula="x0",
+        )
+        rows.append(p)
+    traced = c.get_calculation_trace(c.record["report_id"], "consolidated:base:2026")["trace"]
+    assert traced["state"] == "available"
+    assert len(traced["parameters"]) >= 1100
+
+    # 1,100-node deep cyclic parameter dependency chain raises CatalogError, never RecursionError
+    rows[-1]["input_parameter_ids"] = ["deep0"]
+    with pytest.raises(CatalogError) as cycle_exc:
+        c.get_calculation_trace(c.record["report_id"], "consolidated:base:2026")
+    assert cycle_exc.value.code == "lineage_evidence_mismatch"
+
+
+def test_receipt_free_draft_rejected_by_formal_validator_and_rendered_as_draft() -> None:
+    draft = run_forecast(
+        forecast_document(),
+        mode="draft",
+        include_publication_receipt=False,
+        include_workflow_receipt=False,
+    )
+    assert "publication_receipt" not in draft
+    assert "draft_limitations" in draft
+
+    # Formal validation MUST reject any artifact carrying draft_limitations
+    with pytest.raises(ForecastInputError, match="draft_limitations"):
+        validate_forecast_output(draft)
+
+    # render_markdown detects draft mode via draft_limitations and emits draft banner cleanly
+    rendered = render_markdown(draft)
+    assert "预测草稿，仅供研究，未正式发布。" in rendered
+
+
+def test_public_narrative_validators_block_paths_and_tolerate_additive_coords_and_constraints() -> None:
+    request, body, raw_receipt = _valid()
+    bundle, receipt = json.loads(body), json.loads(raw_receipt)
+
+    # P1-4: physical path keys rejected directly by public span/claim validators
+    bad_span = copy.deepcopy(bundle["evidence_spans"][0])
+    bad_span["local_path"] = "/private/filing.pdf"
+    with pytest.raises(NarrativeTransportError, match="physical_location_forbidden"):
+        validate_evidence_span_record(bad_span)
+
+    nested_bad_span = copy.deepcopy(bundle["evidence_spans"][0])
+    nested_bad_span["structured_value"]["root_path"] = "C:\\secret"
+    with pytest.raises(NarrativeTransportError, match="physical_location_forbidden"):
+        validate_evidence_span_record(nested_bad_span)
+
+    bad_claim = copy.deepcopy(bundle["summary"]["draft"]["claims"][0])
+    bad_claim["local_path"] = "/private/claim.json"
+    with pytest.raises(NarrativeTransportError, match="physical_location_forbidden"):
+        validate_summary_claim_record(bad_claim, bundle["evidence_spans"])
+
+    # P2: additive keys on coordinates and expected_source do not crash or falsely reject
+    bundle["evidence_spans"][0]["coordinates"]["section_label"] = "MD&A"
+    request["expected_source"]["additive_filter_tag"] = "q2-check"
+    resigned, raw = _resign(request, bundle, receipt)
+    context = validate_narrative_response(request, resigned, raw).to_dict()
+    assert context["evidence_spans"][0]["coordinates"]["section_label"] == "MD&A"

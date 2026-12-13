@@ -79,14 +79,22 @@ def test_optional_declared_language_is_preserved_and_old_four_keys_read():
 
 
 @pytest.mark.parametrize("key,value", [("declared_language", "zh-Hant"), ("declared_language", True),
-    ("declared_language", "fr-FR"), ("title", 0), ("unexpected", "value")])
-def test_metadata_types_family_and_unknown_fields_refused(key, value):
+    ("declared_language", "fr-FR"), ("title", 0), ("local_path", "/private/file.pdf")])
+def test_metadata_types_family_and_path_fields_refused(key, value):
     request, body, raw = _valid()
     bundle, receipt = json.loads(body), json.loads(raw)
     bundle["source_metadata"][key] = value
     body, raw = _resign(request, bundle, receipt)
     with pytest.raises(NarrativeTransportError):
         validate_narrative_response(request, body, raw)
+
+
+def test_metadata_additive_non_path_field_accepted():
+    request, body, raw = _valid()
+    bundle, receipt = json.loads(body), json.loads(raw)
+    bundle["source_metadata"]["additive_note"] = "value"
+    body, raw = _resign(request, bundle, receipt)
+    assert validate_narrative_response(request, body, raw).to_dict()["source_metadata"]["additive_note"] == "value"
 
 
 def test_compact_projected_read_preserves_all_parent_refs_and_original_pointer():

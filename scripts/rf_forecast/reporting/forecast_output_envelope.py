@@ -55,6 +55,11 @@ def validate_output_receipts(
     result: Any, hash_payload: Any, *, draft: bool = False, legacy_draft: bool = False,
 ) -> None:
     """Recompute optional workflow/publication receipts + required result hash."""
+    if not draft:
+        require(
+            "draft_limitations" not in result,
+            "draft_limitations are forbidden in formal forecast outputs",
+        )
     if requires_bound_input_schema(result["schema_version"]):
         if result.get("workflow_compliance_receipt") is not None:
             expected_receipt = build_workflow_compliance_receipt(

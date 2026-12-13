@@ -233,6 +233,10 @@ def validate_publication_attestation(
     """
     record = receipt.get("publication_attestation")
     if record is None:
+        require(
+            receipt.get("attestation_status") != "host_signed",
+            "attestation_missing_record: host_signed publication requires publication_attestation",
+        )
         return
     require(
         isinstance(record, dict),

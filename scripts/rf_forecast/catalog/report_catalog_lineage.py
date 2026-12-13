@@ -223,40 +223,51 @@ class Sources:
 def public_pathless(value: Any) -> None:
     """Only typed URL metadata may be an HTTP citation, never a file locator."""
 
-    def mask(item: Any) -> Any:
-        if isinstance(item, float):
-            need(isfinite(item), "lineage contains a nonfinite number")
-        if isinstance(item, list):
-            return [mask(child) for child in item]
-        if not isinstance(item, dict):
-            return item
-        result = {}
-        for key, child in item.items():
-            if key == "url" and child is not None:
-                need(
-                    isinstance(child, str)
-                    and bool(
-                        re.fullmatch(r"https?://[^\s<>\"'\\]+", child, flags=re.I)
-                    ),
-                    "source URL is not a public HTTP citation",
-                )
-                try:
-                    parsed = urlsplit(child)
-                    need(
-                        bool(parsed.hostname)
-                        and parsed.username is None
-                        and parsed.password is None
-                        and (parsed.port is None or 0 < parsed.port <= 65535),
-                        "source URL authority is invalid",
-                    )
-                except ValueError as exc:
-                    raise CatalogError(
-                        "lineage_evidence_mismatch", "source URL authority is invalid"
-                    ) from exc
-                result[key] = ""
+    def _validate_public_url(url: Any) -> None:
+        need(
+            isinstance(url, str)
+            and bool(re.fullmatch(r"https?://[^\s<>\"'\\]+", url, flags=re.I)),
+            "source URL is not a public HTTP citation",
+        )
+        try:
+            parsed = urlsplit(url)
+            need(
+                bool(parsed.hostname)
+                and parsed.username is None
+                and parsed.password is None
+                and (parsed.port is None or 0 < parsed.port <= 65535),
+                "source URL authority is invalid",
+            )
+        except ValueError as exc:
+            raise CatalogError(
+                "lineage_evidence_mismatch", "source URL authority is invalid"
+            ) from exc
+
+    def mask(root: Any) -> Any:
+        sentinel: list[Any] = [None]
+        pending: list[tuple[Any, Any, Any]] = [(sentinel, 0, root)]
+        while pending:
+            parent, slot, item = pending.pop()
+            if isinstance(item, float):
+                need(isfinite(item), "lineage contains a nonfinite number")
+                parent[slot] = item
+            elif isinstance(item, list):
+                out_list: list[Any] = [None] * len(item)
+                parent[slot] = out_list
+                for idx in range(len(item) - 1, -1, -1):
+                    pending.append((out_list, idx, item[idx]))
+            elif isinstance(item, dict):
+                out_dict: dict[Any, Any] = {}
+                parent[slot] = out_dict
+                for key, child in reversed(list(item.items())):
+                    if key == "url" and child is not None:
+                        _validate_public_url(child)
+                        out_dict[key] = ""
+                    else:
+                        pending.append((out_dict, key, child))
             else:
-                result[key] = mask(child)
-        return result
+                parent[slot] = item
+        return sentinel[0]
 
     assert_pathless(mask(value))
 
@@ -336,121 +347,139 @@ def get_calculation_trace(
     reasons: set[str] = set()
     years = list(result.get("forecast_years", []))
 
-    def add_parameter(pid: str, stack: set[str]) -> bool:
-        need(
-            pid not in stack,
-            "parameter dependency cycle is invalid",
-            "lineage_evidence_mismatch",
-        )
-        if pid in parameter_rows:
-            return parameter_rows[pid]["is_conditional"]
-        need(pid in parameters, "bound parameter is absent")
-        row = parameters[pid]
-        kind = row.get("kind")
-        dependencies = (
-            row.get("input_parameter_ids", []) if kind == "derived_fact" else []
-        )
-        need(
-            isinstance(dependencies, list), "parameter dependencies are not ordered IDs"
-        )
-        declared_claims = row.get("claim_ids", [])
-        need(isinstance(declared_claims, list), "parameter claim IDs are invalid")
-        conditional = kind in {
-            "management_guidance",
-            "analyst_assumption",
-            "scenario_stress",
-        }
-        public = {
-            key: row.get(key)
-            for key in (
-                "parameter_id",
-                "kind",
-                "unit",
-                "currency",
-                "scale",
-                "period",
-                "period_start",
-                "period_end",
-                "scenario",
-                "time_basis",
-                "dimension",
-                "definition",
-                "rationale",
-                "formula",
-            )
-        }
-        public.update(
-            value=decimal(row.get("value")),
-            input_parameter_ids=list(dependencies),
-            claim_ids=list(declared_claims),
-            is_conditional=False,
-        )
-        parameter_rows[pid] = public
-        for dep in dependencies:
-            conditional = add_parameter(dep, stack | {pid}) or conditional
-        public["is_conditional"] = conditional
-        if kind != "derived_fact" and not declared_claims:
-            reasons.add("parameter_claims_unavailable:" + pid)
-        for cid in declared_claims:
-            need(cid in claims, "bound claim is absent")
-            claim = claims[cid]
-            need(
-                claim.get("target_type") == "parameter"
-                and claim.get("target_id") == pid,
-                "claim does not target its bound parameter",
-            )
-            sid = claim.get("source_id")
-            need(
-                isinstance(sid, str) and sid in row.get("source_ids", []),
-                "claim source is not declared by its parameter",
-            )
-            assert isinstance(sid, str)
-            source = sources.get(sid)
-            need(
-                claim.get("excerpt_sha256")
-                == hashlib.sha256(claim["excerpt"].encode("utf-8")).hexdigest(),
-                "claim excerpt hash differs",
-            )
-            need(
-                claim.get("content_sha256") == source["content_sha256"]
-                and claim.get("capture_receipt_sha256")
-                == source["capture_receipt_sha256"],
-                "claim hashes differ from its exact source",
-            )
-            if source["original_format"] == "captured_markdown":
+    def add_parameter(root_pid: str) -> bool:
+        in_stack: set[str] = set()
+        frames: list[tuple[Any, ...]] = [("enter", root_pid)]
+        while frames:
+            frame = frames.pop()
+            phase = frame[0]
+            if phase == "enter":
+                pid: str = frame[1]
                 need(
-                    claim["excerpt"] in sources.bodies[sid].decode("utf-8"),
-                    "claim excerpt is absent from captured source",
+                    pid not in in_stack,
+                    "parameter dependency cycle is invalid",
+                    "lineage_evidence_mismatch",
                 )
-            if source["binding_state"] != "available":
-                reasons.add("source_original_unavailable:" + sid)
-            public_claim = {
-                key: claim.get(key)
-                for key in (
-                    "claim_id",
-                    "target_type",
-                    "target_id",
-                    "source_id",
-                    "support_type",
-                    "excerpt_sha256",
-                    "content_sha256",
-                    "capture_receipt_sha256",
-                    "verification_status",
-                    "verified_date",
-                    "unit",
-                    "period",
-                    "evidence_role",
+                if pid in parameter_rows:
+                    continue
+                need(pid in parameters, "bound parameter is absent")
+                row = parameters[pid]
+                kind = row.get("kind")
+                dependencies = (
+                    row.get("input_parameter_ids", []) if kind == "derived_fact" else []
                 )
-            }
-            public_claim.update(
-                native_locator=claim["locator"],
-                locator=locator(claim),
-                extracted_value=decimal(claim["extracted_value"])
-                if claim.get("extracted_value") is not None
-                else None,
-            )
-            claim_rows[cid], source_rows[sid] = public_claim, source
-        return conditional
+                need(
+                    isinstance(dependencies, list),
+                    "parameter dependencies are not ordered IDs",
+                )
+                declared_claims = row.get("claim_ids", [])
+                need(isinstance(declared_claims, list), "parameter claim IDs are invalid")
+                initial_conditional = kind in {
+                    "management_guidance",
+                    "analyst_assumption",
+                    "scenario_stress",
+                }
+                public = {
+                    key: row.get(key)
+                    for key in (
+                        "parameter_id",
+                        "kind",
+                        "unit",
+                        "currency",
+                        "scale",
+                        "period",
+                        "period_start",
+                        "period_end",
+                        "scenario",
+                        "time_basis",
+                        "dimension",
+                        "definition",
+                        "rationale",
+                        "formula",
+                    )
+                }
+                public.update(
+                    value=decimal(row.get("value")),
+                    input_parameter_ids=list(dependencies),
+                    claim_ids=list(declared_claims),
+                    is_conditional=False,
+                )
+                parameter_rows[pid] = public
+                in_stack.add(pid)
+                frames.append(
+                    ("exit", pid, row, kind, dependencies, declared_claims, initial_conditional)
+                )
+                for dep in reversed(dependencies):
+                    frames.append(("enter", dep))
+            else:
+                _, pid, row, kind, dependencies, declared_claims, initial_conditional = frame
+                in_stack.remove(pid)
+                conditional = initial_conditional or any(
+                    parameter_rows[dep]["is_conditional"] for dep in dependencies
+                )
+                parameter_rows[pid]["is_conditional"] = conditional
+                if kind != "derived_fact" and not declared_claims:
+                    reasons.add("parameter_claims_unavailable:" + pid)
+                for cid in declared_claims:
+                    need(cid in claims, "bound claim is absent")
+                    claim = claims[cid]
+                    need(
+                        claim.get("target_type") == "parameter"
+                        and claim.get("target_id") == pid,
+                        "claim does not target its bound parameter",
+                    )
+                    sid = claim.get("source_id")
+                    need(
+                        isinstance(sid, str) and sid in row.get("source_ids", []),
+                        "claim source is not declared by its parameter",
+                    )
+                    assert isinstance(sid, str)
+                    source = sources.get(sid)
+                    need(
+                        claim.get("excerpt_sha256")
+                        == hashlib.sha256(claim["excerpt"].encode("utf-8")).hexdigest(),
+                        "claim excerpt hash differs",
+                    )
+                    need(
+                        claim.get("content_sha256") == source["content_sha256"]
+                        and claim.get("capture_receipt_sha256")
+                        == source["capture_receipt_sha256"],
+                        "claim hashes differ from its exact source",
+                    )
+                    if source["original_format"] == "captured_markdown":
+                        need(
+                            claim["excerpt"] in sources.bodies[sid].decode("utf-8"),
+                            "claim excerpt is absent from captured source",
+                        )
+                    if source["binding_state"] != "available":
+                        reasons.add("source_original_unavailable:" + sid)
+                    public_claim = {
+                        key: claim.get(key)
+                        for key in (
+                            "claim_id",
+                            "target_type",
+                            "target_id",
+                            "source_id",
+                            "support_type",
+                            "excerpt_sha256",
+                            "content_sha256",
+                            "capture_receipt_sha256",
+                            "verification_status",
+                            "verified_date",
+                            "unit",
+                            "period",
+                            "evidence_role",
+                        )
+                    }
+                    public_claim.update(
+                        native_locator=claim["locator"],
+                        locator=locator(claim),
+                        extracted_value=decimal(claim["extracted_value"])
+                        if claim.get("extracted_value") is not None
+                        else None,
+                    )
+                    claim_rows[cid], source_rows[sid] = public_claim, source
+        return parameter_rows[root_pid]["is_conditional"]
 
     def attach(
         node: dict,
@@ -498,116 +527,142 @@ def get_calculation_trace(
                 copy.deepcopy(direct[0]["locator"]) if len(direct) == 1 else None
             )
 
-    def add_node(nid: str, stack: set[str]) -> None:
-        need(
-            nid not in stack,
-            "calculation dependency cycle is invalid",
-            "lineage_evidence_mismatch",
-        )
-        if nid in nodes:
-            return
-        need(nid in valid_nodes, "child calculation is absent")
-        node = copy.deepcopy(
-            project_calculation(record, result, revision, nid)[
-                "calculation"
-            ]
-        )
-        nodes[nid] = node
-        parts = nid.split(":")
-        scenario, year = parts[-2], int(parts[-1])
-        for pos, item in enumerate(node["inputs"]):
-            name = item["name"]
-            pids: list[str] = []
-            children: list[str] = []
-            missing = None
-            if parts[0] == "consolidated":
-                bridges = result["consolidated_forecast"][scenario].get(
-                    "segment_bridge", []
-                )
-                if pos < len(bridges):
-                    matches = [
-                        i
-                        for i, segment in enumerate(result["segments"])
-                        if segment.get("name") == bridges[pos].get("name")
-                    ]
-                    if len(matches) == 1:
-                        child = f"segment:{matches[0]}:{scenario}:{year}"
-                        add_node(child, stack | {nid})
-                        children.append(child)
-                        child_output = nodes[child].get("output")
-                        need(
-                            child_output is not None
-                            and Decimal(child_output["number"]["value"])
-                            == Decimal(item["number"]["value"]),
-                            "aggregate input differs from its child output",
-                        )
-                    else:
-                        missing = "aggregate_segment_binding_unavailable"
-                else:
-                    missing = "adjustment_lineage_unavailable"
-            else:
-                segment = result["segments"][int(parts[1])]
-                detail = segment["scenarios"][scenario]
-                if name == "previous_revenue":
-                    position = years.index(year)
-                    if position:
-                        child = f"segment:{parts[1]}:{scenario}:{years[position - 1]}"
-                        add_node(child, stack | {nid})
-                        children.append(child)
-                    elif isinstance(segment.get("base_revenue_parameter_id"), str):
-                        pids = [segment["base_revenue_parameter_id"]]
-                    else:
-                        missing = "base_revenue_parameter_binding_unavailable"
-                else:
-                    ids = detail.get("driver_parameter_ids", {}).get(name)
-                    if isinstance(ids, list) and len(ids) == len(years):
-                        pids = [ids[years.index(year)]]
-                    else:
-                        missing = "default_or_driver_parameter_binding_unavailable"
-                for pid in pids:
-                    add_parameter(pid, set())
-                    parameter = parameters[pid]
-                    expected_year = (
-                        years[years.index(year) - 1]
-                        if name == "previous_revenue" and years.index(year)
-                        else result.get("base_year")
-                        if name == "previous_revenue"
-                        else year
-                    )
-                    need(
-                        parameter.get("period") == f"FY{expected_year}"
-                        and parameter.get("scenario") in {None, "all", scenario},
-                        "parameter period or scenario differs from its input",
-                    )
-                    need(
-                        Decimal(decimal(parameter["value"]))
-                        == Decimal(item["number"]["value"]),
-                        "parameter value differs from its input",
-                    )
-            attach(node, pos, name, pids, children, missing)
-        own = [b for b in bindings if b["node_id"] == nid]
-        child_incomplete = any(
-            nodes[c]["trace_state"] != "available"
-            for b in own
-            for c in b["calculation_node_ids"]
-        )
-        if node.get("output") is None or not node.get("expression"):
-            reasons.add(node.get("missing_reason") or "native_calculation_unavailable")
-        else:
-            # The node carries a summary. Every affected input retains its own reason.
-            missing_bindings = dict.fromkeys(b["missing_reason"] for b in own if b["missing_reason"])
-            node.update(
-                trace_state="partial"
-                if missing_bindings or child_incomplete
-                else "available",
-                missing_reason=";".join(missing_bindings)
-                if missing_bindings
-                else "child_lineage_partial"
-                if child_incomplete
-                else None,
-            )
+    def add_node(root_nid: str) -> None:
+        in_stack: set[str] = set()
+        # Each frame: [nid, node, parts, scenario, year, pos, pending_child]
+        frames: list[list[Any]] = []
 
-    add_node(requested, set())
+        def push_node(nid: str) -> None:
+            need(
+                nid not in in_stack,
+                "calculation dependency cycle is invalid",
+                "lineage_evidence_mismatch",
+            )
+            if nid in nodes:
+                return
+            need(nid in valid_nodes, "child calculation is absent")
+            node = copy.deepcopy(
+                project_calculation(record, result, revision, nid)["calculation"]
+            )
+            nodes[nid] = node
+            in_stack.add(nid)
+            parts = nid.split(":")
+            scenario, year = parts[-2], int(parts[-1])
+            frames.append([nid, node, parts, scenario, year, 0, None])
+
+        push_node(root_nid)
+        while frames:
+            frame = frames[-1]
+            nid, node, parts, scenario, year, pos, pending_child = frame
+            if pending_child is not None:
+                c_pos, c_name, child, is_consolidated, c_item = pending_child
+                frame[6] = None
+                if is_consolidated:
+                    child_output = nodes[child].get("output")
+                    need(
+                        child_output is not None
+                        and Decimal(child_output["number"]["value"])
+                        == Decimal(c_item["number"]["value"]),
+                        "aggregate input differs from its child output",
+                    )
+                attach(node, c_pos, c_name, [], [child], None)
+                frame[5] = c_pos + 1
+                continue
+
+            if pos < len(node["inputs"]):
+                item = node["inputs"][pos]
+                name = item["name"]
+                pids: list[str] = []
+                missing = None
+                if parts[0] == "consolidated":
+                    bridges = result["consolidated_forecast"][scenario].get(
+                        "segment_bridge", []
+                    )
+                    if pos < len(bridges):
+                        matches = [
+                            i
+                            for i, segment in enumerate(result["segments"])
+                            if segment.get("name") == bridges[pos].get("name")
+                        ]
+                        if len(matches) == 1:
+                            child = f"segment:{matches[0]}:{scenario}:{year}"
+                            frame[6] = (pos, name, child, True, item)
+                            push_node(child)
+                            continue
+                        missing = "aggregate_segment_binding_unavailable"
+                    else:
+                        missing = "adjustment_lineage_unavailable"
+                else:
+                    segment = result["segments"][int(parts[1])]
+                    detail = segment["scenarios"][scenario]
+                    if name == "previous_revenue":
+                        position = years.index(year)
+                        if position:
+                            child = f"segment:{parts[1]}:{scenario}:{years[position - 1]}"
+                            frame[6] = (pos, name, child, False, item)
+                            push_node(child)
+                            continue
+                        if isinstance(segment.get("base_revenue_parameter_id"), str):
+                            pids = [segment["base_revenue_parameter_id"]]
+                        else:
+                            missing = "base_revenue_parameter_binding_unavailable"
+                    else:
+                        ids = detail.get("driver_parameter_ids", {}).get(name)
+                        if isinstance(ids, list) and len(ids) == len(years):
+                            pids = [ids[years.index(year)]]
+                        else:
+                            missing = "default_or_driver_parameter_binding_unavailable"
+                    for pid in pids:
+                        add_parameter(pid)
+                        parameter = parameters[pid]
+                        expected_year = (
+                            years[years.index(year) - 1]
+                            if name == "previous_revenue" and years.index(year)
+                            else result.get("base_year")
+                            if name == "previous_revenue"
+                            else year
+                        )
+                        need(
+                            parameter.get("period") == f"FY{expected_year}"
+                            and parameter.get("scenario") in {None, "all", scenario},
+                            "parameter period or scenario differs from its input",
+                        )
+                        need(
+                            Decimal(decimal(parameter["value"]))
+                            == Decimal(item["number"]["value"]),
+                            "parameter value differs from its input",
+                        )
+                attach(node, pos, name, pids, [], missing)
+                frame[5] = pos + 1
+                continue
+
+            frames.pop()
+            in_stack.remove(nid)
+            own = [b for b in bindings if b["node_id"] == nid]
+            child_incomplete = any(
+                nodes[c]["trace_state"] != "available"
+                for b in own
+                for c in b["calculation_node_ids"]
+            )
+            if node.get("output") is None or not node.get("expression"):
+                reasons.add(node.get("missing_reason") or "native_calculation_unavailable")
+            else:
+                # The node carries a summary. Every affected input retains its own reason.
+                missing_bindings = dict.fromkeys(
+                    b["missing_reason"] for b in own if b["missing_reason"]
+                )
+                node.update(
+                    trace_state="partial"
+                    if missing_bindings or child_incomplete
+                    else "available",
+                    missing_reason=";".join(missing_bindings)
+                    if missing_bindings
+                    else "child_lineage_partial"
+                    if child_incomplete
+                    else None,
+                )
+
+    add_node(requested)
     value = {
         "schema_version": TRACE_SCHEMA,
         "report_id": record["report_id"],

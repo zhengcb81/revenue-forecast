@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from rf_forecast.contracts.constants import MANAGEMENT_COMMUNICATION_CATEGORIES, SCENARIOS
+from rf_forecast.contracts.evidence import require
 from rf_forecast.reporting.forecast_output_envelope import PROHIBITED_OUTPUT_KEYS as PROHIBITED_OUTPUT_KEYS
 from rf_forecast.reporting.forecast_output_validation import (
     validate_draft_forecast,
@@ -259,9 +260,17 @@ def _append_management_targets(
 
 
 def _validated_draft_notice(result: dict[str, Any]) -> list[str]:
-    if (result.get("publication_receipt") or {}).get("formal_output_mode") != "draft":
+    is_draft = (
+        (result.get("publication_receipt") or {}).get("formal_output_mode") == "draft"
+        or "draft_limitations" in result
+    )
+    if not is_draft:
         validate_forecast_output(result)
         return []
+    require(
+        isinstance(result.get("input_document"), dict),
+        "draft forecast requires embedded input_document",
+    )
     notes = result.get("draft_limitations")
     validate_draft_forecast(result, result["input_document"])
     return [

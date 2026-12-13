@@ -18,6 +18,11 @@ from typing import Any
 def _validate_forecast_output(
     result: dict[str, Any], data: dict[str, Any] | None, *, draft: bool = False, legacy_draft: bool = False,
 ) -> None:
+    if not draft:
+        require(
+            "draft_limitations" not in result,
+            "draft_limitations are forbidden in formal forecast outputs",
+        )
     data, hash_payload = validate_output_envelope(result, data)
     paths = validate_output_paths(result, data, draft=draft)
     coverage = validate_output_research(result, data, paths, draft=draft)

@@ -93,13 +93,14 @@ def canonical_bytes(value: Any) -> bytes:
 
 
 def _pathless(value: Any) -> None:
-    if isinstance(value, dict):
-        _require(not (_PATH_KEYS & set(value)), "physical_location_forbidden")
-        for child in value.values():
-            _pathless(child)
-    elif isinstance(value, list):
-        for child in value:
-            _pathless(child)
+    pending: list[Any] = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            _require(not (_PATH_KEYS & set(item)), "physical_location_forbidden")
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
 
 
 def _with_extensions(value: Any, fields: set[str], reason: str) -> dict:
@@ -118,6 +119,7 @@ def _exact(value: Any, fields: set[str], reason: str) -> dict:
     key.
     """
     _require(isinstance(value, dict) and fields <= set(value), reason)
+    _require(not (_PATH_KEYS & set(value)), "physical_location_forbidden")
     return value
 
 
@@ -211,7 +213,8 @@ def validate_narrative_ref(value: Any) -> dict:
 
 def _constraints(value: Any) -> dict:
     fields = _exact(value, EXPECTED_FIELDS, "invalid_source_constraints")
-    for key, constraint in fields.items():
+    for key in EXPECTED_FIELDS:
+        constraint = fields[key]
         if constraint is None:
             continue
         if key == "fiscal_year":
@@ -307,9 +310,13 @@ def _manifest(receipt: dict, request: dict) -> dict:
     for key in SOURCE_FIELDS - {"schema_version"}:
         _require(type(manifest[key]) is type(source[key]) and manifest[key] == source[key],
                  "manifest_source_mismatch")
-    for key, value in request["expected_source"].items():
+    for key in EXPECTED_FIELDS:
+        value = request["expected_source"][key]
         if value is not None:
-            _require(type(manifest[key]) is type(value) and manifest[key] == value, "manifest_request_mismatch")
+            _require(
+                key in manifest and type(manifest[key]) is type(value) and manifest[key] == value,
+                "manifest_request_mismatch",
+            )
     _manifest_information_time(manifest, receipt, request["as_of_date"])
     if manifest["retrieved_at"] is not None:
         _utc(manifest["retrieved_at"])  # Unknown collection time stays unknown.
@@ -332,9 +339,10 @@ def _receipt(receipt: dict, request: dict) -> dict:
 
 def _coordinate_shape(value: Any) -> dict:
     coordinates = _exact(value, COORD_FIELDS, "invalid_coordinates")
-    for key, number in coordinates.items():
+    for key in COORD_FIELDS:
+        number = coordinates[key]
         _require(number is None or _integer(number, 1 if key == "page_number" else 0), "invalid_coordinates")
-    _require(any(value is not None for value in coordinates.values()), "invalid_coordinates")
+    _require(any(coordinates[key] is not None for key in COORD_FIELDS), "invalid_coordinates")
     start, end = coordinates["char_start"], coordinates["char_end"]
     _require((start is None) == (end is None), "invalid_coordinates")
     if start is not None:
@@ -1377,11 +1385,13 @@ def validate_reference_response(request: dict, body: bytes, receipt_bytes: bytes
 
 def validate_evidence_span_record(value: Any, subject: dict | None = None) -> dict:
     """Reuse raw/projected wire rules for RF's frozen citation evidence."""
+    _pathless(value)
     return deepcopy(_span_core(value) if subject is None else _projected_span(value, subject))
 
 
 def validate_summary_claim_record(value: Any, evidence_spans: list[dict]) -> dict:
     """Reuse the wire's summary/role rules without pretending to reopen a bundle."""
+    _pathless(value)
     known = {span["span_id"]: span for span in evidence_spans}
     claim = _claim(value, known)
     _claim_roles(claim, known)
