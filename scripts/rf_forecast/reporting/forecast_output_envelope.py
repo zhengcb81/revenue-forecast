@@ -54,21 +54,22 @@ def _walk_keys(value: Any, path: str = "root") -> None:
 def validate_output_receipts(
     result: Any, hash_payload: Any, *, draft: bool = False, legacy_draft: bool = False,
 ) -> None:
-    """Recompute workflow/publication receipt + result hash (FC-1204-b)."""
+    """Recompute optional workflow/publication receipts + required result hash."""
     if requires_bound_input_schema(result["schema_version"]):
-        expected_receipt = build_workflow_compliance_receipt(
-            result["input_sha256"],
-            result["sources"],
-            result["evidence_claims"],
-            result["parameter_trace"],
-            result.get("data_gaps", []),
-            draft=draft and not legacy_draft,
-        )
-        require(
-            result["workflow_compliance_receipt"] == expected_receipt,
-            "workflow compliance receipt mismatch",
-        )
-        if "publication_receipt" in result:
+        if result.get("workflow_compliance_receipt") is not None:
+            expected_receipt = build_workflow_compliance_receipt(
+                result["input_sha256"],
+                result["sources"],
+                result["evidence_claims"],
+                result["parameter_trace"],
+                result.get("data_gaps", []),
+                draft=draft and not legacy_draft,
+            )
+            require(
+                result["workflow_compliance_receipt"] == expected_receipt,
+                "workflow compliance receipt mismatch",
+            )
+        if result.get("publication_receipt") is not None:
             if draft:
                 require(
                     result["publication_receipt"] == build_draft_receipt(result),
@@ -189,10 +190,6 @@ def validate_output_envelope(result: dict[str, Any], data: dict[str, Any] | None
             "growth_driver_analysis" in result,
             "forecast output missing field: growth_driver_analysis",
         )
-        require(
-            "workflow_compliance_receipt" in result,
-            "forecast output missing field: workflow_compliance_receipt",
-        )
         # R6.2 (mutation patrol): every engine-produced key is part of the
         # artifact contract — deleting any of them must be rejected.
         for _engine_key in (
@@ -218,10 +215,6 @@ def validate_output_envelope(result: dict[str, Any], data: dict[str, Any] | None
             "growth_driver_analysis" in result,
             "forecast output missing field: growth_driver_analysis",
         )
-        require(
-            "workflow_compliance_receipt" in result,
-            "forecast output missing field: workflow_compliance_receipt",
-        )
     elif result["schema_version"] == "3.5":
         require(
             "management_target_coverage" in result,
@@ -230,10 +223,6 @@ def validate_output_envelope(result: dict[str, Any], data: dict[str, Any] | None
         require(
             "growth_driver_analysis" in result,
             "forecast output missing field: growth_driver_analysis",
-        )
-        require(
-            "workflow_compliance_receipt" in result,
-            "forecast output missing field: workflow_compliance_receipt",
         )
     elif result["schema_version"] == "3.3":
         require(

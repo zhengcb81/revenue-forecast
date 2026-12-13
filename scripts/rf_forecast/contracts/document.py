@@ -702,7 +702,7 @@ def _validate_claim_capture(
     require(isinstance(capture, dict), f"claim source capture is missing: {claim_id}")
     assert isinstance(capture, dict)  # narrow; require() enforced
     check(
-        claim.get("capture_receipt_sha256") == capture["receipt_sha256"],
+        claim.get("capture_receipt_sha256") == capture.get("receipt_sha256"),
         f"claim capture receipt mismatch: {claim_id}",
     )
     check(content_sha256 == capture["snapshot_sha256"], f"claim/source snapshot mismatch: {claim_id}")

@@ -198,6 +198,7 @@ def register_snapshot(snapshot: dict[str, Any]) -> dict[str, str]:
             "result_sha256": snapshot["forecast_result_sha256"],
             "receipt_sha256": canonical_sha256(snapshot["forecast_result"].get("publication_receipt"))
             if isinstance(snapshot.get("forecast_result"), dict)
+            and isinstance(snapshot["forecast_result"].get("publication_receipt"), dict)
             else None,
             "engine_version": snapshot.get("engine_version"),
             "schema_version": snapshot.get("forecast_schema_version"),
@@ -303,9 +304,10 @@ def rebuild_publications(result_files: list[Path], *, output_path: Path) -> dict
     for path in result_files:
         result = json.loads(path.read_text(encoding="utf-8"))
         validate_forecast_output(result)
+        receipt = result.get("publication_receipt")
         payload = {"index_schema_version": "publication-index/2", "registered_at": _utc_now_iso(),
             "input_sha256": result["input_sha256"], "result_sha256": result["result_sha256"],
-            "receipt_sha256": canonical_sha256(result["publication_receipt"]),
+            "receipt_sha256": canonical_sha256(receipt) if isinstance(receipt, dict) else None,
             "engine_version": result["engine_version"], "schema_version": result["schema_version"],
             "confidence_calculation_version": _confidence_revision(result.get("confidence", {})),
             "publisher": DEFAULT_PUBLISHER, "artifact_type": "forecast", "artifact_id": None,

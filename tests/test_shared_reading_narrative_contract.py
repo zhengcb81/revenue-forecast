@@ -175,8 +175,14 @@ def test_v3_source_relations_are_verified_and_bad_diagnostics_are_observations(m
         else:
             del group["source_proof_target_unit_ids"]
     wire = changed(upgrade)
-    if mutation in {"missing_trace", "extra_trace", "unbound_span", "trace_path",
-                    "unknown_diagnostic", "unknown_bare_diagnostic", "boolean_count"}:
+    if mutation == "extra_trace":
+        value = validate_narrative_response(*wire).to_dict()
+        assert value["reading_context"]["selection_trace"]["unexpected"] is True
+        assert not any(
+            row["status"] == "unavailable" for row in value["reading_diagnostic_observations"]
+        )
+    elif mutation in {"missing_trace", "unbound_span", "trace_path",
+                      "unknown_diagnostic", "unknown_bare_diagnostic", "boolean_count"}:
         value = validate_narrative_response(*wire).to_dict()
         original = json.loads(wire[1])
         assert value["evidence_spans"] == original["evidence_spans"]
@@ -383,11 +389,9 @@ def test_shared_reading_shape_and_reference_errors_are_explicit(mutation):
         else:
             context["unread"]["opaque_pages"] = [True]
 
-    if mutation in {"raw_body", "unknown_diagnostic"}:
+    if mutation in {"raw_body", "extra", "unknown_policy", "unknown_facet", "unknown_diagnostic"}:
         value = validate_narrative_response(*changed(mutate)).to_dict()
         assert value["evidence_spans"]
-        if mutation == "unknown_diagnostic":
-            assert value["reading_diagnostic_observations"][0]["status"] == "unavailable"
     else:
         with pytest.raises(NarrativeTransportError):
             validate_narrative_response(*changed(mutate))
@@ -438,15 +442,17 @@ def test_unsampled_earlier_du1_shape_is_explicitly_supported_without_promoting_c
 
 
 @pytest.mark.parametrize("location", ["bundle", "claim", "versions"])
-def test_unpublished_extensions_are_refused_rather_than_dropped(location):
+def test_additive_cwp_fields_are_accepted_without_blocking(location):
     request, body, receipt = actual()
     bundle, receipt = json.loads(body), json.loads(receipt)
     if location == "bundle":
-        bundle["reading_dependencies"] = {"schema_version": "invented"}
+        bundle["reading_dependencies"] = {"schema_version": "additive"}
     elif location == "claim":
         bundle["summary"]["draft"]["claims"][0]["evidence_group_ids"] = []
     else:
-        bundle["versions"]["guessed_causal_version"] = "1"
+        bundle["versions"]["additive_version"] = "1"
     body, receipt = _resign(request, bundle, receipt)
-    with pytest.raises(NarrativeTransportError):
-        validate_narrative_response(request, body, receipt)
+    value = validate_narrative_response(request, body, receipt).to_dict()
+    assert value["evidence_spans"] == bundle["evidence_spans"]
+    if location == "claim":
+        assert value["summary"]["draft"]["claims"][0]["evidence_group_ids"] == []

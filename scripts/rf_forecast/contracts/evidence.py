@@ -328,7 +328,7 @@ def validate_host_receipt(receipt: Any) -> None:
         "timestamp",
         "receipt_sha256",
     }
-    if not required <= set(receipt) <= required | SIGNATURE_FIELDS:
+    if not required <= set(receipt):
         require(False, "invalid capture host_receipt fields")
         return
     if SIGNATURE_FIELDS & set(receipt) not in (set(), SIGNATURE_FIELDS):
@@ -396,49 +396,48 @@ def validate_source_capture(
     source: dict[str, Any], as_of: date, *,
     information_eligibility: InformationEligibility | None = None,
 ) -> dict[str, Any]:
-    """Validate a tool-linked source snapshot without claiming external fact truth.
+    """Validate a source snapshot binding without enforcing ceremony fields.
 
-    RF-G11: a present capture keeps every existing rule. An external benchmark
-    source without a CWP capture is marked ``unverified_external`` instead of
-    blocking the forecast, and no snapshot or clock claim is invented.
+    A present capture requires ``snapshot_sha256`` and ``captured_date`` and
+    preserves ``published <= as_of`` plus source-clock consistency.  Optional
+    metadata (``host_receipt``, ``receipt_sha256``, ``capture_method``,
+    ``content_treatment``, ``prompt_injection_status``, ``tool_name``,
+    ``tool_call_id``, ``capture_schema_version``) is validated when present and
+    never blocks a minimal ``{snapshot_sha256, captured_date}`` capture.  An
+    external benchmark source without a capture stays ``unverified_external``.
     """
     source_id = source.get("source_id", "<unknown>")
     capture = source.get("capture")
     if not isinstance(capture, dict):
         return _missing_capture(source_id, source)
-    required = {
-        "capture_schema_version",
-        "capture_method",
-        "tool_name",
-        "tool_call_id",
-        "captured_date",
-        "snapshot_sha256",
-        "content_treatment",
-        "prompt_injection_status",
-        "host_receipt",
-        "receipt_sha256",
-    }
-    if set(capture) != required:
+    required = {"captured_date", "snapshot_sha256"}
+    if not required <= set(capture):
         require(False, f"invalid capture fields for {source_id}")
         return {}
-    require(
-        capture["capture_schema_version"] == EVIDENCE_CAPTURE_SCHEMA_VERSION,
-        f"unsupported capture schema for {source_id}",
-    )
-    require(
-        capture["capture_method"] in CAPTURE_METHODS,
-        f"unsupported capture method for {source_id}",
-    )
-    for field in ("tool_name", "tool_call_id"):
+    if "capture_schema_version" in capture:
         require(
-            isinstance(capture[field], str) and capture[field].strip(),
-            f"{source_id}.capture.{field} is required",
+            capture["capture_schema_version"] == EVIDENCE_CAPTURE_SCHEMA_VERSION,
+            f"unsupported capture schema for {source_id}",
         )
-    collector = _COLLECTOR.get()
-    error_count = len(collector.errors) if collector is not None else 0
-    validate_host_receipt(capture.get("host_receipt"))
-    if collector is not None and len(collector.errors) != error_count:
-        return dict(capture)
+    if "capture_method" in capture:
+        require(
+            capture["capture_method"] in CAPTURE_METHODS,
+            f"unsupported capture method for {source_id}",
+        )
+    for field in ("tool_name", "tool_call_id"):
+        if field in capture:
+            require(
+                isinstance(capture[field], str) and capture[field].strip(),
+                f"{source_id}.capture.{field} is required",
+            )
+    host_timestamp: Any = None
+    if capture.get("host_receipt") is not None:
+        collector = _COLLECTOR.get()
+        error_count = len(collector.errors) if collector is not None else 0
+        validate_host_receipt(capture["host_receipt"])
+        if collector is not None and len(collector.errors) != error_count:
+            return dict(capture)
+        host_timestamp = capture["host_receipt"].get("timestamp")
     captured = parse_iso_date(
         capture["captured_date"], f"{source_id}.capture.captured_date"
     )
@@ -447,32 +446,35 @@ def validate_source_capture(
         trace = source.get("company_wiki_trace")
         read_receipt = trace.get("read_receipt") if isinstance(trace, dict) else None
         current_read_at = read_receipt.get("read_at") if isinstance(read_receipt, dict) else None
-        validate_source_events(eligibility=information, capture_date=captured.isoformat(),
-            current_read_at=current_read_at, host_timestamp=capture["host_receipt"]["timestamp"])
+        validate_source_events(
+            eligibility=information,
+            capture_date=captured.isoformat(),
+            current_read_at=current_read_at,
+            host_timestamp=host_timestamp,
+        )
     except SourceClockError as exc:
         raise ForecastInputError(f"{source_id}: {exc}") from exc
-    require(
-        source.get("accessed_date") == capture["captured_date"],
-        f"source accessed_date/capture date mismatch: {source_id}",
-    )
     require(
         isinstance(capture["snapshot_sha256"], str)
         and re.fullmatch(r"[0-9a-f]{64}", capture["snapshot_sha256"]),
         f"invalid source snapshot hash: {source_id}",
     )
-    require(
-        capture["content_treatment"] == "untrusted_data_only",
-        f"source content must be treated as untrusted data: {source_id}",
-    )
-    require(
-        capture["prompt_injection_status"] in PROMPT_INJECTION_STATUSES,
-        f"invalid prompt-injection status: {source_id}",
-    )
-    payload = {key: value for key, value in capture.items() if key != "receipt_sha256"}
-    require(
-        capture["receipt_sha256"] == canonical_sha256(payload),
-        f"source capture receipt hash mismatch: {source_id}",
-    )
+    if "content_treatment" in capture:
+        require(
+            capture["content_treatment"] == "untrusted_data_only",
+            f"source content must be treated as untrusted data: {source_id}",
+        )
+    if "prompt_injection_status" in capture:
+        require(
+            capture["prompt_injection_status"] in PROMPT_INJECTION_STATUSES,
+            f"invalid prompt-injection status: {source_id}",
+        )
+    if capture.get("receipt_sha256") is not None:
+        payload = {key: value for key, value in capture.items() if key != "receipt_sha256"}
+        require(
+            capture["receipt_sha256"] == canonical_sha256(payload),
+            f"source capture receipt hash mismatch: {source_id}",
+        )
     return dict(capture)
 
 

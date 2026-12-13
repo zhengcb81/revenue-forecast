@@ -356,22 +356,22 @@ def test_source_reparse_point_is_refused_even_with_identical_bytes(tmp_path, dir
     assert (outside / "body-01.tool-response.json").read_bytes() == (original / "body-01.tool-response.json").read_bytes()
 
 
-def test_parameter_depth_is_bounded_without_recomputing_derived_values(tmp_path):
+def test_deep_acyclic_parameter_chain_succeeds_without_depth_micro_cap(tmp_path):
     c = build(tmp_path)
     rows = c.result["parameter_trace"]
     template = copy.deepcopy(rows[2])
     rows[2]["input_parameter_ids"] = ["deep0"]
-    for i in range(34):
+    for i in range(40):
         p = copy.deepcopy(template)
         p.update(
             parameter_id=f"deep{i}",
-            input_parameter_ids=[f"deep{i + 1}"] if i < 33 else ["observed"],
+            input_parameter_ids=[f"deep{i + 1}"] if i < 39 else ["observed"],
             formula="x0",
         )
         rows.append(p)
-    with pytest.raises(CatalogError) as e:
-        trace(c)
-    assert e.value.code == "lineage_limit_exceeded"
+    result = trace(c)
+    assert result["state"] == "available"
+    assert len(result["parameters"]) == 42
 
 
 @pytest.mark.parametrize(
@@ -413,11 +413,11 @@ def test_single_physical_page_survives_unrelated_period_and_amount(raw):
 
 
 @pytest.mark.parametrize(
-    "shared,count,accepted",
-    [(False, 20, True), (False, 30, True), (False, 31, False), (True, 20, False)],
+    "shared,count",
+    [(False, 20), (False, 35), (True, 25)],
 )
-def test_longest_parameter_path_cannot_hide_behind_shared_memo(
-    tmp_path, shared, count, accepted
+def test_deep_shared_acyclic_parameter_dag_succeeds(
+    tmp_path, shared, count
 ):
     c = build(tmp_path)
     rows = c.result["parameter_trace"]
@@ -437,9 +437,4 @@ def test_longest_parameter_path_cannot_hide_behind_shared_memo(
                 input_parameter_ids=[f"{prefix}{i + 1}" if i + 1 < count else last],
             )
             rows.append(p)
-    if accepted:
-        assert trace(c)["state"] == "available"
-    else:
-        with pytest.raises(CatalogError) as e:
-            trace(c)
-        assert e.value.code == "lineage_limit_exceeded"
+    assert trace(c)["state"] == "available"

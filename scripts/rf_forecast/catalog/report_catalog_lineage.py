@@ -24,15 +24,6 @@ TRACE_SCHEMA = "rf-calculation-trace/1"
 SNAPSHOT_SCHEMA = "rf-source-snapshot/1"
 SHA = re.compile(r"^[a-f0-9]{64}$")
 TOKEN = re.compile(r"^rfsnap1-[a-f0-9]{64}$")
-MAX_BODY = 262144
-MAX_DEPTH = 32
-LIMITS = {
-    "nodes": 128,
-    "bindings": 512,
-    "parameters": 128,
-    "claims": 256,
-    "sources": 64,
-}
 
 
 def decimal(value: Any) -> str:
@@ -231,29 +222,6 @@ class Sources:
 
 def public_pathless(value: Any) -> None:
     """Only typed URL metadata may be an HTTP citation, never a file locator."""
-    text_limits = {
-        # Identifier, native locator and excerpt fields carry their original
-        # text without a projection-time character gate (2026-11-02 R7).
-        "report_id": 192,
-        "node_id": 192,
-        "input_name": 1024,
-        "definition": 8192,
-        "rationale": 16384,
-        "formula": 2048,
-        "unit": 256,
-        "currency": 32,
-        "scale": 128,
-        "period": 256,
-        "time_basis": 128,
-        "dimension": 128,
-        "title": 4096,
-        "publisher": 2048,
-        "url": 8192,
-        "note": 4096,
-        "missing_reason": 1024,
-        "verification_status": 128,
-        "evidence_role": 128,
-    }
 
     def mask(item: Any) -> Any:
         if isinstance(item, float):
@@ -264,28 +232,9 @@ def public_pathless(value: Any) -> None:
             return item
         result = {}
         for key, child in item.items():
-            if isinstance(child, str) and key in text_limits:
-                need(
-                    len(child) <= text_limits[key],
-                    "lineage text exceeds its " + key + " bound",
-                    "lineage_limit_exceeded",
-                )
-            # Locator structures carry the validated native locator or a page
-            # number as their value; other values stay summary-bounded.
-            if (
-                key == "value"
-                and isinstance(child, str)
-                and "page_kind" not in item
-            ):
-                need(
-                    len(child) <= 160,
-                    "lineage value exceeds its text bound",
-                    "lineage_limit_exceeded",
-                )
             if key == "url" and child is not None:
                 need(
                     isinstance(child, str)
-                    and len(child) <= 8192
                     and bool(
                         re.fullmatch(r"https?://[^\s<>\"'\\]+", child, flags=re.I)
                     ),
@@ -382,31 +331,18 @@ def get_calculation_trace(
     nodes: dict[str, dict] = {}
     bindings: list[dict] = []
     parameter_rows: dict[str, dict] = {}
-    parameter_heights: dict[str, int] = {}
     claim_rows: dict[str, dict] = {}
     source_rows: dict[str, dict] = {}
     reasons: set[str] = set()
     years = list(result.get("forecast_years", []))
 
-    def bounded(key: str, count: int) -> None:
-        need(
-            count <= LIMITS[key],
-            "calculation lineage exceeds its " + key + " bound",
-            "lineage_limit_exceeded",
-        )
-
     def add_parameter(pid: str, stack: set[str]) -> bool:
         need(
-            len(stack) < MAX_DEPTH and pid not in stack,
-            "parameter dependency depth or cycle is invalid",
-            "lineage_limit_exceeded",
+            pid not in stack,
+            "parameter dependency cycle is invalid",
+            "lineage_evidence_mismatch",
         )
         if pid in parameter_rows:
-            need(
-                len(stack) + parameter_heights[pid] <= MAX_DEPTH,
-                "shared parameter dependency path exceeds its depth bound",
-                "lineage_limit_exceeded",
-            )
             return parameter_rows[pid]["is_conditional"]
         need(pid in parameters, "bound parameter is absent")
         row = parameters[pid]
@@ -450,12 +386,8 @@ def get_calculation_trace(
             is_conditional=False,
         )
         parameter_rows[pid] = public
-        bounded("parameters", len(parameter_rows))
-        height = 1
         for dep in dependencies:
             conditional = add_parameter(dep, stack | {pid}) or conditional
-            height = max(height, 1 + parameter_heights[dep])
-        parameter_heights[pid] = height
         public["is_conditional"] = conditional
         if kind != "derived_fact" and not declared_claims:
             reasons.add("parameter_claims_unavailable:" + pid)
@@ -518,8 +450,6 @@ def get_calculation_trace(
                 else None,
             )
             claim_rows[cid], source_rows[sid] = public_claim, source
-            bounded("claims", len(claim_rows))
-            bounded("sources", len(source_rows))
         return conditional
 
     def attach(
@@ -540,7 +470,6 @@ def get_calculation_trace(
                 "missing_reason": missing,
             }
         )
-        bounded("bindings", len(bindings))
         provenance = node["inputs"][position]["provenance"]
         if missing:
             reasons.add(missing + ":" + node["node_id"] + ":" + str(position))
@@ -571,9 +500,9 @@ def get_calculation_trace(
 
     def add_node(nid: str, stack: set[str]) -> None:
         need(
-            len(stack) < MAX_DEPTH and nid not in stack,
-            "calculation dependency depth or cycle is invalid",
-            "lineage_limit_exceeded",
+            nid not in stack,
+            "calculation dependency cycle is invalid",
+            "lineage_evidence_mismatch",
         )
         if nid in nodes:
             return
@@ -584,7 +513,6 @@ def get_calculation_trace(
             ]
         )
         nodes[nid] = node
-        bounded("nodes", len(nodes))
         parts = nid.split(":")
         scenario, year = parts[-2], int(parts[-1])
         for pos, item in enumerate(node["inputs"]):

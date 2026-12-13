@@ -1,0 +1,178 @@
+"""Wave D3 targeted tests: ceremony/cap removal with core safety rails intact."""
+
+from __future__ import annotations
+
+import copy
+from datetime import date
+import json
+from pathlib import Path
+import sys
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "tests")]
+
+from rf_forecast.catalog.report_catalog import CatalogError  # noqa: E402
+from rf_forecast.catalog.report_catalog_lineage import public_pathless  # noqa: E402
+from rf_forecast.contracts.document import validate_document, validate_sources  # noqa: E402
+from rf_forecast.contracts.evidence import (  # noqa: E402
+    ForecastInputError,
+    canonical_sha256,
+    validate_source_capture,
+)
+from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
+from rf_forecast.reporting.revenue_publication import (  # noqa: E402
+    validate_publication_attestation,
+    validate_publication_receipt,
+)
+from rf_forecast.reporting.revenue_report import (  # noqa: E402
+    render_markdown,
+    validate_forecast_output,
+)
+from rf_forecast.sources.company_wiki_narrative_contracts import (  # noqa: E402
+    NarrativeTransportError,
+    validate_narrative_response,
+)
+from test_company_wiki_narrative_reader import _resign, _valid  # noqa: E402
+from test_company_wiki_source_v2 import _inputs  # noqa: E402
+from test_recognition_bridge import forecast_document  # noqa: E402
+
+
+def test_narrative_wire_accepts_additive_cwp_keys_on_all_subobjects() -> None:
+    request, body, raw_receipt = _valid()
+    bundle, receipt = json.loads(body), json.loads(raw_receipt)
+    receipt["manifest"]["cwp_additive_manifest_key"] = {"v": 1}
+    bundle["selection"]["cwp_additive_selection_key"] = "extra"
+    bundle["summary"]["cwp_additive_summary_key"] = True
+    bundle["summary"]["draft"]["cwp_additive_draft_key"] = 42
+    bundle["summary"]["draft"]["claims"][0]["cwp_additive_claim_key"] = ["a"]
+    bundle["summary"]["model"]["cwp_additive_model_key"] = "meta"
+    bundle["cwp_additive_bundle_key"] = {"note": "allowed"}
+    resigned, raw = _resign(request, bundle, receipt)
+    context = validate_narrative_response(request, resigned, raw).to_dict()
+    assert context["manifest"]["cwp_additive_manifest_key"] == {"v": 1}
+    assert context["selection"]["cwp_additive_selection_key"] == "extra"
+    assert context["summary"]["cwp_additive_summary_key"] is True
+    assert context["summary"]["draft"]["cwp_additive_draft_key"] == 42
+
+
+def test_narrative_wire_still_blocks_physical_paths_and_future_pit() -> None:
+    request, body, raw_receipt = _valid()
+    bundle, receipt = json.loads(body), json.loads(raw_receipt)
+    bundle["selection"]["local_path"] = "/private/file.pdf"
+    resigned, raw = _resign(request, bundle, receipt)
+    with pytest.raises(NarrativeTransportError, match="physical_location_forbidden"):
+        validate_narrative_response(request, resigned, raw)
+
+    request, body, raw_receipt = _valid()
+    receipt = json.loads(raw_receipt)
+    receipt["manifest"]["published_date"] = "2026-09-02"
+    raw = json.dumps(receipt).encode("utf-8") + b"\n"
+    with pytest.raises(NarrativeTransportError, match="source_after_as_of"):
+        validate_narrative_response(request, body, raw)
+
+
+def test_lineage_accepts_over_micro_cap_counts_and_texts_while_detecting_cycles(tmp_path) -> None:
+    from b35_lineage.fixtures import build
+
+    # Over previous formula<=2048 and value<=160 caps
+    public_pathless({"formula": "x0 + " + "1 + " * 1200 + "0", "value": "9" * 300})
+
+    # Over previous parameters<=128 and MAX_DEPTH=32 caps
+    c = build(tmp_path)
+    rows = c.result["parameter_trace"]
+    template = copy.deepcopy(rows[2])
+    rows[2]["input_parameter_ids"] = ["chain0"]
+    rows[2]["formula"] = "x0"
+    for i in range(135):
+        p = copy.deepcopy(template)
+        p.update(
+            parameter_id=f"chain{i}",
+            input_parameter_ids=[f"chain{i + 1}"] if i < 134 else ["observed"],
+            formula="x0",
+        )
+        rows.append(p)
+    traced = c.get_calculation_trace(c.record["report_id"], "consolidated:base:2026")["trace"]
+    assert traced["state"] == "available"
+    assert len(traced["parameters"]) > 128
+
+    # Cycle detection remains 100% intact
+    rows[-1]["input_parameter_ids"] = ["chain0"]
+    with pytest.raises(CatalogError) as exc:
+        c.get_calculation_trace(c.record["report_id"], "consolidated:base:2026")
+    assert exc.value.code == "lineage_evidence_mismatch"
+
+
+def test_minimal_capture_and_null_url_local_validate_end_to_end() -> None:
+    data = forecast_document()
+    ref, _, _ = _inputs()
+    sha = ref["content_sha256"]
+    source = data["sources"][0]
+    source["url"] = None
+    source["accessed_date"] = "2026-07-05"  # differs from captured_date
+    source["source_ref"] = ref
+    source["capture"] = {
+        "snapshot_sha256": sha,
+        "captured_date": "2026-07-01",
+    }
+    for claim in data["evidence_claims"]:
+        if claim["source_id"] == source["source_id"]:
+            claim["content_sha256"] = sha
+            claim.pop("capture_receipt_sha256", None)
+
+    validate_document(data)
+    result = run_forecast(
+        data,
+        include_publication_receipt=False,
+        include_workflow_receipt=False,
+    )
+    validate_forecast_output(result)
+    assert "# " in render_markdown(result)
+    assert "publication_receipt" not in result
+    assert "workflow_compliance_receipt" not in result
+    assert result["input_sha256"] == canonical_sha256(result["input_document"])
+
+    # Future published_date is still rejected on minimal capture
+    future_source = copy.deepcopy(source)
+    future_source["published_date"] = "2026-07-13"
+    with pytest.raises(ForecastInputError, match="future information leak|source_publication_after_asof"):
+        validate_sources({"sources": [future_source]}, date(2026, 7, 12), require_capture=True)
+
+    # Mismatched snapshot_sha256 vs source_ref is still rejected
+    bad_source = copy.deepcopy(source)
+    bad_source["capture"]["snapshot_sha256"] = "f" * 64
+    with pytest.raises(ForecastInputError, match="snapshot_sha256"):
+        validate_sources({"sources": [bad_source]}, date(2026, 7, 12), require_capture=True)
+
+
+def test_optional_receipts_and_attestation_are_non_blocking_but_hashes_stay_bound() -> None:
+    result = run_forecast(
+        forecast_document(),
+        include_publication_receipt=False,
+        include_workflow_receipt=False,
+    )
+    validate_publication_receipt(result)
+    validate_publication_attestation(result, {"attestation_status": "host_signed"})
+    validate_forecast_output(result)
+
+    # Tampering with result_sha256 still fails
+    bad = copy.deepcopy(result)
+    bad["consolidated_forecast"]["base"]["terminal_revenue"] += 1.0
+    with pytest.raises(ForecastInputError):
+        validate_forecast_output(bad)
+
+    # Minimal capture validates directly through validate_source_capture
+    minimal = {
+        "source_id": "local_doc",
+        "source_type": "exchange_filing",
+        "title": "Annual Report",
+        "publisher": "Issuer",
+        "url": None,
+        "published_date": "2026-03-01",
+        "accessed_date": "2026-07-10",
+        "page_or_section": "Note 1",
+        "capture": {"snapshot_sha256": "a" * 64, "captured_date": "2026-07-01"},
+    }
+    checked = validate_source_capture(minimal, date(2026, 7, 12))
+    assert checked["snapshot_sha256"] == "a" * 64

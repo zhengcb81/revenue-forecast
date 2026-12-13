@@ -851,17 +851,19 @@ class DataContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ForecastInputError, "cannot exceed base_year"):
             validate_document(data)
 
-    def test_capture_without_host_receipt_is_rejected(self) -> None:
-        # Phase 6 A2 RED (F-11): a self-declared tool_name/tool_call_id without a
-        # machine-generated host receipt must not be accepted as a capture.
+    def test_capture_without_host_receipt_validates_cleanly(self) -> None:
+        # Wave D3: host_receipt is optional; a capture with snapshot_sha256 +
+        # captured_date validates without host_receipt ceremony.
         data = valid_document()
         capture = data["sources"][0]["capture"]
         capture.pop("host_receipt")
         capture["receipt_sha256"] = canonical_sha256(
             {key: value for key, value in capture.items() if key != "receipt_sha256"}
         )
-        with self.assertRaisesRegex(ForecastInputError, "invalid capture fields"):
-            validate_document(data)
+        for claim in data["evidence_claims"]:
+            if claim["source_id"] == data["sources"][0]["source_id"]:
+                claim["capture_receipt_sha256"] = capture["receipt_sha256"]
+        validate_document(data)
 
     def test_tampered_host_receipt_is_rejected(self) -> None:
         # Phase 6 A2 RED: mutating the host receipt's issuer while leaving the

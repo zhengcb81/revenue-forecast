@@ -132,8 +132,8 @@ def test_source_readability_observation_validates_truthful_shape_without_size_qu
         row["known_unit_ids_limited"] = False
     else:
         row["known_unit_ids_limited"] = 1
-    if mutation == "too_many_ids":
-        # Cardinality is not a source permission; real IDs/counts still match.
+    if mutation in {"too_many_ids", "extra"}:
+        # Cardinality and additive keys are not source permissions; real IDs/counts still match.
         _selection_diagnostic(row, legacy_aggregate=False)
     else:
         with pytest.raises(NarrativeTransportError,

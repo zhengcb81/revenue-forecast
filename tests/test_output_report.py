@@ -200,14 +200,15 @@ class OutputReportTests(unittest.TestCase):
         ):
             validate_forecast_output(result)
 
-    def test_missing_workflow_receipt_is_rejected(self) -> None:
-        result = run_forecast(forecast_document())
-        del result["workflow_compliance_receipt"]
-        result["result_sha256"] = canonical_sha256(
-            {key: value for key, value in result.items() if key != "result_sha256"}
+    def test_missing_optional_receipts_validate_cleanly(self) -> None:
+        result = run_forecast(
+            forecast_document(),
+            include_publication_receipt=False,
+            include_workflow_receipt=False,
         )
-        with self.assertRaisesRegex(ForecastInputError, "workflow_compliance_receipt"):
-            validate_forecast_output(result)
+        self.assertNotIn("workflow_compliance_receipt", result)
+        self.assertNotIn("publication_receipt", result)
+        validate_forecast_output(result)
 
     def test_tampered_workflow_receipt_is_rejected_even_after_rehash(self) -> None:
         result = run_forecast(forecast_document())

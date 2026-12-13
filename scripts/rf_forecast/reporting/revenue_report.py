@@ -259,7 +259,7 @@ def _append_management_targets(
 
 
 def _validated_draft_notice(result: dict[str, Any]) -> list[str]:
-    if result.get("publication_receipt", {}).get("formal_output_mode") != "draft":
+    if (result.get("publication_receipt") or {}).get("formal_output_mode") != "draft":
         validate_forecast_output(result)
         return []
     notes = result.get("draft_limitations")
@@ -631,7 +631,7 @@ def render_markdown(result: dict[str, Any]) -> str:
         ]
     )
     claims = {claim["claim_id"]: claim for claim in result["evidence_claims"]}
-    unverified = set(result.get("workflow_compliance_receipt", {}).get("unverified_claim_ids", []))
+    unverified = set((result.get("workflow_compliance_receipt") or {}).get("unverified_claim_ids", []))
     for parameter in result["parameter_trace"]:
         claim_ids = parameter.get("claim_ids", [])
         displayed_period = parameter["period"]

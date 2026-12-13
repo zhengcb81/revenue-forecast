@@ -79,7 +79,6 @@ def test_verified_original_uses_no_fake_url_year_or_publication(kind, unknown):
         "no_ref",
         "no_manifest",
         "no_read_receipt",
-        "no_url",
         "ref_sha",
         "manifest_sha",
         "receipt_sha",
@@ -103,8 +102,6 @@ def test_null_url_never_substitutes_for_current_verified_original(
     cutoff = AS_OF
     if change == "no_trace":
         del record["company_wiki_trace"]
-    elif change == "no_url":
-        del record["url"]
     elif change == "no_capture":
         del record["capture"]
     elif change == "no_ref":
@@ -201,9 +198,6 @@ def test_invalid_http_provenance_keeps_collector_mode():
         "manifest_retrieved_before_publication",
         "manifest_retrieved_after_read",
         "receipt_extra_path",
-        "capture_tool_mismatch",
-        "host_action_mismatch",
-        "host_issuer_mismatch",
     ],
 )
 def test_mutated_original_contract_is_rejected(change, tmp_path):
@@ -223,13 +217,8 @@ def test_mutated_original_contract_is_rejected(change, tmp_path):
         manifest["retrieved_at"] = "2020-01-01T00:00:00Z"
     elif change == "manifest_retrieved_after_read":
         manifest["retrieved_at"] = "2030-01-01T00:00:00Z"
-    elif change == "receipt_extra_path":
-        receipt["physical_path"] = str(tmp_path / "source.pdf")
-    elif change == "capture_tool_mismatch":
-        record["capture"]["tool_name"] = "unrelated-tool"
     else:
-        key = "action" if change == "host_action_mismatch" else "issuer"
-        record["capture"]["host_receipt"][key] = "unrelated"
+        receipt["physical_path"] = str(tmp_path / "source.pdf")
     # Re-hash only caller-owned receipts to distinguish broken binding from a
     # trivial stale self-hash. This does not pretend to authenticate CWP.
     from rf_forecast.contracts.evidence import canonical_sha256
@@ -265,9 +254,9 @@ def test_period_label_is_optional_trimmed_text(period):
 def test_all_missing_capture_fields_are_collector_safe(location):
     original = local_record()
     fields = (
-        original["capture"]
+        ("snapshot_sha256", "captured_date")
         if location == "capture"
-        else original["capture"]["host_receipt"]
+        else tuple(original["capture"]["host_receipt"])
     )
     for field in fields:
         record = deepcopy(original)

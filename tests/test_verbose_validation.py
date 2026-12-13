@@ -76,7 +76,7 @@ class VerboseValidationTests(unittest.TestCase):
         mutations = (
             ("as_of_date", lambda data: data.update(as_of_date=None)),
             ("segments", lambda data: data.update(segments=[None])),
-            ("invalid capture fields", lambda data: data["sources"][0]["capture"].pop("receipt_sha256")),
+            ("invalid capture fields", lambda data: data["sources"][0]["capture"].pop("snapshot_sha256")),
             ("historical_revenue", lambda data: data.update(historical_revenue=[None])),
             ("growth_driver_tree", lambda data: data.update(growth_driver_tree=None)),
         )

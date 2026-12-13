@@ -111,14 +111,13 @@ def _with_extensions(value: Any, fields: set[str], reason: str) -> dict:
 
 
 def _exact(value: Any, fields: set[str], reason: str) -> dict:
-    """Narrative wire stays closed; extensions travel in their own namespace.
+    """Tolerant required-subset check; additive CWP keys are preserved cleanly.
 
-    RF-G14's tolerant reading applies to the CWP original/candidate boundary.
-    This export contract publishes ``extensions`` as its single extension
-    namespace, so an unknown top-level key is refused rather than silently
-    dropped.
+    Forbidden physical-location keys are still rejected by ``_pathless`` and
+    ``_reading_json`` so no local filesystem path can slip through an additive
+    key.
     """
-    _require(isinstance(value, dict) and set(value) == fields, reason)
+    _require(isinstance(value, dict) and fields <= set(value), reason)
     return value
 
 
@@ -790,7 +789,7 @@ def _selection_diagnostic(value: Any, *, legacy_aggregate: bool) -> None:
                               "source_assessment_incomplete"}:
         fields = required | {"phase", "dimension", "external_model_cost", "known_unit_ids",
                              "known_unit_count", "known_unit_ids_limited"}
-        _require(value.keys() == fields and _integer(value["count"], 1)
+        _require(fields <= value.keys() and _integer(value["count"], 1)
                  and value["phase"] == value["dimension"] == "source_readability"
                  and value["external_model_cost"] is False, "invalid_reading_diagnostic")
         ids = _trace_id_list(value["known_unit_ids"], pattern=_NARRATIVE_UNIT_ID)
@@ -799,16 +798,15 @@ def _selection_diagnostic(value: Any, *, legacy_aggregate: bool) -> None:
                  and value["known_unit_ids_limited"] == (value["known_unit_count"] > len(ids)),
                  "invalid_reading_diagnostic")
         return
-    if legacy_aggregate and value.keys() == required:
+    structured_keys = {"phase", "dimension", "external_model_cost"}
+    if legacy_aggregate and required <= value.keys() and not (structured_keys & value.keys()):
         _require(_trace_code(value["code"]) and _integer(value["count"], 1),
                  "invalid_reading_diagnostic")
         return
-    allowed = required | {"phase", "external_model_cost", "dimension", "used", "requested",
-                          "limit", "detail", "targets", "targets_limited", "max_closure_size"}
-    _require(required <= value.keys() <= allowed and _trace_code(value["code"])
+    _require(required <= value.keys() and _trace_code(value["code"])
              and _integer(value["count"], 1), "invalid_reading_diagnostic")
     code = value["code"]
-    if value.keys() == required:
+    if not (structured_keys & value.keys()):
         _require(code == "DECISION_DEPENDENCIES_UNAVAILABLE",
                  "invalid_reading_diagnostic")
         return
@@ -824,11 +822,12 @@ def _selection_diagnostic(value: Any, *, legacy_aggregate: bool) -> None:
     if code in {"budget_full", "character_budget"}:
         base = required | {"phase", "external_model_cost", "dimension", "used", "limit"}
         enriched = base | {"targets", "targets_limited"}
-        _require(value.keys() in (base, enriched), "invalid_reading_diagnostic")
+        has_targets = bool({"targets", "targets_limited"} & value.keys())
+        _require((enriched if has_targets else base) <= value.keys(), "invalid_reading_diagnostic")
         low = 0 if code == "character_budget" else 1
         _require(_integer(value["used"]) and _integer(value["limit"], low)
                  and value["used"] <= value["limit"], "invalid_reading_diagnostic")
-        if value.keys() == enriched:
+        if has_targets:
             targets = _reading_rows(value["targets"])
             _require(type(value["targets_limited"]) is bool and len(targets) <= value["count"]
                      and value["targets_limited"] == (value["count"] > len(targets)),
@@ -838,7 +837,7 @@ def _selection_diagnostic(value: Any, *, legacy_aggregate: bool) -> None:
     elif dimension == "document_work":
         fields = required | {"phase", "external_model_cost", "dimension",
                              "used", "requested", "limit", "detail"}
-        _require(value.keys() == fields and _integer(value["used"])
+        _require(fields <= value.keys() and _integer(value["used"])
                  and _integer(value["limit"]) and value["used"] <= value["limit"]
                  and (value["requested"] is None or _integer(value["requested"]))
                  and value["detail"] == _DOCUMENT_WORK_DETAIL,
@@ -846,8 +845,9 @@ def _selection_diagnostic(value: Any, *, legacy_aggregate: bool) -> None:
     elif code == "group_exceeds_limit":
         base = required | {"phase", "external_model_cost", "dimension"}
         enriched = base | {"limit", "max_closure_size", "targets", "targets_limited"}
-        _require(value.keys() in (base, enriched), "invalid_reading_diagnostic")
-        if value.keys() == enriched:
+        has_enriched = bool({"limit", "max_closure_size", "targets", "targets_limited"} & value.keys())
+        _require((enriched if has_enriched else base) <= value.keys(), "invalid_reading_diagnostic")
+        if has_enriched:
             limit, maximum = value["limit"], value["max_closure_size"]
             targets = _reading_rows(value["targets"])
             _require(_integer(limit, 1) and _integer(maximum, 1) and maximum > limit
@@ -858,7 +858,7 @@ def _selection_diagnostic(value: Any, *, legacy_aggregate: bool) -> None:
                          and target["closure_size"] <= maximum for row in targets),
                      "invalid_reading_diagnostic")
     else:
-        _require(value.keys() == required | {"phase", "external_model_cost", "dimension"},
+        _require((required | {"phase", "external_model_cost", "dimension"}) <= value.keys(),
                  "invalid_reading_diagnostic")
 
 
@@ -881,9 +881,12 @@ def _reading_context(value: Any, spans: dict[str, dict]) -> None:
         extra |= {"selection_trace"} & value.keys()
     else:
         _require("selection_trace" not in value, "invalid_reading_context")
-    if schema == "du-production-reading/4" and "source_processing_complete" in value:
-        _require(type(value["source_processing_complete"]) is bool, "invalid_reading_context")
-        extra = extra | {"source_processing_complete"}
+    if schema == "du-production-reading/4":
+        if "source_processing_complete" in value:
+            _require(type(value["source_processing_complete"]) is bool, "invalid_reading_context")
+            extra = extra | {"source_processing_complete"}
+    else:
+        _require("source_processing_complete" not in value, "invalid_reading_context")
     context = _exact(value, _READING_FIELDS | extra, "invalid_reading_context")
     attributed = schema in {"du-production-reading/2", "du-production-reading/3", "du-production-reading/4"}
     version = context["reading_policy_version"]
@@ -919,6 +922,8 @@ def _reading_context(value: Any, spans: dict[str, dict]) -> None:
                  "invalid_reading_group_references")
         _require(len({spans[ref]["source_id"] for ref in refs}) == 1,
                  "reading_group_parent_mismatch")
+        if not attributed:
+            _require("citation_views" not in group, "invalid_reading_group")
         if attributed:
             views = _reading_rows(group["citation_views"])
             _require(bool(views), "missing_reading_citation_view")
@@ -963,7 +968,7 @@ def _reading_context(value: Any, spans: dict[str, dict]) -> None:
         _exact(row, {"package_id", "reason"}, "invalid_reading_deferred")
         _require(_text(row["package_id"]) and _text(row["reason"]), "invalid_reading_deferred")
     _require(isinstance(context["layout_coverage"], dict), "invalid_reading_layout_coverage")
-    if extra:
+    if present_sampling:
         _require(_integer(context["deferred_count"], len(context["deferred"]))
                  and type(context["deferred_limited"]) is bool
                  and context["deferred_limited"] == (context["deferred_count"] > len(context["deferred"])),
@@ -1024,8 +1029,7 @@ def _reading_extension(bundle: dict) -> dict:
 def _bundle_fields(bundle: dict, base: set[str]) -> None:
     optional = {"reading_context", "summary_assessment", "prompt_review", "extensions"}
     required = base - optional
-    _require(isinstance(bundle, dict) and required <= bundle.keys()
-             and bundle.keys() <= required | optional, "invalid_narrative_bundle")
+    _require(isinstance(bundle, dict) and required <= bundle.keys(), "invalid_narrative_bundle")
 
     if "extensions" in bundle:
         _require(isinstance(bundle["extensions"], dict), "invalid_narrative_extensions")

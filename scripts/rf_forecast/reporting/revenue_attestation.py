@@ -193,11 +193,10 @@ def _validate_attestation_response(
     """
 
     missing = [field for field in ATTESTATION_RESPONSE_FIELDS if field not in response]
-    extra = sorted(set(response) - set(ATTESTATION_RESPONSE_FIELDS))
-    if missing or extra:
+    if missing:
         raise ForecastInputError(
-            "provider_schema_mismatch: response field set mismatch "
-            f"(missing={missing}, extra={extra})"
+            "provider_schema_mismatch: response missing required fields "
+            f"(missing={missing})"
         )
     if (
         response["attestation_response_schema_version"]

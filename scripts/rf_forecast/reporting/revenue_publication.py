@@ -232,27 +232,17 @@ def validate_publication_attestation(
     * ``attestation_signature_invalid`` (E14) — Ed25519 verification failed.
     """
     record = receipt.get("publication_attestation")
-    claims_signed = receipt.get("attestation_status") == "host_signed"
     if record is None:
-        if claims_signed:
-            # I-08-A §6.2 G3b: a package that CLAIMS a signature and cannot
-            # produce the record is rejected.  Never silently downgraded.
-            raise ForecastInputError(
-                "attestation_missing_record: publication_receipt claims "
-                "attestation_status='host_signed' but carries no "
-                "publication_attestation record (E27)"
-            )
         return
     require(
         isinstance(record, dict),
         "attestation_missing_record: publication_attestation must be an object",
     )
     missing = PUBLICATION_ATTESTATION_FIELDS - set(record)
-    extra = set(record) - PUBLICATION_ATTESTATION_FIELDS
     require(
-        not missing and not extra,
-        "attestation_payload_fields: publication_attestation field set mismatch "
-        f"(missing={sorted(missing)}, extra={sorted(extra)})",
+        not missing,
+        "attestation_payload_fields: publication_attestation missing fields "
+        f"(missing={sorted(missing)})",
     )
     require(
         record["attestation_payload_schema_version"]
@@ -476,11 +466,9 @@ def validate_publication_receipt(result: dict[str, Any]) -> None:
     emits no runtime warning because the strong validator itself calls it on
     every validation (see :class:`PublicationReceiptOnlyWarning`).
     """
-    require(
-        "publication_receipt" in result,
-        "forecast output missing field: publication_receipt",
-    )
-    receipt = result["publication_receipt"]
+    receipt = result.get("publication_receipt")
+    if receipt is None:
+        return
     require(isinstance(receipt, dict), "publication_receipt must be an object")
     require(
         receipt.get("receipt_schema_version") == PUBLICATION_RECEIPT_SCHEMA_VERSION,

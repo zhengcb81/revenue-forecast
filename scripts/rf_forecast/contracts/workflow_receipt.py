@@ -19,17 +19,24 @@ def _evidence_summary(
     *,
     draft: bool,
 ) -> dict[str, Any]:
-    captures = [(source["source_id"], source["capture"]) for source in sources
-                if not draft or source.get("capture") is not None]
+    captures = [
+        (source["source_id"], source["capture"])
+        for source in sources
+        if isinstance(source.get("capture"), dict)
+    ]
     captured_ids = {source_id for source_id, _ in captures}
     missing = [claim["claim_id"] for claim in claims if claim["source_id"] not in captured_ids] if draft else []
     result = {
-        "source_capture_receipt_sha256s": sorted(capture["receipt_sha256"] for _, capture in captures),
+        "source_capture_receipt_sha256s": sorted(
+            capture["receipt_sha256"]
+            for _, capture in captures
+            if isinstance(capture.get("receipt_sha256"), str)
+        ),
         "source_capture_count": len(captures),
         "checked_claim_count": len(claims) - len(missing),
         "prompt_injection_flagged_source_ids": sorted(
             source_id for source_id, capture in captures
-            if capture["prompt_injection_status"] == "detected_and_ignored"
+            if capture.get("prompt_injection_status") == "detected_and_ignored"
         ),
     }
     if draft:

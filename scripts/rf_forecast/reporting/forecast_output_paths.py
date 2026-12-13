@@ -267,12 +267,12 @@ def _validate_output_source_bindings(
         if draft and source_id in captures and capture is None:
             continue
         require(
-            isinstance(capture, dict) and "receipt_sha256" in capture,
+            isinstance(capture, dict) and "snapshot_sha256" in capture,
             f"claim source capture is missing: {claim.get('claim_id')}",
         )
         verified_capture = cast(dict[str, Any], capture)
         require(
-            claim.get("capture_receipt_sha256") == verified_capture["receipt_sha256"],
+            claim.get("capture_receipt_sha256") == verified_capture.get("receipt_sha256"),
             f"claim capture receipt mismatch: {claim.get('claim_id')}",
         )
         require(

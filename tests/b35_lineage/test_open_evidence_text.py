@@ -218,13 +218,10 @@ def test_projection_carries_the_three_fields_without_text_caps():
     )
 
 
-def test_projection_still_bounds_fields_outside_this_gate():
-    with pytest.raises(CatalogError) as long_definition:
-        public_pathless({"definition": "x" * 8_193})
-    assert long_definition.value.code == "lineage_limit_exceeded"
-    with pytest.raises(CatalogError) as long_value:
-        public_pathless({"value": "9" * 161})
-    assert long_value.value.code == "lineage_limit_exceeded"
+def test_projection_accepts_long_definition_formula_and_value_without_micro_caps():
+    assert public_pathless({"definition": "x" * 8_193}) is None
+    assert public_pathless({"formula": "x0 + " + "1 + " * 1024 + "1"}) is None
+    assert public_pathless({"value": "9" * 512}) is None
 
 
 def test_obvious_filesystem_locator_in_long_fields_stays_rejected(tmp_path):

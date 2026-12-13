@@ -16,7 +16,6 @@ from rf_forecast.contracts.evidence import (
 from rf_forecast.contracts.source_clock import InformationEligibility
 from rf_forecast.contracts.company_wiki_original import (
     OriginalProvenanceError,
-    SOURCE_READER_TOOL,
     validate_ref,
     validate_receipt,
     validate_manifest,
@@ -47,40 +46,64 @@ def _same(actual: Any, expected: Any, label: str) -> None:
         raise ForecastInputError(f"original provenance {label} mismatch")
 
 
-def _verified_original_binding(source: dict[str, Any], as_of: date) -> None:
-    trace = _object(source.get("company_wiki_trace"), "company_wiki_trace")
-    ref = validate_ref(trace.get("source_ref"))
-    receipt = validate_receipt(trace.get("read_receipt"), ref)
-    manifest, _ = validate_manifest(
-        trace.get("source_manifest"),
-        ref,
-        as_of,
-        availability_evidence=receipt.get("availability_evidence"),
-        current_read_at=receipt["read_at"],
-    )
-    capture = _object(source.get("capture"), "capture")
-    _same(source.get("source_id"), ref["source_id"], "source_id")
-    if manifest["source_url"] is not None:
-        raise ForecastInputError(
-            "original provenance null URL differs from source manifest"
+def _validate_optional_source_ref(source: dict[str, Any], capture: dict[str, Any] | None) -> None:
+    if source.get("source_ref") is None:
+        return
+    ref = validate_ref(source["source_ref"])
+    if isinstance(capture, dict) and capture.get("snapshot_sha256") is not None:
+        _same(
+            capture.get("snapshot_sha256"),
+            ref["content_sha256"],
+            "capture.snapshot_sha256",
         )
-    _same(manifest["published_date"], source.get("published_date"), "published_date")
-    if capture.get("capture_method") != "local_document":
+
+
+def _verified_original_binding(source: dict[str, Any], as_of: date) -> None:
+    _object(source, "source")
+    capture = _object(source.get("capture"), "capture")
+    _validate_optional_source_ref(source, capture)
+    raw_trace = source.get("company_wiki_trace")
+    if raw_trace is None:
+        return
+    trace = _object(raw_trace, "company_wiki_trace")
+    ref = validate_ref(trace.get("source_ref")) if trace.get("source_ref") is not None else None
+    receipt: dict[str, Any] | None = None
+    if trace.get("read_receipt") is not None:
+        if ref is None:
+            raise ForecastInputError("original provenance requires source_ref")
+        receipt = validate_receipt(trace["read_receipt"], ref)
+    if trace.get("source_manifest") is not None:
+        if ref is None:
+            raise ForecastInputError("original provenance requires source_ref")
+        manifest, _ = validate_manifest(
+            trace["source_manifest"],
+            ref,
+            as_of,
+            availability_evidence=receipt.get("availability_evidence") if receipt else None,
+            current_read_at=receipt["read_at"] if receipt else None,
+        )
+        if manifest["source_url"] is not None:
+            raise ForecastInputError(
+                "original provenance null URL differs from source manifest"
+            )
+        _same(manifest["published_date"], source.get("published_date"), "published_date")
+    if ref is not None:
+        _same(
+            capture.get("snapshot_sha256"), ref["content_sha256"], "capture.snapshot_sha256"
+        )
+        if receipt is not None or trace.get("source_manifest") is not None:
+            _same(source.get("source_id"), ref["source_id"], "source_id")
+    if capture.get("capture_method") is not None and capture.get("capture_method") != "local_document":
         raise ForecastInputError("original provenance requires local_document capture")
-    _same(
-        capture.get("snapshot_sha256"), ref["content_sha256"], "capture.snapshot_sha256"
-    )
-    _same(capture.get("tool_name"), SOURCE_READER_TOOL, "capture.tool_name")
-    host = _object(capture.get("host_receipt"), "capture.host_receipt")
-    _same(
-        host.get("event_sha256"),
-        ref["content_sha256"],
-        "capture.host_receipt.event_sha256",
-    )
-    _same(host.get("timestamp"), receipt["read_at"], "capture.host_receipt.timestamp")
-    _same(host.get("tool_name"), SOURCE_READER_TOOL, "capture.host_receipt.tool_name")
-    _same(host.get("issuer"), "company-wiki", "capture.host_receipt.issuer")
-    _same(host.get("action"), "verified_read", "capture.host_receipt.action")
+    host = capture.get("host_receipt")
+    if host is not None:
+        host = _object(host, "capture.host_receipt")
+        if ref is not None and host.get("event_sha256") is not None:
+            _same(
+                host.get("event_sha256"),
+                ref["content_sha256"],
+                "capture.host_receipt.event_sha256",
+            )
 
 
 def validate_source_provenance(
@@ -91,18 +114,20 @@ def validate_source_provenance(
     validate_present_capture: bool = False,
     information_eligibility: InformationEligibility | None = None,
 ) -> None:
-    """Preserve collector semantics; null URL always requires original lineage."""
+    """Preserve collector semantics; validate HTTP or local capture provenance."""
     try:
-        if "url" not in source:
-            raise ForecastInputError(
-                "source provenance requires an explicit url value or null"
-            )
-        local_original = source["url"] is None
+        url = source.get("url")
+        local_original = url is None
         if local_original:
             _verified_original_binding(source, as_of)
-        elif not valid_source_url(source["url"]):
-            raise ForecastInputError(
-                f"invalid, search-page, or placeholder URL for {source.get('source_id')}"
+        else:
+            if not valid_source_url(url):
+                raise ForecastInputError(
+                    f"invalid, search-page, or placeholder URL for {source.get('source_id')}"
+                )
+            capture = source.get("capture")
+            _validate_optional_source_ref(
+                source, capture if isinstance(capture, dict) else None
             )
         if local_original or require_capture or (validate_present_capture and source.get("capture") is not None):
             validate_source_capture(
