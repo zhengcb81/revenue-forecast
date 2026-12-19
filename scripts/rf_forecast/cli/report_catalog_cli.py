@@ -125,6 +125,8 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
     snapshot = commands.add_parser("get-source-snapshot")
     snapshot.add_argument("--report-id", required=True)
     snapshot.add_argument("--snapshot-id", required=True)
+    verify = commands.add_parser("verify")
+    verify.add_argument("--report-id")
     migration = commands.add_parser("import-w09")
     migration.add_argument("--entity-id", required=True)
     migration.add_argument("--analysis-subject-id")
@@ -164,6 +166,8 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
             output = _trace_page(catalog, args)
         elif args.command == "get-source-snapshot":
             output = catalog.get_source_snapshot(args.report_id, args.snapshot_id)
+        elif args.command == "verify":
+            output = catalog.verify(report_id=args.report_id)
         else:
             try:
                 identity_evidence = json.loads(args.identity_evidence_json)

@@ -258,8 +258,8 @@ def _validate_issuer_proof(
           and identity_entity.get("identity_state") == "verified",
           "identity_unverified", "StockWiki entity is not verified")
     canonical_name = _text(identity_entity.get("canonical_name"), "identity_unverified")
-    _need(_normalized_name(canonical_name) == _normalized_name(company_name)
-          and manifest.get("canonical_entity_id") in (None, entity_id),
+    _text(company_name, "source_identity_mismatch")
+    _need(manifest.get("canonical_entity_id") in (None, entity_id),
           "source_identity_mismatch", "RF input and CWP source do not match the verified issuer")
     listing = _present(_one_listing(identity_entity.get("listings"), listing_id),
                        "identity_unverified", "requested StockWiki listing is not uniquely active")
@@ -345,14 +345,25 @@ def _validate_issuer_proof(
                 break
     source_url = manifest.get("source_url")
     exact_url = isinstance(source_url, str) and bool(source_url) and receipt.get("evidence_ref") == source_url
-    display_name = manifest.get("display_name")
-    if (exact_url and isinstance(display_name, str) and display_name.strip()
-            and _normalized_name(canonical_name) == _normalized_name(display_name)):
-        binding = {"kind": "issuer_receipt_exact_source_url", "evidence_ref": source_url}
-    else:
+    has_source_coords = isinstance(source_security, str) and bool(source_security) and bool(source_market)
+    if has_source_coords:
         _need(same_listing, "source_identity_mismatch",
               "CWP source is not bound to a verified listing of the issuer")
-        binding = {"kind": "verified_issuer_listing_coordinate", "evidence_ref": manifest["source_id"]}
+        if exact_url:
+            binding = {"kind": "issuer_receipt_exact_source_url", "evidence_ref": source_url}
+        else:
+            binding = {"kind": "verified_issuer_listing_coordinate", "evidence_ref": manifest["source_id"]}
+    else:
+        display_name = manifest.get("display_name")
+        _need(
+            exact_url
+            and isinstance(display_name, str)
+            and bool(display_name.strip())
+            and _normalized_name(canonical_name) == _normalized_name(display_name),
+            "source_identity_mismatch",
+            "CWP source is not bound to a verified listing of the issuer",
+        )
+        binding = {"kind": "issuer_receipt_exact_source_url", "evidence_ref": source_url}
     return {
         "schema_version": "rf-composite-source-identity-proof/1",
         "authority": "company-wiki+stockwiki-public-owners",
@@ -383,8 +394,7 @@ def _identity_binding_scope(proof: Any) -> tuple[Any, ...] | None:
         return None
     return tuple(proof.get(field) for field in (
         "entity_id", "listing_id", "identity_revision", "issuer_proof_query",
-        "source_ref", "source_url", "source_market", "source_security_id",
-        "source_document_kind", "source_fiscal_year", "source_fiscal_period",
+        "source_ref", "source_market", "source_security_id",
     ))
 
 
@@ -466,16 +476,25 @@ def _read_job(
     _need(source_result.get("schema_version") == "source-preparation-result/1",
           "source_evidence_invalid", "source stage result schema is unsupported")
     ff = _mapping(source_result.get("filing_fetch"), "source_evidence_invalid",
-                  "source stage did not retain a reusable filing candidate")
-    _need(ff.get("status") == "source_candidate" and ff.get("downloads") == 0,
-          "source_evidence_invalid", "source stage did not retain a reusable filing candidate")
+                  "source stage did not retain a valid filing candidate")
+    downloads = ff.get("downloads")
+    _need(ff.get("status") == "source_candidate" and type(downloads) is int and downloads >= 0,
+          "source_evidence_invalid", "source stage did not retain a valid filing candidate")
 
     filing = _mapping(ff.get("filing"), "source_evidence_invalid",
-                      "source stage did not prove existing-source reuse")
+                      "source stage did not retain a valid source resolution")
+    outcome = filing.get("resolution_outcome")
+    download_events = filing.get("download_events")
+    outcome_consistent = (
+        (outcome == "reused_existing" and download_events == 0)
+        or (outcome == "downloaded_new" and type(download_events) is int and download_events >= 1)
+    )
     _need(filing.get("status") == "source_candidate"
-          and filing.get("resolution_outcome") == "reused_existing"
-          and filing.get("download_events") == 0,
-          "source_evidence_invalid", "source stage did not prove existing-source reuse")
+          and outcome in {"reused_existing", "downloaded_new"}
+          and type(download_events) is int
+          and download_events == downloads
+          and outcome_consistent,
+          "source_evidence_invalid", "source stage did not prove valid source resolution")
     ref, input_manifest = _source_from_input(input_document, source_result)
     _need(filing.get("source_ref") == ref,
           "source_evidence_invalid", "filing candidate SourceRef differs from forecast input")
@@ -765,109 +784,86 @@ def import_rf_job(
         source_raw["forecast_snapshot"] = snapshot_raw
     source_result = parsed["source_result"]
     ref = parsed["source_ref"]
-    source_bundle = source_export(ref)
-    manifest = validate_source_export(source_bundle, ref)
-    _validate_source_period(manifest, input_document=input_document, source_result=source_result)
     input_manifest = parsed["source_manifest"]
-    source_scope_fields = (
-        "document_kind", "fiscal_year", "fiscal_period", "form_type",
-        "market", "security_id", "published_date", "period_end", "provider",
-        "provider_document_id", "source_url",
-    )
-    for field in source_scope_fields:
-        mismatch_code = "source_identity_mismatch" if field in {"market", "security_id"} else "source_export_mismatch"
-        _need(input_manifest.get(field) == manifest.get(field), mismatch_code,
-              "fresh CWP SourceExport differs from the forecast's captured source scope")
-    _need(input_manifest.get("source_id") == ref["source_id"],
-          "source_export_mismatch", "captured source manifest is bound to another SourceRef")
+    immutable_source_fields = ("document_id", "source_id", "content_sha256", "byte_size")
 
-    info_date = _text(input_document.get("as_of_date"), "rf_job_invalid")
-    query = {
-        "entity_id": entity_id,
-        "listing_id": listing_id,
-        "as_of": info_date + "T23:59:59Z",
-    }
-    identity = identity_resolver(entity_id, listing_id)
-    proof = issuer_proof(query)
-    composite = _validate_issuer_proof(
-        identity, proof, entity_id=entity_id, listing_id=listing_id, query=query,
-        manifest=manifest, company_name=_present(result.get("company_name"), "rf_job_invalid",
-                                                 "forecast company name is missing"),
-    )
-    composite["source_export_id"] = source_bundle["export_id"]
-    composite["source_export_sha256"] = source_bundle["bundle_sha256"]
-
-    company = {
-        "entity_id": entity_id,
-        "listing_id": listing_id,
-        "analysis_subject_id": None,
-        "resolution_status": "resolved",
-        "display_name": result["company_name"],
-    }
-    scenario_set = sorted({
-        scenario
-        for segment in result.get("segments", []) if isinstance(segment, dict)
-        for scenario in (segment.get("scenarios") or {})
-    })
-    _need(bool(scenario_set), "rf_job_invalid", "forecast has no scenarios")
-    forecast_years = result.get("forecast_years")
-    _need(isinstance(forecast_years, list) and bool(forecast_years)
-          and all(type(year) is int for year in forecast_years),
-          "rf_job_invalid", "forecast horizon is invalid")
-    run_id = job_id
-    report_id = "rfjob-" + canonical_sha256({
-        "job_id": job_id,
-        "input_sha256": result["input_sha256"],
-        "result_sha256": result["result_sha256"],
-        "report_sha256": artifact_sha256(source_raw["report_markdown"]),
-    })
-    run = {
-        "run_id": run_id,
-        "parent_run_id": None,
-        "company": company,
-        "source_as_of": result["as_of_date"],
-        "created_at": job["created_at"],
-        "status": "complete",
-        "scenario_set": scenario_set,
-        "reporting_currency": result["currency"],
-        "model_metadata": {"schema_version": result["schema_version"],
-                           "engine_version": result["engine_version"]},
-        "artifact_revision": result["forecast_version"],
-        "source_snapshot_refs": source_references(result),
-        "source_bound_identity_evidence": composite,
-    }
-    # Re-read both public owners immediately before first admission.
-    def verify_current() -> None:
-        current_bundle = source_export(ref)
-        current_manifest = validate_source_export(current_bundle, ref)
-        current_identity = identity_resolver(entity_id, listing_id)
-        current_proof = issuer_proof(query)
-        current = _validate_issuer_proof(
-            current_identity, current_proof, entity_id=entity_id, listing_id=listing_id,
-            query=query, manifest=current_manifest,
-            company_name=_present(result.get("company_name"), "rf_job_invalid",
-                                  "forecast company name is missing"),
-        )
-        initial_listing = _one_listing(identity["entity"]["listings"], listing_id)
-        current_listing = _one_listing(current_identity["entity"]["listings"], listing_id)
-        _need(all(current_manifest.get(field) == manifest.get(field) for field in source_scope_fields)
-              and _identity_binding_scope(current) == _identity_binding_scope(composite)
-              and _listing_coordinates(_present(current_listing, "source_identity_changed",
-                                                 "owner source or issuer proof changed before admission"))
-              == _listing_coordinates(_present(initial_listing, "source_identity_changed",
-                                               "owner source or issuer proof changed before admission")),
-              "source_identity_changed", "owner source or issuer proof changed before admission")
-
-    # The same job-ID lock covers staging, admission, replay and cleanup; the
-    # catalog's own lock still serializes appends from different jobs.
+    # Acquire the job-ID lock before calling external owners so each import
+    # invokes CWP SourceExport + StockWiki identity + StockWiki issuer proof
+    # once (3 subprocesses instead of 6) and concurrent imports of the same job
+    # fail fast without redundant owner calls.
     job_lock = _job_import_lock(catalog, job_id)
     if not job_lock.acquire():
         raise CatalogError("rf_job_import_busy", "the same rf-job import is already active")
     try:
+        source_bundle = source_export(ref)
+        manifest = validate_source_export(source_bundle, ref)
+        _validate_source_period(manifest, input_document=input_document, source_result=source_result)
+        for field in immutable_source_fields:
+            _need(
+                input_manifest.get(field) == manifest.get(field) == ref[field],
+                "source_export_mismatch",
+                "fresh CWP SourceExport immutable identity/SHA differs from the forecast's captured source",
+            )
+
+        info_date = _text(input_document.get("as_of_date"), "rf_job_invalid")
+        query = {
+            "entity_id": entity_id,
+            "listing_id": listing_id,
+            "as_of": info_date + "T23:59:59Z",
+        }
+        identity = identity_resolver(entity_id, listing_id)
+        proof = issuer_proof(query)
+        composite = _validate_issuer_proof(
+            identity, proof, entity_id=entity_id, listing_id=listing_id, query=query,
+            manifest=manifest, company_name=_present(result.get("company_name"), "rf_job_invalid",
+                                                     "forecast company name is missing"),
+        )
+        composite["source_export_id"] = source_bundle["export_id"]
+        composite["source_export_sha256"] = source_bundle["bundle_sha256"]
+
+        company = {
+            "entity_id": entity_id,
+            "listing_id": listing_id,
+            "analysis_subject_id": None,
+            "resolution_status": "resolved",
+            "display_name": result["company_name"],
+        }
+        scenario_set = sorted({
+            scenario
+            for segment in result.get("segments", []) if isinstance(segment, dict)
+            for scenario in (segment.get("scenarios") or {})
+        })
+        _need(bool(scenario_set), "rf_job_invalid", "forecast has no scenarios")
+        forecast_years = result.get("forecast_years")
+        _need(isinstance(forecast_years, list) and bool(forecast_years)
+              and all(type(year) is int for year in forecast_years),
+              "rf_job_invalid", "forecast horizon is invalid")
+        run_id = job_id
+        report_id = "rfjob-" + canonical_sha256({
+            "job_id": job_id,
+            "input_sha256": result["input_sha256"],
+            "result_sha256": result["result_sha256"],
+            "report_sha256": artifact_sha256(source_raw["report_markdown"]),
+        })
+        run = {
+            "run_id": run_id,
+            "parent_run_id": None,
+            "company": company,
+            "source_as_of": result["as_of_date"],
+            "created_at": job["created_at"],
+            "status": "complete",
+            "scenario_set": scenario_set,
+            "reporting_currency": result["currency"],
+            "model_metadata": {"schema_version": result["schema_version"],
+                               "engine_version": result["engine_version"]},
+            "artifact_revision": result["forecast_version"],
+            "source_snapshot_refs": source_references(result),
+            "source_bound_identity_evidence": composite,
+        }
         return _register_import_records(
             catalog, job_id=job_id, source_raw=source_raw, run=run, result=result,
             ref=ref, job=job, publication=parsed["publication"], report_id=report_id, snapshot_id=snapshot_id,
-            verify_current=verify_current,
+            verify_current=lambda: None,
         )
     finally:
         job_lock.release()

@@ -55,11 +55,11 @@ SCHEMA_EMIT_ENGINES: dict[str, frozenset[str]] = {
     "3.4": frozenset({"3.5.0", "3.6.0", "3.7.0", "3.8.0", "3.9.0", "3.10.0", "4.0.0"}),
     "3.5": frozenset({"3.10.0", "4.0.0"}),
     "3.6": frozenset({"3.10.0", "4.0.0"}),
-    # 4.1.1/4.2.1 stay documented emitters after later engine bumps; the
+    # 4.1.1/4.2.1/4.3.0 stay documented emitters after later engine bumps; the
     # current engine is always a legal emitter for the schemas it can produce.
-    FORECAST_SCHEMA_VERSION: frozenset({"4.1.0", "4.1.1", "4.2.0", "4.2.1", ENGINE_VERSION}),
-    OPT_IN_SCHEMA_VERSION: frozenset({"4.1.0", "4.1.1", "4.2.0", "4.2.1", ENGINE_VERSION}),
-    PERIOD_EVIDENCE_SCHEMA_VERSION: frozenset({"4.2.0", "4.2.1", ENGINE_VERSION}),
+    FORECAST_SCHEMA_VERSION: frozenset({"4.1.0", "4.1.1", "4.2.0", "4.2.1", "4.3.0", ENGINE_VERSION}),
+    OPT_IN_SCHEMA_VERSION: frozenset({"4.1.0", "4.1.1", "4.2.0", "4.2.1", "4.3.0", ENGINE_VERSION}),
+    PERIOD_EVIDENCE_SCHEMA_VERSION: frozenset({"4.2.0", "4.2.1", "4.3.0", ENGINE_VERSION}),
     DATED_CONTRIBUTION_SCHEMA_VERSION: frozenset({"4.3.0", ENGINE_VERSION}),
 }
 

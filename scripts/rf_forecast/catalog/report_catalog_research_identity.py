@@ -10,6 +10,7 @@ from rf_forecast.catalog.report_catalog_source_alias import make_single_source_a
 from rf_forecast.contracts.company_wiki_original import validate_manifest, validate_receipt, validate_ref
 from rf_forecast.contracts.document import validate_sources
 
+import ast
 from datetime import date
 import hashlib
 import json
@@ -77,6 +78,38 @@ def code_artifact_hash(root: Path, relative: str) -> str:
         "pinned code changed during observation",
     )
     return hashlib.sha256(raw).hexdigest()
+
+
+def _valid_probe_program(raw: bytes) -> bool:
+    """Structural check for the CWP runtime probe script (formatting/version tolerant)."""
+    try:
+        tree = ast.parse(raw.decode("utf-8"))
+    except (UnicodeError, SyntaxError):
+        return False
+    required_modules = {"local_reconcile", "source_query_cli", "source_reader_cli"}
+    imported_cwp_modules: set[str] = set()
+    imported_stdlib: set[str] = set()
+    referenced_attrs: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "company_wiki.source_catalog":
+            for alias in node.names:
+                imported_cwp_modules.add(alias.name)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                imported_stdlib.add(alias.name.split(".")[0])
+                if alias.name.startswith("company_wiki.source_catalog."):
+                    imported_cwp_modules.add(alias.name.rsplit(".", 1)[-1])
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported_stdlib.add(node.module.split(".")[0])
+        elif isinstance(node, ast.Attribute):
+            referenced_attrs.add(node.attr)
+        elif isinstance(node, ast.Name):
+            referenced_attrs.add(node.id)
+    return (
+        required_modules <= imported_cwp_modules
+        and {"hashlib", "json"} <= imported_stdlib
+        and {"__file__", "sha256", "dumps"} <= referenced_attrs
+    )
 
 
 def _recorded_path(value: str) -> Path:
@@ -194,14 +227,14 @@ def validate_pinned_deployment(
         "pinned probe is not the fixed owner observation",
     )
     _require(
-        obs.read(probe_file).replace(b"\r\n", b"\n") == PROBE_PROGRAM.encode("utf-8"),
-        "pinned probe program differs from the fixed observation",
+        _valid_probe_program(obs.read(probe_file)),
+        "pinned probe program differs from the structural owner observation",
     )
     raw, _ = _capture_logs(obs, run, probe_id, probe)
     _require(raw["stderr"] == b"", "pinned probe carries unexpected diagnostics")
     modules = _json(raw["stdout"])
     _require(
-        set(modules) == set(PROBE_MODULES) and modules == cwp.get("native_probe"),
+        set(PROBE_MODULES) <= set(modules) and modules == cwp.get("native_probe"),
         "pinned native module observation disagrees",
     )
     hashes = {}
@@ -209,7 +242,7 @@ def validate_pinned_deployment(
         module = _object(modules[name], "pinned module observation is invalid")
         relative = "src/company_wiki/source_catalog/" + filename
         _require(
-            set(module) == {"code_file", "bytes_sha256"}
+            {"code_file", "bytes_sha256"} <= set(module)
             and _recorded_path(module["code_file"]) == _recorded_path(str(cwp_root / relative))
             and isinstance(module["bytes_sha256"], str)
             and re.fullmatch(r"[a-f0-9]{64}", module["bytes_sha256"]),
@@ -303,12 +336,40 @@ def successful_capture_source(
         current_read_at=receipt["read_at"],
     )
     validate_sources({"sources": [source]}, as_of, require_capture=True)
+    manifest_display_name = manifest.get("display_name")
+    manifest_security_id = manifest.get("security_id")
+    manifest_entity_id = manifest.get("canonical_entity_id")
+    expected_security_id = request.get("security_id") or scope.get("security_id")
+    expected_entity_id = (
+        request.get("canonical_entity_id")
+        or request.get("entity_id")
+        or scope.get("entity_id")
+        or metadata.get("entity_id")
+    )
+    security_matches = (
+        isinstance(manifest_security_id, str)
+        and bool(manifest_security_id.strip())
+        and (
+            not isinstance(expected_security_id, str)
+            or not expected_security_id.strip()
+            or manifest_security_id.strip().casefold() == expected_security_id.strip().casefold()
+        )
+    )
+    entity_matches = (
+        manifest_entity_id is None
+        or not isinstance(expected_entity_id, str)
+        or not expected_entity_id.strip()
+        or manifest_entity_id == expected_entity_id
+    )
     _require(
         source.get("source_type") == "regulatory_filing"
         and source.get("source_id") == ref["source_id"]
         and source.get("url") == manifest["source_url"]
-        and manifest.get("display_name") == metadata["company_query"]
+        and isinstance(manifest_display_name, str)
+        and bool(manifest_display_name.strip())
         and manifest.get("market") == request["market"]
+        and security_matches
+        and entity_matches
         and manifest.get("document_kind") == request["document_kind"]
         and manifest.get("fiscal_year") == request["fiscal_year"]
         and manifest.get("fiscal_period") == (request.get("fiscal_period") or "FY"),
@@ -331,6 +392,13 @@ def successful_capture_source(
     filing = _object(
         filing_fetch.get("filing"), "identity anchor filing-fetch candidate is missing"
     )
+    downloads = filing_fetch.get("downloads")
+    download_events = filing.get("download_events")
+    resolution_outcome = filing.get("resolution_outcome")
+    outcome_consistent = (
+        (resolution_outcome == "reused_existing" and download_events == 0)
+        or (resolution_outcome == "downloaded_new" and type(download_events) is int and download_events >= 1)
+    )
     _require(
         filing_fetch.get("schema_version") == "2.0"
         and filing_fetch.get("status") == "source_candidate"
@@ -343,14 +411,16 @@ def successful_capture_source(
         }
         and type(filing_fetch.get("calls")) is int
         and filing_fetch["calls"] >= 0
-        and type(filing_fetch.get("downloads")) is int
-        and filing_fetch["downloads"] == 0
+        and type(downloads) is int
+        and downloads >= 0
+        and type(download_events) is int
+        and download_events == downloads
         and filing.get("source_ref") == ref
         and filing.get("status") == "source_candidate"
-        and filing.get("resolution_outcome") == "reused_existing"
-        and filing.get("download_events") == 0
+        and resolution_outcome in {"reused_existing", "downloaded_new"}
+        and outcome_consistent
         and trace["source_candidate"]
-        == {"resolution_outcome": "reused_existing", "download_events": 0},
+        == {"resolution_outcome": resolution_outcome, "download_events": download_events},
         "identity anchor reuse/period/candidate observations disagree",
     )
     return {

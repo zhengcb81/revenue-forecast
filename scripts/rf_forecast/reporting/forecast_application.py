@@ -65,7 +65,7 @@ def run_forecast(
             )
     result["result_sha256"] = canonical_sha256(result)
     if mode == "formal":
-        validate_publication_receipt(result)
+        validate_publication_receipt(result, require_current_engine=True)
         # A self-contained validated artifact is usable independently of the
         # rebuildable discovery index. Its owner returns a diagnostic on I/O
         # failure; no history-wide permission or signing requirement is added.

@@ -83,8 +83,15 @@ def validate_retained_attempt(
     source_result = read_artifact_object(raw["source_result"])
     ff = source_result.get("filing_fetch", {})
     filing = ff.get("filing", {}) if isinstance(ff, dict) else {}
+    outcome = filing.get("resolution_outcome") if isinstance(filing, dict) else None
+    download_events = filing.get("download_events") if isinstance(filing, dict) else None
+    outcome_consistent = (
+        (outcome == "reused_existing" and download_events == 0)
+        or (outcome == "downloaded_new" and type(download_events) is int and download_events >= 1)
+    )
     require(source_result.get("schema_version") == "source-preparation-result/1"
           and isinstance(ff, dict) and ff.get("status") == "source_candidate"
-          and isinstance(filing, dict) and filing.get("download_events") == 0
-          and filing.get("resolution_outcome") == "reused_existing",
-          "attempt_unverified", "retained job did not use the existing source")
+          and isinstance(filing, dict)
+          and outcome in {"reused_existing", "downloaded_new"}
+          and outcome_consistent,
+          "attempt_unverified", "retained job did not prove a valid source resolution")

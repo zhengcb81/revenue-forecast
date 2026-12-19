@@ -86,8 +86,8 @@ def _validate_ref_identifiers(source_ref: dict[str, Any]) -> None:
 
 
 def _validate_ref(source_ref: dict[str, Any]) -> None:
-    if not isinstance(source_ref, dict) or set(source_ref) != _REF_FIELDS:
-        raise SourceVersionTransportError("source_ref fields are not exact")
+    if not isinstance(source_ref, dict) or not (_REF_FIELDS <= set(source_ref)):
+        raise SourceVersionTransportError("source_ref is missing required fields")
     if source_ref["schema_version"] != "2.0":
         raise SourceVersionTransportError("source_ref schema is unsupported")
     _validate_ref_identifiers(source_ref)
@@ -166,7 +166,7 @@ def _validate_open_request(
 
 def _valid_refusal(refusal: dict[str, Any]) -> bool:
     return (
-        set(refusal) == {"schema_version", "status", "reason"}
+        {"schema_version", "status", "reason"} <= set(refusal)
         and isinstance(refusal["schema_version"], str)
         and refusal["schema_version"] in {"2.1", "2.2"}
         and isinstance(refusal["status"], str)

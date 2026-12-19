@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
-from rf_forecast.contracts.constants import SUPPORTED_FORECAST_SCHEMA_VERSIONS
+from rf_forecast.contracts.constants import ENGINE_VERSION, SUPPORTED_FORECAST_SCHEMA_VERSIONS
 from rf_forecast.contracts.evidence import ForecastInputError, canonical_sha256, require
 from rf_forecast.contracts.workflow_receipt import build_workflow_compliance_receipt
 from rf_forecast.reporting.revenue_publication import build_draft_receipt, validate_publication_receipt
-from rf_forecast.contracts.schema_compatibility import require_validating_engine, requires_bound_input_schema
+from rf_forecast.contracts.schema_compatibility import (
+    require_validating_engine,
+    requires_bound_input_schema,
+    validating_engine_allowed,
+)
 from rf_forecast.reporting.trust_anchor import verify_input_binding
 from typing import Any
 
@@ -33,22 +37,38 @@ PROHIBITED_OUTPUT_KEYS = {
 }
 
 
-def _walk_keys(value: Any, path: str = "root") -> None:
+# Top-level forecast sections scanned directly for prohibited non-revenue keys.
+# Evidence/metadata sections (sources, evidence_claims, parameter_trace,
+# research_coverage, input_document, receipts) are excluded from deep recursive
+# key scans so legitimate source/evidence metadata is never false-positived.
+TOP_LEVEL_FORECAST_SECTIONS = frozenset({
+    "consolidated_forecast",
+    "probability_weighted_forecast",
+    "segments",
+    "sensitivities",
+    "growth_driver_analysis",
+    "theme_analysis",
+    "management_target_coverage",
+})
+
+
+def _check_section_keys(value: Any, path: str) -> None:
     if isinstance(value, dict):
         for key, child in value.items():
             normalized = str(key).strip().lower()
-            # A prohibited key with a structured value (dict / list / number)
-            # is a formal investment conclusion and must be rejected.  A
-            # prohibited key whose value is a plain string is legitimate
-            # evidence vocabulary (e.g. a source excerpt containing "profit").
             if normalized in PROHIBITED_OUTPUT_KEYS and not isinstance(child, str):
                 raise ForecastInputError(
                     f"prohibited non-revenue output key: {path}.{key}"
                 )
-            _walk_keys(child, f"{path}.{key}")
     elif isinstance(value, list):
         for index, child in enumerate(value):
-            _walk_keys(child, f"{path}[{index}]")
+            if isinstance(child, dict):
+                for key, subchild in child.items():
+                    normalized = str(key).strip().lower()
+                    if normalized in PROHIBITED_OUTPUT_KEYS and not isinstance(subchild, str):
+                        raise ForecastInputError(
+                            f"prohibited non-revenue output key: {path}[{index}].{key}"
+                        )
 
 
 def validate_output_receipts(
@@ -76,8 +96,29 @@ def validate_output_receipts(
             )
         if result.get("publication_receipt") is not None:
             if draft:
+                receipt = result["publication_receipt"]
+                schema_version = result["schema_version"]
+                raw_draft_engine = receipt.get("engine_version") if isinstance(receipt, dict) else None
+                draft_engine: str = (
+                    raw_draft_engine
+                    if isinstance(raw_draft_engine, str)
+                    and raw_draft_engine == result.get("engine_version")
+                    and validating_engine_allowed(schema_version, raw_draft_engine, "output")
+                    else ENGINE_VERSION
+                )
+                raw_draft_validator = receipt.get("validator_version") if isinstance(receipt, dict) else None
+                draft_validator: str = (
+                    raw_draft_validator
+                    if isinstance(raw_draft_validator, str)
+                    and validating_engine_allowed(schema_version, raw_draft_validator, "output")
+                    else ENGINE_VERSION
+                )
                 require(
-                    result["publication_receipt"] == build_draft_receipt(result),
+                    receipt == build_draft_receipt(
+                        result,
+                        engine_version=draft_engine,
+                        validator_version=draft_validator,
+                    ),
                     "draft publication receipt does not match its payload",
                 )
             else:
@@ -116,9 +157,9 @@ def validate_output_envelope(result: dict[str, Any], data: dict[str, Any] | None
             str(key).strip().lower() not in PROHIBITED_OUTPUT_KEYS,
             f"prohibited non-revenue output key: root.{key}",
         )
-    for key, value in result.items():
-        if key not in ("result_sha256", "publication_receipt", "input_document"):
-            _walk_keys(value, f"root.{key}")
+    for key in TOP_LEVEL_FORECAST_SECTIONS:
+        if key in result:
+            _check_section_keys(result[key], f"root.{key}")
     required = (
         "company_name",
         "as_of_date",

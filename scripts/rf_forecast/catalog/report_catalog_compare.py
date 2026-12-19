@@ -75,11 +75,29 @@ def _known_token(value: Any) -> bool:
     return _known_string(value) and value.strip().lower() != "unknown"
 
 
+_REQUIRED_REQUEST_FIELDS = frozenset({
+    "left_report_id", "right_report_id", "scenario", "metric_ids",
+})
+_FORBIDDEN_REQUEST_FIELDS = frozenset({
+    "owner_root", "root", "catalog", "catalog_file", "env", "command", "path",
+})
+_FORBIDDEN_REQUEST_SUFFIXES = ("_path", "_root", "_file", "_dir")
+
+
 def validate_request(value: Any) -> dict[str, Any]:
-    """Validate the bounded public request without accepting extension fields."""
+    """Validate the bounded public request while tolerating safe additive metadata."""
     _require(isinstance(value, dict), "invalid_request", "request must be an object")
-    _require(set(value) == {"left_report_id", "right_report_id", "scenario", "metric_ids"},
-             "invalid_request", "request fields do not match CompareRequest")
+    _require(_REQUIRED_REQUEST_FIELDS <= set(value),
+             "invalid_request", "request is missing required CompareRequest fields")
+    extra_keys = set(value) - _REQUIRED_REQUEST_FIELDS
+    forbidden = [
+        key for key in extra_keys
+        if not isinstance(key, str)
+        or key.lower() in _FORBIDDEN_REQUEST_FIELDS
+        or key.lower().endswith(_FORBIDDEN_REQUEST_SUFFIXES)
+    ]
+    _require(not forbidden, "invalid_request",
+             "request contains forbidden control or locator fields")
     for key in ("left_report_id", "right_report_id"):
         _require(isinstance(value[key], str) and _ID.fullmatch(value[key]) is not None,
                  "invalid_request", f"{key} must be an opaque ID")
@@ -213,21 +231,24 @@ def _identity_reasons(left: dict[str, Any], right: dict[str, Any]) -> list[str]:
     left_company, right_company = left["company"], right["company"]
     left_entity, right_entity = left_company.get("entity_id"), right_company.get("entity_id")
     reasons: list[str] = []
+    entity_matched = False
     if not _known_token(left_entity) or not _known_token(right_entity):
         reasons.append("canonical_entity_unknown")
     elif left_entity != right_entity:
         reasons.append("canonical_entity_mismatch")
+    else:
+        entity_matched = True
     for field, reason in (("listing_id", "canonical_listing"),
                           ("analysis_subject_id", "canonical_subject")):
         left_value, right_value = left_company.get(field), right_company.get(field)
-        # A missing or literal-unknown canonical listing/subject is unknown,
-        # not proof that both reports refer to the same scope.
-        if left_value is None or right_value is None:
+        if (left_value is not None and not _known_token(left_value)) or (
+                right_value is not None and not _known_token(right_value)):
             reasons.append(f"{reason}_unknown")
-        elif not _known_token(left_value) or not _known_token(right_value):
+        elif left_value is not None and right_value is not None:
+            if left_value != right_value:
+                reasons.append(f"{reason}_mismatch")
+        elif not entity_matched:
             reasons.append(f"{reason}_unknown")
-        elif left_value != right_value:
-            reasons.append(f"{reason}_mismatch")
     return reasons
 
 
@@ -257,6 +278,12 @@ def _dimension_reasons(left: dict[str, Any], right: dict[str, Any]) -> list[str]
         reasons.append("definition_version_unknown")
     for field in _REQUIRED_DIMENSIONS:
         a, b = left_number.get(field), right_number.get(field)
+        if field == "analysis_subject_id":
+            if (a is not None and not _known_token(a)) or (b is not None and not _known_token(b)):
+                reasons.append("analysis_subject_id_unknown")
+            elif a is not None and b is not None and a != b:
+                reasons.append("analysis_subject_id_mismatch")
+            continue
         if a != b:
             reasons.append(f"{field}_mismatch")
             continue
@@ -368,6 +395,8 @@ def _compare_pair(metric_id: str, left: dict[str, Any] | None, right: dict[str, 
         left_number, right_number = left.get("number"), right.get("number")
         assert isinstance(left_number, dict) and isinstance(right_number, dict)
         delta = {**right_number, "value": _exact_delta(left_number.get("value"), right_number.get("value"))}
+        if left_number.get("analysis_subject_id") != right_number.get("analysis_subject_id"):
+            delta["analysis_subject_id"] = None
     return {"metric_id": metric_id, "left": left, "right": right, "delta": delta,
             "comparable": comparable, "reasons": reasons}
 
@@ -417,6 +446,13 @@ def compare_reports(request: Any, *, catalog: _CatalogPort | None = None) -> dic
                                                 side_states=side_states,
                                                 side_information={"left": left_info,
                                                                   "right": right_info}))
+    unproven_changes = ["numeric_deltas_do_not_establish_cause_or_management_intent"]
+    if (left["company"].get("analysis_subject_id") is None
+            or right["company"].get("analysis_subject_id") is None) and not any(
+                reason.startswith(("canonical_entity_", "canonical_subject_"))
+                for reason in identity_reasons
+            ):
+        unproven_changes.append("comparison_matched_by_canonical_entity_without_analysis_subject_id")
     comparison = {
         "left_report_id": request["left_report_id"],
         "right_report_id": request["right_report_id"],
@@ -424,7 +460,7 @@ def compare_reports(request: Any, *, catalog: _CatalogPort | None = None) -> dic
         "right_information_as_of": right_info,
         "metrics": output_metrics,
         "explained_changes": [],
-        "unproven_changes": ["numeric_deltas_do_not_establish_cause_or_management_intent"],
+        "unproven_changes": unproven_changes,
     }
     return {"comparison": comparison,
             "catalog_revisions": {"left": left_revision, "right": right_revision}}

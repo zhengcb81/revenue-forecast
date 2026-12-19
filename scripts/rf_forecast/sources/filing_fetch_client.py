@@ -217,11 +217,12 @@ def _configured_root(config_path: Path | None) -> Path:
             error_code="config_error",
             retryable=False,
         )
-    if set(payload) != {"schema_version", "filing_fetch_root"}:
+    required_fields = {"schema_version", "filing_fetch_root"}
+    forbidden_fields = {"allowed_handle_roots", "allowed_roots"}
+    if not (required_fields <= set(payload)) or (set(payload) & forbidden_fields):
         raise _ClientError(
-            "filing-fetch config must contain exactly schema_version/"
-            "filing_fetch_root (FC-1202: no independent allowlist, no "
-            "implicit location)",
+            "filing-fetch config must contain required schema_version/"
+            "filing_fetch_root without forbidden allowlist keys (FC-1202)",
             error_code="config_error",
             retryable=False,
         )

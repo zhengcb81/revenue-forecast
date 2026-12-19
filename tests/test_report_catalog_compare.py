@@ -178,8 +178,8 @@ def test_known_dimension_mismatch_is_not_converted(field: str, left_value: Any,
     assert row["comparable"] is False and row["delta"] is None and reason in row["reasons"]
 
 
-def test_unknown_canonical_identity_prevents_comparison_even_when_both_null():
-    company = {"entity_id": "ENT-1", "listing_id": None, "analysis_subject_id": None,
+def test_unknown_canonical_entity_prevents_comparison_even_when_both_null():
+    company = {"entity_id": None, "listing_id": None, "analysis_subject_id": None,
                "resolution_status": "resolved", "display_name": "Example Co"}
     left = side("R-OLD", company=company, metrics=[metric("R-OLD", "RUN-R-OLD", 2025, "10",
                                                                analysis_subject_id=None)])
@@ -187,8 +187,57 @@ def test_unknown_canonical_identity_prevents_comparison_even_when_both_null():
                                                                analysis_subject_id=None)])
     row = compare_reports(request(), catalog=FakeCatalog(left, right))["comparison"]["metrics"][0]
     assert not row["comparable"] and row["delta"] is None
+    assert "canonical_entity_unknown" in row["reasons"]
     assert "canonical_listing_unknown" in row["reasons"]
     assert "canonical_subject_unknown" in row["reasons"]
+
+
+def test_matching_entity_id_with_null_analysis_subject_id_returns_real_delta():
+    company = {"entity_id": "ENT-1", "listing_id": "LST-1", "analysis_subject_id": None,
+               "resolution_status": "resolved", "display_name": "药明康德"}
+    other_name_company = {**company, "display_name": "无锡药明康德新药开发股份有限公司"}
+    left = side("R-OLD", company=company, metrics=[metric("R-OLD", "RUN-R-OLD", 2025, "10.500000",
+                                                               analysis_subject_id=None)])
+    right = side("R-NEW", company=other_name_company, metrics=[metric("R-NEW", "RUN-R-NEW", 2025, "12.750000",
+                                                                          analysis_subject_id=None)])
+    result = compare_reports(request(), catalog=FakeCatalog(left, right))
+    comparison = result["comparison"]
+    assert set(comparison) == {
+        "left_report_id", "right_report_id", "left_information_as_of",
+        "right_information_as_of", "metrics", "explained_changes", "unproven_changes",
+    }
+    row = comparison["metrics"][0]
+    assert row["comparable"] is True
+    assert row["reasons"] == []
+    assert row["delta"]["value"] == "2.250000"
+    assert row["delta"]["analysis_subject_id"] is None
+    assert "comparison_matched_by_canonical_entity_without_analysis_subject_id" in comparison["unproven_changes"]
+
+
+def test_asymmetric_null_and_known_subject_on_same_entity_computes_delta():
+    left_company = {"entity_id": "ENT-1", "listing_id": "LST-1", "analysis_subject_id": None,
+                    "resolution_status": "resolved", "display_name": "Example Co"}
+    right_company = {"entity_id": "ENT-1", "listing_id": "LST-1", "analysis_subject_id": "SUBJ-1",
+                     "resolution_status": "resolved", "display_name": "Example Co"}
+    left = side("R-OLD", company=left_company, metrics=[metric("R-OLD", "RUN-R-OLD", 2025, "10",
+                                                                    analysis_subject_id=None)])
+    right = side("R-NEW", company=right_company, metrics=[metric("R-NEW", "RUN-R-NEW", 2025, "15",
+                                                                      analysis_subject_id="SUBJ-1")])
+    row = compare_reports(request(), catalog=FakeCatalog(left, right))["comparison"]["metrics"][0]
+    assert row["comparable"] is True
+    assert row["reasons"] == []
+    assert row["delta"]["value"] == "5"
+    assert row["delta"]["analysis_subject_id"] is None
+
+
+def test_additive_safe_request_fields_tolerated_while_locator_fields_refused():
+    req = request(request_id="req-001", client_version="2.0")
+    result = compare_reports(req, catalog=FakeCatalog(side("R-OLD"), side("R-NEW")))
+    assert result["comparison"]["metrics"][0]["comparable"] is True
+    for bad_field in ("owner_root", "catalog_file", "custom_path", "extra_root"):
+        with pytest.raises(CompareError) as err:
+            compare_reports(request(**{bad_field: "x"}), catalog=FakeCatalog(side("R-OLD"), side("R-NEW")))
+        assert err.value.code == "invalid_request"
 
 
 def test_unresolved_company_identity_is_incompatible_not_comparable():

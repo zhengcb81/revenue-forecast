@@ -45,8 +45,8 @@ class FilesystemCatalogRepository:
         return self.__seals[report_id]
 
     def _read_publication_seal(self, report: dict) -> dict | None:
-        runs, _, _, _ = self.__journal.registered_snapshot()
-        run = _registered_run(runs.get(report["run_id"]))
+        raw_run, _ = self.__journal.get_run_record(report["run_id"])
+        run = _registered_run(raw_run)
         ref = run.get("source_evidence")
         if not isinstance(ref, dict) or set(ref) != {"relative_path", "bytes_sha256"}:
             return None

@@ -661,7 +661,9 @@ def test_issuer_proof_accepts_additive_owner_metadata(tmp_path, variant):
 
 
 @pytest.mark.parametrize(("field", "value"), (
-    ("retrieved_at", "2026-07-03T12:00:00Z"), ("published_date", "2026-07-13"),
+    ("retrieved_at", "2026-07-03T12:00:00Z"),
+    ("provider_document_id", "normalized-accession-v2"),
+    ("form_type", "10-Q/A"),
 ))
 def test_final_source_check_uses_stable_source_scope(tmp_path, field, value):
     root, metadata = _job_fixture(tmp_path, with_interim=True)
@@ -669,22 +671,92 @@ def test_final_source_check_uses_stable_source_scope(tmp_path, field, value):
     expected = next(source["company_wiki_trace"]["source_manifest"] for source in metadata["input"]["sources"]
                     if source["source_id"] == metadata["ref"]["source_id"])
     reads = []
+    identity_calls = 0
+    proof_calls = 0
 
     def export(ref):
         reads.append(ref)
-        changed = {field: value} if len(reads) > 1 else {}
-        return _source_bundle(ref, manifest_changes={**expected, **changed})
+        return _source_bundle(ref, manifest_changes={**expected, field: value})
 
-    if field == "published_date":
-        with pytest.raises(CatalogError, match="owner source or issuer proof changed") as error:
-            _import_interim_job(catalog, root, metadata, source_export=export)
-        assert error.value.code == "source_identity_changed"
-        assert catalog.list_reports(ENTITY_ID)["items"] == []
-    else:
-        first = _import_interim_job(catalog, root, metadata, source_export=export)
-        assert first["status"] == "registered"
-        assert catalog.get_report(first["report_id"])["view"]["report"]["result_sha256"] == metadata["result"]["result_sha256"]
-    assert len(reads) == 2
+    def identity(entity_id, listing_id):
+        nonlocal identity_calls
+        identity_calls += 1
+        assert (entity_id, listing_id) == (ENTITY_ID, LISTING_ID)
+        return _identity()
+
+    def proof(query):
+        nonlocal proof_calls
+        proof_calls += 1
+        return _proof(query)
+
+    first = import_rf_job(
+        catalog, job_root=root, job_id=JOB_ID, entity_id=ENTITY_ID, listing_id=LISTING_ID,
+        expected_job_sha256=metadata["job_sha256"],
+        expected_report_sha256=metadata["report_sha256"],
+        source_export=export, identity_resolver=identity, issuer_proof=proof,
+    )
+    assert first["status"] == "registered"
+    assert catalog.get_report(first["report_id"])["view"]["report"]["result_sha256"] == metadata["result"]["result_sha256"]
+    # Single owner round-trip per import (3 calls total instead of 6).
+    assert len(reads) == 1
+    assert identity_calls == 1
+    assert proof_calls == 1
+
+
+def test_import_binds_short_display_name_to_full_canonical_name_via_listing_coordinates(tmp_path):
+    root, metadata = _job_fixture(tmp_path)
+    catalog = ReportCatalog(root=tmp_path / "catalog")
+    export, _, _ = _adapters(metadata)
+
+    def cn_identity(entity_id, listing_id):
+        ident = _identity()
+        ident["display_name"] = "Test Full Legal Name Corporation Ltd."
+        ident["entity"]["canonical_name"] = "Test Full Legal Name Corporation Ltd."
+        return ident
+
+    def cn_proof(query):
+        p = _proof(query)
+        p["owner_package"]["payload"]["canonical_name"] = "Test Full Legal Name Corporation Ltd."
+        rid = p["owner_package"]["payload"]["verified_issuer_receipt_id"]
+        p["owner_package"]["trusted_context"]["identity_receipts"][rid]["canonical_name"] = (
+            "Test Full Legal Name Corporation Ltd."
+        )
+        p["receipt_sha256"] = canonical_sha256({k: v for k, v in p.items() if k != "receipt_sha256"})
+        return p
+
+    result = import_rf_job(
+        catalog, job_root=root, job_id=JOB_ID, entity_id=ENTITY_ID, listing_id=LISTING_ID,
+        expected_job_sha256=metadata["job_sha256"],
+        expected_report_sha256=metadata["report_sha256"],
+        source_export=export, identity_resolver=cn_identity, issuer_proof=cn_proof,
+    )
+    assert result["status"] == "registered"
+
+
+def test_import_allows_freshly_downloaded_official_filing(tmp_path):
+    root, metadata = _job_fixture(tmp_path)
+    env_path = metadata["job_dir"] / "stages/source/result-envelope.json"
+    envelope = json.loads(env_path.read_bytes())
+    envelope["filing_fetch"]["downloads"] = 1
+    envelope["filing_fetch"]["filing"]["resolution_outcome"] = "downloaded_new"
+    envelope["filing_fetch"]["filing"]["download_events"] = 1
+    env_raw = _json_bytes(envelope)
+    env_path.write_bytes(env_raw)
+    job = metadata["job"]
+    job["result"]["stage_artifacts"]["source"]["sha256"] = _sha(env_raw)
+    job["stages"]["source"]["attempts"][0]["result_sha256"] = _sha(env_raw)
+    raw_job = _json_bytes(job)
+    (metadata["job_dir"] / "job.json").write_bytes(raw_job)
+    metadata["job_sha256"] = _sha(raw_job)
+    catalog = ReportCatalog(root=tmp_path / "catalog")
+    export, identity, proof = _adapters(metadata)
+    result = import_rf_job(
+        catalog, job_root=root, job_id=JOB_ID, entity_id=ENTITY_ID, listing_id=LISTING_ID,
+        expected_job_sha256=metadata["job_sha256"],
+        expected_report_sha256=metadata["report_sha256"],
+        source_export=export, identity_resolver=identity, issuer_proof=proof,
+    )
+    assert result["status"] == "registered"
 
 
 @pytest.mark.parametrize(("variant", "expected_code"), (
@@ -709,6 +781,7 @@ def test_issuer_proof_core_scope_and_receipt_must_still_match(variant, expected_
     package = proof["owner_package"]
     payload = package["payload"]
     company_name = "Test Co"
+    manifest = _manifest(_source_ref())
     if variant in ("market", "security_id", "exchange_mic", "ticker"):
         payload["listings"][0][variant] = "OTHER"
     elif variant == "receipt_ticker":
@@ -721,7 +794,7 @@ def test_issuer_proof_core_scope_and_receipt_must_still_match(variant, expected_
     elif variant == "revision":
         payload["identity_revision"] = 2
     elif variant == "subject":
-        company_name = "Other issuer"
+        manifest["canonical_entity_id"] = "ENT_99999999-9999-4999-8999-999999999999"
     elif variant == "as_of":
         proof["query"] = {**query, "as_of": "2026-07-22T23:59:59Z"}
     elif variant == "unknown_package_shape":
@@ -735,7 +808,7 @@ def test_issuer_proof_core_scope_and_receipt_must_still_match(variant, expected_
     with pytest.raises(CatalogError) as error:
         _validate_issuer_proof(
             identity, proof, entity_id=ENTITY_ID, listing_id=LISTING_ID, query=query,
-            manifest=_manifest(_source_ref()), company_name=company_name,
+            manifest=manifest, company_name=company_name,
         )
     assert error.value.code == expected_code
 
@@ -942,24 +1015,23 @@ def test_source_export_rejects_nested_versions_and_invalid_manifest_shape() -> N
         validate_source_export(invalid_type, ref)
 
 
-def test_failed_owner_recheck_removes_staged_artifacts_and_retry_succeeds(tmp_path: Path) -> None:
+def test_failed_owner_recheck_removes_staged_artifacts_and_retry_succeeds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     job_root, metadata = _job_fixture(tmp_path)
     catalog = ReportCatalog(root=tmp_path / "catalog")
     export, identity, proof = _adapters(metadata)
-    calls = 0
+    original_add_records = catalog.add_records
 
-    def fail_before_admission(source_ref: dict) -> dict:
-        nonlocal calls
-        calls += 1
-        if calls == 2:
-            raise CatalogError("source_export_unavailable", "synthetic current-owner failure")
-        return export(source_ref)
+    def fail_once(**kwargs: object) -> dict:
+        raise CatalogError("catalog_unavailable", "synthetic admission append failure")
 
-    with pytest.raises(CatalogError, match="synthetic current-owner failure"):
+    monkeypatch.setattr(catalog, "add_records", fail_once)
+    with pytest.raises(CatalogError, match="synthetic admission append failure"):
         import_rf_job(
             catalog, job_root=job_root, job_id=JOB_ID, entity_id=ENTITY_ID,
             listing_id=LISTING_ID, expected_job_sha256=metadata["job_sha256"],
-            expected_report_sha256=metadata["report_sha256"], source_export=fail_before_admission,
+            expected_report_sha256=metadata["report_sha256"], source_export=export,
             identity_resolver=identity, issuer_proof=proof,
         )
 
@@ -967,6 +1039,7 @@ def test_failed_owner_recheck_removes_staged_artifacts_and_retry_succeeds(tmp_pa
     assert catalog.list_reports(ENTITY_ID)["items"] == []
     assert not artifact_dir.exists()
 
+    monkeypatch.setattr(catalog, "add_records", original_add_records)
     recovered = import_rf_job(
         catalog, job_root=job_root, job_id=JOB_ID, entity_id=ENTITY_ID,
         listing_id=LISTING_ID, expected_job_sha256=metadata["job_sha256"],

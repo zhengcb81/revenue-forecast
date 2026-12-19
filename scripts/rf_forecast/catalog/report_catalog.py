@@ -23,7 +23,7 @@ import re
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, TypeVar
 
 from rf_forecast.contracts.constants import MONETARY_DIMENSIONS
 from rf_forecast.reporting.forecast_output_validation import validate_published_forecast
@@ -75,6 +75,7 @@ from rf_forecast.engine.research.input_quantities import (
 from rf_forecast.common.settings import ENV_REPORT_CATALOG
 from rf_forecast.contracts.schema_compatibility import validating_engine_allowed
 
+_T = TypeVar("_T")
 ENV_CATALOG = ENV_REPORT_CATALOG
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -110,6 +111,10 @@ class ReportCatalog:
         self.__artifacts = CatalogArtifactStore(self.root)
         self.__journal = CatalogJournal(self.file)
 
+    @property
+    def index_file(self) -> Path:
+        return self.__journal.index_file
+
     def artifact_ref(self, path: Path) -> dict[str, Any]:
         return self.__artifacts.bind(path)
 
@@ -130,7 +135,59 @@ class ReportCatalog:
         return self.__artifacts.read_json(ref)
 
 
-    def verify_report_evidence(self, record: dict[str, Any]) -> dict[str, Any]:
+    @staticmethod
+    def _check_report_company_identity(result: dict[str, Any], record: dict[str, Any]) -> None:
+        company = record.get("company")
+        _require(isinstance(company, dict), "artifact_identity_mismatch", "report company identity missing")
+        assert isinstance(company, dict)
+        result_name = result.get("company_name")
+        display_name = company.get("display_name")
+        _require(
+            isinstance(result_name, str) and bool(result_name.strip())
+            and isinstance(display_name, str) and bool(display_name.strip()),
+            "artifact_identity_mismatch", "report company identity changed",
+        )
+        entity_id = company.get("entity_id")
+        if (
+            isinstance(entity_id, str)
+            and bool(entity_id.strip())
+            and entity_id != "PENDING"
+            and company.get("resolution_status") == "resolved"
+        ):
+            embedded_entity = result.get("entity_id")
+            _require(
+                embedded_entity is None or embedded_entity == entity_id,
+                "artifact_identity_mismatch", "report canonical entity identity changed",
+            )
+            sources = result.get("sources")
+            if isinstance(sources, list):
+                for source in sources:
+                    if not isinstance(source, dict):
+                        continue
+                    trace = source.get("company_wiki_trace")
+                    manifest = trace.get("source_manifest") if isinstance(trace, dict) else None
+                    if isinstance(manifest, dict):
+                        source_entity = manifest.get("canonical_entity_id")
+                        if (
+                            isinstance(source_entity, str)
+                            and source_entity.startswith("ENT_")
+                            and entity_id.startswith("ENT_")
+                        ):
+                            _require(
+                                source_entity == entity_id,
+                                "artifact_identity_mismatch", "report source canonical entity identity changed",
+                            )
+            return
+        _require(result_name == display_name,
+                 "artifact_identity_mismatch", "report company identity changed")
+
+    def _read_report_artifact(self, record: dict[str, Any]) -> dict[str, Any]:
+        """Fast verified read of an already-admitted forecast artifact.
+
+        Verifies path confinement, byte SHA-256, schema/engine compatibility,
+        monetary dimensions, canonical company identity, and embedded hashes
+        without re-running the full forecast engine on every read.
+        """
         result = self.__artifacts.read_json(record["forecast_artifact"])
         _require(result.get("schema_version") == record.get("schema_version"),
                  "artifact_schema_mismatch", "report emitting schema changed")
@@ -146,8 +203,7 @@ class ReportCatalog:
                  record["reporting_scale"] == frozen_scale,
                  "artifact_scale_mismatch",
                  "catalog scale differs from the frozen report monetary unit")
-        _require(result.get("company_name") == record.get("company", {}).get("display_name"),
-                 "artifact_identity_mismatch", "report company identity changed")
+        self._check_report_company_identity(result, record)
         _require(result.get("as_of_date") == record.get("information_as_of"),
                  "artifact_identity_mismatch", "report information date changed")
         _require(result.get("input_sha256") == record.get("input_sha256") and
@@ -156,6 +212,11 @@ class ReportCatalog:
         if record.get("status") in {"validated", "published"}:
             _require(validating_engine_allowed(record["schema_version"], record["engine_version"], "output"),
                      "schema_incompatible", "emitting schema and engine are incompatible")
+        return result
+
+    def verify_report_evidence(self, record: dict[str, Any]) -> dict[str, Any]:
+        result = self._read_report_artifact(record)
+        if record.get("status") in {"validated", "published"}:
             source_input = self.__artifacts.read_json(record["input_artifact"])
             _require(canonical_sha256(source_input) == record["input_sha256"],
                      "artifact_sha_mismatch", "bound input SHA changed")
@@ -301,7 +362,8 @@ class ReportCatalog:
         payload = {"schema_version": SCHEMA_VERSION, "registered_at": _utc_now(),
                    "runs": runs, "attempts": attempts, "reports": reports,
                    "prev_line_sha256": entries[-1]["line_sha256"] if entries else None}
-        line = {**payload, "line_sha256": canonical_sha256(payload)}
+        line_sha = canonical_sha256(payload)
+        line = {**payload, "line_sha256": line_sha}
         serialized = json.dumps(line, ensure_ascii=False, sort_keys=True, allow_nan=False) + "\n"
         try:
             separator = b"\n" if previous_bytes and not previous_bytes.endswith(b"\n") else b""
@@ -309,7 +371,10 @@ class ReportCatalog:
                                before_replace=before_append)
         except OSError as exc:
             raise CatalogError("catalog_unavailable", "catalog append failed") from exc
-        return {"schema_version": SCHEMA_VERSION, "catalog_revision": line["line_sha256"],
+        self.__journal.sync_index_from_snapshot(
+            next_runs, next_attempts, next_reports, line_sha,
+        )
+        return {"schema_version": SCHEMA_VERSION, "catalog_revision": line_sha,
                 "registered": {"runs": [r["run_id"] for r in runs],
                                "attempts": [a["attempt_id"] for a in attempts],
                                "reports": [r["report_id"] for r in reports]}}
@@ -323,8 +388,8 @@ class ReportCatalog:
                 "reason_codes": reasons or [], "capabilities": ["read", "exact_report", "calculation"]}
 
     @staticmethod
-    def _page(items: list[dict], revision: str, *, cursor: str | None,
-              limit: int, filter_key: str) -> tuple[list[dict], dict]:
+    def _page(items: list[_T], revision: str, *, cursor: str | None,
+              limit: int, filter_key: str) -> tuple[list[_T], dict]:
         _require(1 <= limit <= 100, "invalid_limit", "limit must be 1..100")
         offset = 0
         if cursor:
@@ -353,28 +418,30 @@ class ReportCatalog:
                 ("attempt_id", "status", "started_at", "ended_at", "report_ids", "error_code")}
 
     def get_attempt(self, run_id: str, attempt_id: str) -> dict:
-        runs, attempts, reports, revision = self.__journal.registered_snapshot()
-        key = (clean_id(run_id, "run_id"), clean_id(attempt_id, "attempt_id"))
-        _require(key in attempts, "not_found", "attempt ID is not registered")
-        attempt = attempts[key]
-        self.verify_attempt_evidence(attempt)
-        linked = sorted(r["report_id"] for r in reports.values()
-                        if r.get("run_id") == run_id and r.get("attempt_id") == attempt_id)
+        clean_run_id = clean_id(run_id, "run_id")
+        clean_attempt_id = clean_id(attempt_id, "attempt_id")
+        attempt, linked, revision = self.__journal.get_attempt_bundle(clean_run_id, clean_attempt_id)
+        _require(attempt is not None, "not_found", "attempt ID is not registered")
+        assert attempt is not None
         _require(linked == sorted(attempt.get("report_ids", [])), "catalog_corrupt",
                  "attempt report IDs disagree with catalog")
         output = {"schema_version": SCHEMA_VERSION, "catalog_revision": revision,
-                  "run_id": run_id, "attempt": self._public_attempt(attempt)}
+                  "run_id": clean_run_id, "attempt": self._public_attempt(attempt)}
         assert_pathless(output)
         return output
 
-    def _run_view(self, run: dict, attempts: dict, reports: dict, revision: str) -> dict:
+    def _run_view_bundle(
+        self,
+        run: dict,
+        run_attempts: list[dict],
+        linked_reports: dict[str, list[str]],
+        revision: str,
+    ) -> dict:
         run_id = run["run_id"]
-        rows = [self._public_attempt(a) for (rid, _), a in attempts.items() if rid == run_id]
+        rows = [self._public_attempt(a) for a in run_attempts]
         rows.sort(key=lambda row: (row.get("started_at") or "", row["attempt_id"]))
         for row in rows:
-            self.verify_attempt_evidence(attempts[(run_id, row["attempt_id"])])
-            actual = sorted(r["report_id"] for r in reports.values() if
-                            r.get("run_id") == run_id and r.get("attempt_id") == row["attempt_id"])
+            actual = linked_reports.get(row["attempt_id"], [])
             _require(actual == sorted(row.get("report_ids", [])), "catalog_corrupt",
                      "attempt report IDs disagree with catalog")
         public = {key: run.get(key) for key in ("run_id", "parent_run_id", "company", "source_as_of",
@@ -386,11 +453,12 @@ class ReportCatalog:
         return public
 
     def get_run(self, run_id: str) -> dict:
-        runs, attempts, reports, revision = self.__journal.registered_snapshot()
         key = clean_id(run_id, "run_id")
-        _require(key in runs, "not_found", "run ID is not registered")
+        run, run_attempts, linked_reports, revision = self.__journal.get_run_bundle(key)
+        _require(run is not None, "not_found", "run ID is not registered")
+        assert run is not None
         output = {"schema_version": SCHEMA_VERSION, "catalog_revision": revision,
-                  "run": self._run_view(runs[key], attempts, reports, revision)}
+                  "run": self._run_view_bundle(run, run_attempts, linked_reports, revision)}
         assert_pathless(output)
         return output
 
@@ -398,17 +466,22 @@ class ReportCatalog:
                   information_as_of: str | None = None, cursor: str | None = None,
                   limit: int = 50) -> dict:
         clean_id(entity_id, "entity_id")
-        runs, attempts, reports, revision = self.__journal.registered_snapshot()
-        rows = [self._run_view(run, attempts, reports, revision) for run in runs.values()
-                if run["company"]["entity_id"] == entity_id and
-                (analysis_subject_id is None or run["company"].get("analysis_subject_id") == analysis_subject_id) and
-                (information_as_of is None or run["source_as_of"] == information_as_of)]
-        rows.sort(key=lambda row: (row["created_at"], row["run_id"]), reverse=True)
+        bundles, revision = self.__journal.query_runs(
+            entity_id,
+            analysis_subject_id=analysis_subject_id,
+            information_as_of=information_as_of,
+        )
         filter_key = canonical_sha256([entity_id, analysis_subject_id, information_as_of])
-        selected, page = self._page(rows, revision, cursor=cursor, limit=limit, filter_key=filter_key)
+        selected_bundles, page = self._page(
+            bundles, revision, cursor=cursor, limit=limit, filter_key=filter_key,
+        )
+        selected = [
+            self._run_view_bundle(run, run_attempts, linked_reports, revision)
+            for run, run_attempts, linked_reports in selected_bundles
+        ]
         output = {"schema_version": SCHEMA_VERSION, "catalog_revision": revision,
                   "items": selected, "page": page,
-                  "snapshot": self._snapshot(revision, state="available" if rows else "empty")}
+                  "snapshot": self._snapshot(revision, state="available" if bundles else "empty")}
         assert_pathless(output)
         return output
 
@@ -424,14 +497,11 @@ class ReportCatalog:
                      information_as_of: str | None = None, cursor: str | None = None,
                      limit: int = 50) -> dict:
         clean_id(entity_id, "entity_id")
-        _, _, reports, revision = self.__journal.registered_snapshot()
-        rows = [report for report in reports.values()
-                if report["company"]["entity_id"] == entity_id and
-                (analysis_subject_id is None or report["company"].get("analysis_subject_id") == analysis_subject_id) and
-                (information_as_of is None or report["information_as_of"] == information_as_of)]
-        rows.sort(key=lambda row: (row["created_at"], row["report_id"]), reverse=True)
-        for row in rows:
-            self.__artifacts.read_bytes(row["forecast_artifact"])
+        rows, revision = self.__journal.query_reports(
+            entity_id,
+            analysis_subject_id=analysis_subject_id,
+            information_as_of=information_as_of,
+        )
         selected, page = self._page(rows, revision, cursor=cursor, limit=limit,
                                     filter_key=canonical_sha256([entity_id, analysis_subject_id, information_as_of]))
         latest = next((row["report_id"] for row in rows if row["status"] in {"validated", "published"}), None)
@@ -444,15 +514,51 @@ class ReportCatalog:
         return output
 
     def _report_record(self, report_id: str) -> tuple[dict, str]:
-        _, _, reports, revision = self.__journal.registered_snapshot()
         key = clean_id(report_id, "report_id")
-        _require(key in reports, "not_found", "report ID is not registered")
-        return reports[key], revision
+        record, revision = self.__journal.get_report_record(key)
+        _require(record is not None, "not_found", "report ID is not registered")
+        assert record is not None
+        return record, revision
 
     def _exact_report(self, report_id: str) -> tuple[dict, dict, str]:
         record, revision = self._report_record(report_id)
-        result = self.verify_report_evidence(record)
+        result = self._read_report_artifact(record)
         return record, result, revision
+
+    def verify(self, *, report_id: str | None = None) -> dict[str, Any]:
+        """Explicit full audit: cryptographic hash-chain replay + strong forecast validation."""
+        runs, attempts, reports, revision = self.__journal.verify_journal()
+        if report_id is not None:
+            key = clean_id(report_id, "report_id")
+            _require(key in reports, "not_found", "report ID is not registered")
+            record = reports[key]
+            attempt_key = (record["run_id"], record["attempt_id"])
+            self.verify_attempt_evidence(attempts[attempt_key])
+            self.verify_report_evidence(record)
+            output = {
+                "schema_version": SCHEMA_VERSION,
+                "catalog_revision": revision,
+                "status": "verified",
+                "verified_runs": 1,
+                "verified_attempts": 1,
+                "verified_reports": 1,
+            }
+            assert_pathless(output)
+            return output
+        for attempt in attempts.values():
+            self.verify_attempt_evidence(attempt)
+        for record in reports.values():
+            self.verify_report_evidence(record)
+        output = {
+            "schema_version": SCHEMA_VERSION,
+            "catalog_revision": revision,
+            "status": "verified",
+            "verified_runs": len(runs),
+            "verified_attempts": len(attempts),
+            "verified_reports": len(reports),
+        }
+        assert_pathless(output)
+        return output
 
     def get_forecast_snapshot(self, report_id: str) -> dict:
         """Return verified frozen model anchors without its owner-local input."""
@@ -595,12 +701,16 @@ class ReportCatalog:
 
     def get_calculation_trace(self, report_id: str, node_id: str) -> dict:
         record, result, revision = self._exact_report(report_id)
+        if record.get("input_artifact") is not None:
+            self.__artifacts.read_bytes(record["input_artifact"])
         return {"schema_version": SCHEMA_VERSION, "catalog_revision": revision,
                 "trace": get_calculation_trace(
                     FilesystemCatalogRepository(self.root, self.__artifacts, self.__journal), record, result, revision, node_id)}
 
     def get_source_snapshot(self, report_id: str, snapshot_id: str) -> dict:
         record, result, revision = self._exact_report(report_id)
+        if record.get("input_artifact") is not None:
+            self.__artifacts.read_bytes(record["input_artifact"])
         return {"schema_version": SCHEMA_VERSION, "catalog_revision": revision,
                 "source_snapshot": get_source_snapshot(
                     FilesystemCatalogRepository(self.root, self.__artifacts, self.__journal), record, result, snapshot_id)}

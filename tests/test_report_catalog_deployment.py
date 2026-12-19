@@ -359,7 +359,7 @@ def test_every_command_is_classified_as_read_only_or_write():
     assert READ_ONLY_COMMANDS == {"list-runs", "list-reports", "get-run", "get-report",
                                    "get-model", "get-attempt", "get-calculation",
                                    "get-calculation-trace", "get-calculation-trace-page",
-                                   "get-source-snapshot", "get-forecast-snapshot"}
+                                   "get-source-snapshot", "get-forecast-snapshot", "verify"}
     assert not READ_ONLY_COMMANDS & WRITE_COMMANDS
 
 

@@ -261,8 +261,8 @@ def test_anchor_counterexamples_refuse_before_catalog(root_case, mutation):
     else:
         if mutation == "scope":
             result["source"]["company_wiki_trace"]["source_manifest"][
-                "display_name"
-            ] = "其他公司"
+                "market"
+            ] = "US"
         elif mutation == "capture":
             result["source"]["capture"]["snapshot_sha256"] = "0" * 64
         elif mutation == "read_clock":
@@ -606,3 +606,53 @@ def test_recorder_canonical_original_path_and_raw_argv_slashes_match(root_case):
         event["data"]["command"][index] = Path(event["data"]["command"][index]).as_posix()
     save_events(run, values)
     assert bound_admit(root, run)["registered"]["reports"] == []
+
+
+def test_anchor_allows_canonical_full_name_different_from_short_query(root_case):
+    root, run, result = root_case
+    values = native_events(run)
+    data = values[1]["data"]
+    result["source"]["company_wiki_trace"]["source_manifest"]["display_name"] = CANONICAL
+    logs(run, data, json.dumps(result).encode())
+    save_events(run, values)
+    sync_budget(run)
+    assert bound_admit(root, run)["registered"]["reports"] == []
+
+
+def test_anchor_allows_freshly_downloaded_official_filing(root_case):
+    root, run, result = root_case
+    values = native_events(run)
+    data = values[1]["data"]
+    result["filing_fetch"]["downloads"] = 1
+    result["filing_fetch"]["filing"]["resolution_outcome"] = "downloaded_new"
+    result["filing_fetch"]["filing"]["download_events"] = 1
+    result["source"]["company_wiki_trace"]["source_candidate"] = {
+        "resolution_outcome": "downloaded_new",
+        "download_events": 1,
+    }
+    logs(run, data, json.dumps(result).encode())
+    save_events(run, values)
+    sync_budget(run)
+    assert bound_admit(root, run)["registered"]["reports"] == []
+
+
+def test_probe_structural_check_tolerates_comments_and_formatting(root_case):
+    root, run, _ = root_case
+    pin_deployment(root, run)
+    (run / "execution/probe_pinned_cwp_runtime.py").write_text(
+        "# probe_version: 2\n"
+        "from pathlib import Path\n"
+        "import hashlib\n"
+        "import json\n"
+        "from company_wiki.source_catalog import (\n"
+        "    local_reconcile,\n"
+        "    source_query_cli,\n"
+        "    source_reader_cli,\n"
+        ")\n"
+        "print(json.dumps({m.__name__: {'code_file': str(Path(m.__file__).resolve()), "
+        "'bytes_sha256': hashlib.sha256(Path(m.__file__).read_bytes()).hexdigest()} "
+        "for m in (local_reconcile, source_query_cli, source_reader_cli)}))\n",
+        encoding="utf-8",
+    )
+    bound_admit(root, run, deployment_snapshot="pinned-reviewed.json")
+    assert ReportCatalog(root=root).file.exists()

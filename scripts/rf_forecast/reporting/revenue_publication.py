@@ -46,6 +46,7 @@ from typing import Any
 
 from rf_forecast.contracts.constants import ENGINE_VERSION, PUBLICATION_RECEIPT_SCHEMA_VERSION
 from rf_forecast.contracts.evidence import ForecastInputError, canonical_sha256, require
+from rf_forecast.contracts.schema_compatibility import validating_engine_allowed
 
 
 class PublicationReceiptOnlyWarning(UserWarning):
@@ -413,7 +414,12 @@ def build_publication_receipt(
     return receipt
 
 
-def build_draft_receipt(result: dict[str, Any]) -> dict[str, Any]:
+def build_draft_receipt(
+    result: dict[str, Any],
+    *,
+    engine_version: str = ENGINE_VERSION,
+    validator_version: str = ENGINE_VERSION,
+) -> dict[str, Any]:
     """Build a draft-mode receipt that certifies no strong gate.
 
     Draft artifacts are not investment-consumable; the receipt records the
@@ -422,10 +428,10 @@ def build_draft_receipt(result: dict[str, Any]) -> dict[str, Any]:
     receipt = {
         "receipt_schema_version": PUBLICATION_RECEIPT_SCHEMA_VERSION,
         "schema_version": result["schema_version"],
-        "engine_version": ENGINE_VERSION,
+        "engine_version": engine_version,
         "validated_input_sha256": result["input_sha256"],
         "validated_payload_sha256": _payload_sha256(result),
-        "validator_version": ENGINE_VERSION,
+        "validator_version": validator_version,
         "gate_ids": [],
         "verification_context_sha256": None,
         "formal_output_mode": "draft",
@@ -435,7 +441,11 @@ def build_draft_receipt(result: dict[str, Any]) -> dict[str, Any]:
     return receipt
 
 
-def validate_publication_receipt(result: dict[str, Any]) -> None:
+def validate_publication_receipt(
+    result: dict[str, Any],
+    *,
+    require_current_engine: bool = False,
+) -> None:
     """Hash-consistency check on one publication receipt — **NOT a security boundary**.
 
     (B1 / REM-02.)  Read this before using the function as a gate.
@@ -478,14 +488,24 @@ def validate_publication_receipt(result: dict[str, Any]) -> None:
         receipt.get("receipt_schema_version") == PUBLICATION_RECEIPT_SCHEMA_VERSION,
         "publication_receipt receipt_schema_version mismatch",
     )
+    schema_version = result["schema_version"]
     require(
-        receipt.get("schema_version") == result["schema_version"],
+        receipt.get("schema_version") == schema_version,
         "publication_receipt schema_version mismatch",
     )
-    require(
-        receipt.get("engine_version") == ENGINE_VERSION,
-        "publication_receipt engine_version mismatch",
-    )
+    receipt_engine = receipt.get("engine_version")
+    receipt_validator = receipt.get("validator_version")
+    if require_current_engine:
+        require(
+            receipt_engine == ENGINE_VERSION,
+            "publication_receipt engine_version mismatch",
+        )
+    else:
+        require(
+            receipt_engine == result.get("engine_version")
+            and validating_engine_allowed(schema_version, receipt_engine, "output"),
+            "publication_receipt engine_version mismatch",
+        )
     require(
         receipt.get("validated_input_sha256") == result["input_sha256"],
         "publication_receipt validated_input_sha256 mismatch",
@@ -494,10 +514,16 @@ def validate_publication_receipt(result: dict[str, Any]) -> None:
         receipt.get("validated_payload_sha256") == _payload_sha256(result),
         "publication_receipt validated_payload_sha256 mismatch",
     )
-    require(
-        receipt.get("validator_version") == ENGINE_VERSION,
-        "publication_receipt validator_version mismatch",
-    )
+    if require_current_engine:
+        require(
+            receipt_validator == ENGINE_VERSION,
+            "publication_receipt validator_version mismatch",
+        )
+    else:
+        require(
+            validating_engine_allowed(schema_version, receipt_validator, "output"),
+            "publication_receipt validator_version mismatch",
+        )
     attestation = receipt.get("attestation_status")
     require(
         attestation in (None, "host_signed", "unattested"),
@@ -509,8 +535,9 @@ def validate_publication_receipt(result: dict[str, Any]) -> None:
         "publication_receipt gate_ids mismatch",
     )
     if receipt.get("formal_output_mode") == "formal":
+        assert isinstance(receipt_validator, str)
         expected_context = VerificationContext(
-            result["input_sha256"], expected_gates, ENGINE_VERSION
+            result["input_sha256"], expected_gates, receipt_validator
         )
         require(
             receipt.get("verification_context_sha256")
