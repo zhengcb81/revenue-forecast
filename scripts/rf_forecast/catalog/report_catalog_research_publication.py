@@ -23,6 +23,7 @@ from rf_forecast.contracts.evidence import canonical_sha256
 from rf_forecast.catalog.report_catalog import ReportCatalog
 from rf_forecast.catalog.report_catalog_artifacts import artifact_sha256
 from rf_forecast.catalog.report_catalog_common import CatalogError, assert_pathless
+from rf_forecast.catalog.forecast_admission import AdmissionBundle, PreparedAdapter, admit_forecast_run
 from rf_forecast.catalog.report_catalog_evidence_validation import (
     frozen_reporting_scale,
     read_retained_registry,
@@ -1087,11 +1088,14 @@ def import_research_publication(
             "source_snapshot_refs": [ref],
             "source_evidence": catalog.artifact_ref(seal),
         }
-        receipt = catalog.add_records(
+        bundle = AdmissionBundle(
             runs=[run_record],
             attempts=attempts,
             reports=[report],
             before_append=freshness,
+        )
+        receipt = admit_forecast_run(
+            catalog.root / "delivery" / run_id, identity, PreparedAdapter(catalog, bundle)
         )
         return {
             "schema_version": SCHEMA,

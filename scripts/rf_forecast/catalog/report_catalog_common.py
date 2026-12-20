@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from rf_forecast.common.strict_json import PathLeakError, check_pathless
+from rf_forecast.common.pathless import PathLeakError, check_pathless
 
 SCHEMA_VERSION = "rf-report-catalog/1"
 

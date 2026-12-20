@@ -1,10 +1,10 @@
 """Machine response rules at the verified identity bridge."""
 
-import re
 from typing import Any
 
+from rf_forecast.common.pathless import PHYSICAL_LOCATOR_RE, PathLeakError, check_pathless
 
-_PATH_RE = re.compile(r"(?:[A-Za-z]:[\\/]|\\\\|/(?:Users|home|tmp|var)/)")
+_PATH_RE = PHYSICAL_LOCATOR_RE
 
 
 class IdentityBridgeError(Exception):
@@ -17,11 +17,7 @@ class IdentityBridgeError(Exception):
 
 
 def require_pathless_identity_response(value: Any) -> None:
-    if isinstance(value, dict):
-        for child in value.values():
-            require_pathless_identity_response(child)
-    elif isinstance(value, list):
-        for child in value:
-            require_pathless_identity_response(child)
-    elif isinstance(value, str) and _PATH_RE.search(value):
-        raise IdentityBridgeError("bridge_path_leak", "bridge response contains a physical locator")
+    try:
+        check_pathless(value, forbidden_keys=(), check_string_values=True)
+    except PathLeakError as exc:
+        raise IdentityBridgeError("bridge_path_leak", "bridge response contains a physical locator") from exc

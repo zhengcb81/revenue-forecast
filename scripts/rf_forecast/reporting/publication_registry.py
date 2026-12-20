@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from rf_forecast.contracts.evidence import ForecastInputError, canonical_sha256
+from rf_forecast.common.jsonl_chain import JsonlChainError, hashed_line, verify_chain_line
 from rf_forecast.engine.analysis.confidence import confidence_calculation_version
 
 REGISTRY_FILE = "publications.jsonl"
@@ -92,14 +93,17 @@ def validate_registry_text(text: str) -> list[dict[str, Any]]:
             entry = json.loads(raw)
         except json.JSONDecodeError as exc:
             raise RegistryError(f"registry line {lineno}: invalid JSON: {exc}") from exc
-        claimed = entry.get("line_sha256")
-        payload = {key: value for key, value in entry.items() if key != "line_sha256"}
-        if canonical_sha256(payload) != claimed:
-            raise RegistryError(f"registry line {lineno}: hash mismatch (tampered)")
-        if entry.get("index_schema_version") != "publication-index/2" and entry.get("prev_line_sha256") != previous:
+        require_previous = entry.get("index_schema_version") != "publication-index/2"
+        try:
+            claimed = verify_chain_line(entry, previous, require_previous=require_previous)
+        except JsonlChainError as exc:
+            if exc.code == "hash_mismatch":
+                raise RegistryError(
+                    f"registry line {lineno}: hash mismatch (tampered)"
+                ) from exc
             raise RegistryError(
                 f"registry line {lineno}: chain break (prev_line_sha256 mismatch)"
-            )
+            ) from exc
         _entry_confidence_revision(entry)
         previous = claimed
         entries.append(entry)
@@ -120,7 +124,7 @@ def _append(entry: dict[str, Any]) -> dict[str, str]:
     path = registry_file()
     payload = {key: value for key, value in entry.items() if key != "line_sha256"}
     payload["index_schema_version"] = "publication-index/2"
-    line = {**payload, "line_sha256": canonical_sha256(payload)}
+    line = hashed_line(payload)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("ab+") as handle:
@@ -312,7 +316,7 @@ def rebuild_publications(result_files: list[Path], *, output_path: Path) -> dict
             "confidence_calculation_version": _confidence_revision(result.get("confidence", {})),
             "publisher": DEFAULT_PUBLISHER, "artifact_type": "forecast", "artifact_id": None,
             "note": "rebuilt_from_validated_artifact", "validation_status": "validated"}
-        rows.append({**payload, "line_sha256": canonical_sha256(payload)})
+        rows.append(hashed_line(payload))
     body = "".join(
         json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in rows
     ).encode("utf-8")

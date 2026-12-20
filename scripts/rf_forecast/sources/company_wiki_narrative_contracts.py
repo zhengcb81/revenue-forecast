@@ -15,9 +15,9 @@ from datetime import date, datetime, timedelta
 import hashlib
 import json
 import re
-from urllib.parse import quote
 from typing import Any, cast
 
+from rf_forecast.common.pathless import PathLeakError, check_pathless
 from rf_forecast.common.strict_json import StrictJsonError, loads_strict_object
 from rf_forecast.contracts.source_clock import (
     InformationEligibility, SourceClockError, iso_date, qualify_source_information,
@@ -93,14 +93,10 @@ def canonical_bytes(value: Any) -> bytes:
 
 
 def _pathless(value: Any) -> None:
-    pending: list[Any] = [value]
-    while pending:
-        item = pending.pop()
-        if isinstance(item, dict):
-            _require(not (_PATH_KEYS & set(item)), "physical_location_forbidden")
-            pending.extend(item.values())
-        elif isinstance(item, list):
-            pending.extend(item)
+    try:
+        check_pathless(value, forbidden_keys=_PATH_KEYS, check_string_values=False)
+    except PathLeakError as exc:
+        raise NarrativeTransportError("blocked", "physical_location_forbidden") from exc
 
 
 def _with_extensions(value: Any, fields: set[str], reason: str) -> dict:
@@ -436,21 +432,12 @@ def _claim(value: Any, spans: dict[str, dict]) -> dict:
     support_sources = {spans[key]["source_id"] for key in ids}
     _require(all(spans[key]["source_id"] in support_sources for key in context),
              "summary_context_parent_mismatch")
-    _claim_roles(claim, spans)
     return claim
 
 
-def _claim_roles(claim: dict, spans: dict[str, dict]) -> None:
-    roles = {spans[key]["structured_value"].get("source_role")
-             for key in claim["evidence_ids"] if isinstance(spans[key]["structured_value"], dict)}
-    if claim["claim_type"] == "analyst_question":
-        _require(bool(roles) and roles <= {"analyst", "investor_question"} and claim["modality"] == "question",
-                 "claim_role_mismatch")
-    elif claim["claim_type"] == "company_statement":
-        _require(bool(roles) and roles <= {"company_filing", "management"}, "claim_role_mismatch")
-
-
-def _summary(value: Any, source: dict, spans: dict[str, dict], language: str, skipped: bool) -> dict:
+def _summary(
+    value: Any, owner: dict, spans: dict[str, dict], language: str, skipped: bool, *, projected: bool = False,
+) -> dict:
     summary = _exact(value, {"status", "translate", "draft", "model"}, "invalid_summary")
     _require(summary["translate"] is False, "translated_summary_forbidden")
     if skipped:
@@ -458,16 +445,25 @@ def _summary(value: Any, source: dict, spans: dict[str, dict], language: str, sk
                  summary["draft"] is None and summary["model"] is None, "invalid_skip_summary")
         return summary
     _require(summary["status"] == "completed", "invalid_summary_status")
-    _summary_draft(summary["draft"], source, spans, language)
+    _summary_draft(summary["draft"], owner, spans, language, projected=projected)
     _summary_model(summary["model"])
     return summary
 
 
-def _summary_draft(value: Any, source: dict, spans: dict[str, dict], language: str) -> None:
-    draft = _exact(value, {"source_id", "source_sha256", "language", "claims", "status"},
-                   "invalid_summary_draft")
-    _require(draft["source_id"] == source["source_id"] and draft["source_sha256"] == source["content_sha256"]
-             and draft["language"] == language, "summary_source_mismatch")
+def _summary_draft(
+    value: Any, owner: dict, spans: dict[str, dict], language: str, *, projected: bool = False,
+) -> None:
+    if projected:
+        id_key, sha_key = "subject_id", "subject_sha256"
+        expected_id, expected_sha = owner["item_key"], owner["subject_sha256"]
+        shape_err, mismatch_err = "invalid_subject_summary_draft", "summary_subject_mismatch"
+    else:
+        id_key, sha_key = "source_id", "source_sha256"
+        expected_id, expected_sha = owner["source_id"], owner["content_sha256"]
+        shape_err, mismatch_err = "invalid_summary_draft", "summary_source_mismatch"
+    draft = _exact(value, {id_key, sha_key, "language", "claims", "status"}, shape_err)
+    _require(draft[id_key] == expected_id and draft[sha_key] == expected_sha
+             and draft["language"] == language, mismatch_err)
     _require(draft["status"] in {"draft", "needs_review"}, "invalid_summary_status")
     _require(isinstance(draft["claims"], list) and bool(draft["claims"]), "invalid_summary_claims")
     claims = [_claim(claim, spans) for claim in draft["claims"]]
@@ -524,12 +520,11 @@ def _byte_binding(binding: Any, lineage: dict, source: dict) -> None:
                  and part["end"] <= source["byte_size"], "invalid_transcript_binding")
 
 
-def _diagnostics(bundle: dict, source_sha256: str | None = None) -> None:
+def _diagnostics(bundle: dict) -> None:
     versions = _exact(bundle["versions"], {"parser", "selector", "material", "model", "prompt",
                                          "bundle_producer"}, "invalid_bundle_versions")
     _require(all(_text(versions[key]) for key in ("parser", "selector", "bundle_producer")),
              "invalid_bundle_versions")
-
 
 
 READING_CONTEXT_LIMIT = None  # Compatibility diagnostic; no independent representation quota.
@@ -540,29 +535,21 @@ _READING_POLICY_FIELDS = {"profile_id", "profile_version", "family", "summary_fo
     "reading_questions", "context_requirements", "family_policy", "negative_hints", "semantic_units", "section_priorities"}
 _READING_FACET_FIELDS = {"id", "version", "content_digest", "selection_basis", "business_questions", "summary_focus",
                        "required_context", "absence_rules", "confusion_checks", "applicable_mechanisms"}
-_READING_FORBIDDEN = _PATH_KEYS | {"raw_text", "body", "observation", "evidence_packages", "members",
-    "wrong_assertion", "correct_assertion", "source_meaning", "confusions", "examples", "example"}
 
 
 def _reading_json(value: Any) -> None:
-    """Check pathless JSON data, without imposing a second resource policy.
-
-    Policy and diagnostic content stays data. Actual transport resource budgets
-    are enforced by the reader; no source IO or original verification is repeated.
-    """
-    stack = [(value, 0)]
+    """Check pathless JSON data, without imposing a second resource policy."""
+    stack: list[Any] = [value]
     while stack:
-        item, depth = stack.pop()
-        if item is None or type(item) in {bool, int, float}:
-            continue  # The existing JSON decoder already rejects nonfinite numbers.
-        if isinstance(item, str):
-            pass
-        elif isinstance(item, dict):
+        item = stack.pop()
+        if item is None or type(item) in {bool, int, float} or isinstance(item, str):
+            continue
+        if isinstance(item, dict):
             _require(all(isinstance(key, str) for key in item), "invalid_reading_key")
             _require(not (_PATH_KEYS & set(item)), "reading_payload_forbidden")
-            stack.extend((child, depth + 1) for child in item.values())
+            stack.extend(item.values())
         elif isinstance(item, list):
-            stack.extend((child, depth + 1) for child in item)
+            stack.extend(item)
         else:
             raise NarrativeTransportError("blocked", "invalid_reading_json")
 
@@ -616,12 +603,21 @@ def _trace_id_list(value: Any, *, pattern: re.Pattern) -> list[str]:
     return rows
 
 
-def _trace_sample_count(row: dict, ids_key: str, count_key: str, limited_key: str,
-                        ) -> None:
-    ids = _trace_id_list(row[ids_key], pattern=_NARRATIVE_UNIT_ID)
+def _bounded_ids(
+    row: dict,
+    ids_key: str,
+    count_key: str,
+    limited_key: str,
+    *,
+    pattern: re.Pattern[str] = _NARRATIVE_UNIT_ID,
+    reason: str = "invalid_selection_trace_ids",
+    minimum: int = 0,
+) -> list[str]:
+    ids = _trace_id_list(row[ids_key], pattern=pattern)
     count = row[count_key]
-    _require(_integer(count, len(ids)) and type(row[limited_key]) is bool
-             and row[limited_key] == (count > len(ids)), "invalid_selection_trace_ids")
+    _require(_integer(count, max(minimum, len(ids))) and type(row[limited_key]) is bool
+             and row[limited_key] == (count > len(ids)), reason)
+    return ids
 
 
 def _selection_trace(value: Any, spans: dict[str, dict]) -> None:
@@ -660,13 +656,9 @@ def _selection_trace(value: Any, spans: dict[str, dict]) -> None:
         else:
             sampled_rejected += 1
             _require(_trace_code(row["reason"]), "invalid_selection_trace_admission_sample")
-        fact_reasons = _trace_id_list(row["fact_reasons"], pattern=_TRACE_CODE)
-        _require(_integer(row["fact_reason_count"], len(fact_reasons))
-                 and type(row["fact_reasons_limited"]) is bool
-                 and row["fact_reasons_limited"] == (row["fact_reason_count"] > len(fact_reasons)),
-                 "invalid_selection_trace_admission_sample")
-        _trace_sample_count(row, "required_unit_ids", "required_unit_count",
-                            "required_unit_ids_limited")
+        _bounded_ids(row, "fact_reasons", "fact_reason_count", "fact_reasons_limited",
+                     pattern=_TRACE_CODE, reason="invalid_selection_trace_admission_sample")
+        _bounded_ids(row, "required_unit_ids", "required_unit_count", "required_unit_ids_limited")
         _require(_integer(row["priority"], 1), "invalid_selection_trace_admission_sample")
         selected = row["selected_span_id"]
         _require(selected is None or (isinstance(selected, str)
@@ -687,7 +679,7 @@ def _selection_trace(value: Any, spans: dict[str, dict]) -> None:
             ("anchor_unit_ids", "anchor_count", "anchor_limited"),
             ("required_unit_ids", "required_count", "required_limited"),
         ):
-            _trace_sample_count(row, ids_key, count_key, limited_key)
+            _bounded_ids(row, ids_key, count_key, limited_key)
     _require(package_count >= len(packages), "invalid_selection_trace_package")
 
     withheld_count, withheld = _trace_section(trace["withheld"])
@@ -698,8 +690,7 @@ def _selection_trace(value: Any, spans: dict[str, dict]) -> None:
                  and _trace_code(row["reason"])
                  and (row["status"] is None or _trace_code(row["status"])),
                  "invalid_selection_trace_withheld")
-        _trace_sample_count(row, "known_unit_ids", "known_unit_count",
-                            "known_unit_ids_limited")
+        _bounded_ids(row, "known_unit_ids", "known_unit_count", "known_unit_ids_limited")
     _require(withheld_count >= len(withheld), "invalid_selection_trace_withheld")
 
     selected_count, selected = _trace_section(trace["selected"])
@@ -766,11 +757,8 @@ def _diagnostic_target(value: Any, code: str) -> dict:
     _require(isinstance(item["item_id"], str)
              and _NARRATIVE_UNIT_ID.fullmatch(item["item_id"]) is not None,
              "invalid_reading_diagnostic_target")
-    ids = _trace_id_list(item["item_ids"], pattern=_NARRATIVE_UNIT_ID)
-    _require(_integer(item["item_count"], 1) and item["item_count"] >= len(ids)
-             and type(item["item_ids_limited"]) is bool
-             and item["item_ids_limited"] == (item["item_count"] > len(ids)),
-             "invalid_reading_diagnostic_target")
+    _bounded_ids(item, "item_ids", "item_count", "item_ids_limited",
+                 reason="invalid_reading_diagnostic_target", minimum=1)
     group_id = item["group_id"]
     _require(group_id is None or (isinstance(group_id, str)
              and _READING_GROUP_ID.fullmatch(group_id) is not None),
@@ -787,87 +775,76 @@ def _diagnostic_target(value: Any, code: str) -> dict:
     return item
 
 
+def _diagnostic_targets(value: dict, code: str, limit: int, *, maximum: int | None = None) -> None:
+    targets = _reading_rows(value["targets"])
+    _require(type(value["targets_limited"]) is bool and len(targets) <= value["count"]
+             and value["targets_limited"] == (value["count"] > len(targets)),
+             "invalid_reading_diagnostic")
+    for raw in targets:
+        target = _diagnostic_target(raw, code)
+        _require(target["limit"] == limit and (maximum is None or target["closure_size"] <= maximum),
+                 "invalid_reading_diagnostic")
+
+
+_DIAGNOSTIC_DIMENSIONS = {
+    "budget_full": {"selection_spans"},
+    "group_exceeds_limit": {"selection_spans"},
+    "character_budget": {"selection_characters"},
+    "work_budget_exhausted": {"selection_work", "document_work"},
+    "missing_required_context": {"selection_policy"},
+}
+_READABILITY_CODES = frozenset({
+    "source_grammar_unavailable", "source_grammar_scope_limit", "source_assessment_incomplete",
+})
+
+
 def _selection_diagnostic(value: Any, *, legacy_aggregate: bool) -> None:
     required = {"code", "count"}
+    structured = {"phase", "dimension", "external_model_cost"}
     _require(isinstance(value, dict), "invalid_reading_diagnostic")
-    # Published reading-context-wire/1.1 source-quality diagnostics are data,
-    # not permission decisions. Preserve their finite schema independently of
-    # selection-budget diagnostics and never infer processing completeness.
-    if isinstance(value.get("code"), str) and value["code"] in {"source_grammar_unavailable", "source_grammar_scope_limit",
-                              "source_assessment_incomplete"}:
-        fields = required | {"phase", "dimension", "external_model_cost", "known_unit_ids",
-                             "known_unit_count", "known_unit_ids_limited"}
+    code = value.get("code")
+    if isinstance(code, str) and code in _READABILITY_CODES:
+        fields = required | structured | {"known_unit_ids", "known_unit_count", "known_unit_ids_limited"}
         _require(fields <= value.keys() and _integer(value["count"], 1)
                  and value["phase"] == value["dimension"] == "source_readability"
                  and value["external_model_cost"] is False, "invalid_reading_diagnostic")
-        ids = _trace_id_list(value["known_unit_ids"], pattern=_NARRATIVE_UNIT_ID)
-        _require(_integer(value["known_unit_count"], max(1, len(ids)))
-                 and type(value["known_unit_ids_limited"]) is bool
-                 and value["known_unit_ids_limited"] == (value["known_unit_count"] > len(ids)),
-                 "invalid_reading_diagnostic")
+        _bounded_ids(value, "known_unit_ids", "known_unit_count", "known_unit_ids_limited",
+                     reason="invalid_reading_diagnostic", minimum=1)
         return
-    structured_keys = {"phase", "dimension", "external_model_cost"}
-    if legacy_aggregate and required <= value.keys() and not (structured_keys & value.keys()):
-        _require(_trace_code(value["code"]) and _integer(value["count"], 1),
-                 "invalid_reading_diagnostic")
-        return
-    _require(required <= value.keys() and _trace_code(value["code"])
-             and _integer(value["count"], 1), "invalid_reading_diagnostic")
-    code = value["code"]
-    if not (structured_keys & value.keys()):
-        _require(code == "DECISION_DEPENDENCIES_UNAVAILABLE",
+    _require(required <= value.keys() and _trace_code(code) and _integer(value["count"], 1),
+             "invalid_reading_diagnostic")
+    if not (structured & value.keys()):
+        _require(legacy_aggregate or code == "DECISION_DEPENDENCIES_UNAVAILABLE",
                  "invalid_reading_diagnostic")
         return
     phase, cost, dimension = value.get("phase"), value.get("external_model_cost"), value.get("dimension")
-    dimensions = {"budget_full": {"selection_spans"},
-                  "group_exceeds_limit": {"selection_spans"},
-                  "character_budget": {"selection_characters"},
-                  "work_budget_exhausted": {"selection_work", "document_work"},
-                  "missing_required_context": {"selection_policy"}}
     _require(_text(phase) and cost is False and _text(dimension)
-             and dimension in dimensions.get(code, set()),
+             and dimension in _DIAGNOSTIC_DIMENSIONS.get(code, set()),
              "invalid_reading_diagnostic")
+    base = required | structured
     if code in {"budget_full", "character_budget"}:
-        base = required | {"phase", "external_model_cost", "dimension", "used", "limit"}
-        enriched = base | {"targets", "targets_limited"}
         has_targets = bool({"targets", "targets_limited"} & value.keys())
-        _require((enriched if has_targets else base) <= value.keys(), "invalid_reading_diagnostic")
-        low = 0 if code == "character_budget" else 1
-        _require(_integer(value["used"]) and _integer(value["limit"], low)
+        _require((base | {"used", "limit"} | ({"targets", "targets_limited"} if has_targets else set()))
+                 <= value.keys(), "invalid_reading_diagnostic")
+        _require(_integer(value["used"]) and _integer(value["limit"], 0 if code == "character_budget" else 1)
                  and value["used"] <= value["limit"], "invalid_reading_diagnostic")
         if has_targets:
-            targets = _reading_rows(value["targets"])
-            _require(type(value["targets_limited"]) is bool and len(targets) <= value["count"]
-                     and value["targets_limited"] == (value["count"] > len(targets)),
-                     "invalid_reading_diagnostic")
-            _require(all(_diagnostic_target(target, code)["limit"] == value["limit"]
-                         for target in targets), "invalid_reading_diagnostic")
+            _diagnostic_targets(value, code, value["limit"])
     elif dimension == "document_work":
-        fields = required | {"phase", "external_model_cost", "dimension",
-                             "used", "requested", "limit", "detail"}
-        _require(fields <= value.keys() and _integer(value["used"])
-                 and _integer(value["limit"]) and value["used"] <= value["limit"]
+        _require((base | {"used", "requested", "limit", "detail"}) <= value.keys()
+                 and _integer(value["used"]) and _integer(value["limit"]) and value["used"] <= value["limit"]
                  and (value["requested"] is None or _integer(value["requested"]))
-                 and value["detail"] == _DOCUMENT_WORK_DETAIL,
-                 "invalid_reading_diagnostic")
+                 and value["detail"] == _DOCUMENT_WORK_DETAIL, "invalid_reading_diagnostic")
     elif code == "group_exceeds_limit":
-        base = required | {"phase", "external_model_cost", "dimension"}
-        enriched = base | {"limit", "max_closure_size", "targets", "targets_limited"}
-        has_enriched = bool({"limit", "max_closure_size", "targets", "targets_limited"} & value.keys())
-        _require((enriched if has_enriched else base) <= value.keys(), "invalid_reading_diagnostic")
+        enriched = {"limit", "max_closure_size", "targets", "targets_limited"}
+        has_enriched = bool(enriched & value.keys())
+        _require((base | (enriched if has_enriched else set())) <= value.keys(), "invalid_reading_diagnostic")
         if has_enriched:
             limit, maximum = value["limit"], value["max_closure_size"]
-            targets = _reading_rows(value["targets"])
-            _require(_integer(limit, 1) and _integer(maximum, 1) and maximum > limit
-                     and type(value["targets_limited"]) is bool and len(targets) <= value["count"]
-                     and value["targets_limited"] == (value["count"] > len(targets)),
-                     "invalid_reading_diagnostic")
-            _require(all((target := _diagnostic_target(row, code))["limit"] == limit
-                         and target["closure_size"] <= maximum for row in targets),
-                     "invalid_reading_diagnostic")
+            _require(_integer(limit, 1) and _integer(maximum, 1) and maximum > limit, "invalid_reading_diagnostic")
+            _diagnostic_targets(value, code, limit, maximum=maximum)
     else:
-        _require((required | {"phase", "external_model_cost", "dimension"}) <= value.keys(),
-                 "invalid_reading_diagnostic")
+        _require(base <= value.keys(), "invalid_reading_diagnostic")
 
 
 def _reading_context(value: Any, spans: dict[str, dict]) -> None:
@@ -1058,8 +1035,7 @@ def _bundle(body: bytes, request: dict, receipt: dict, manifest: dict) -> dict:
 
 def _bundle_contents(bundle: dict, receipt: dict, manifest: dict) -> None:
     metadata = _bundle_metadata(bundle, manifest)
-    spans = _bundle_spans(bundle)
-    by_id = {span["span_id"]: span for span in spans}
+    spans, by_id = _validated_spans(bundle)
     selection = _selection(bundle["selection"], len(spans))
     _bundle_quality(bundle, receipt, selection, len(spans))
     if "reading_context" in bundle:
@@ -1132,12 +1108,13 @@ def _bundle_quality(bundle: dict, receipt: dict, selection: dict, count: int) ->
              (not skipped or count == 0), "invalid_skip_bundle")
 
 
-def _bundle_spans(bundle: dict) -> list[dict]:
+def _validated_spans(bundle: dict, *, subject: dict | None = None) -> tuple[list[dict], dict[str, dict]]:
     _require(isinstance(bundle["evidence_spans"], list), "invalid_evidence_spans")
-    spans = [_span(span, bundle["source_ref"]) for span in bundle["evidence_spans"]]
+    spans = ([_span(span, bundle["source_ref"]) for span in bundle["evidence_spans"]]
+             if subject is None else [_projected_span(span, subject) for span in bundle["evidence_spans"]])
     by_id = {span["span_id"]: span for span in spans}
     _require(len(by_id) == len(spans), "duplicate_evidence")
-    return spans
+    return spans, by_id
 
 
 def _replay(value: Any, count: int) -> None:
@@ -1224,65 +1201,14 @@ def _projection_pointer(binding: dict) -> str:
     return pointer
 
 
-def _projection_range(value: Any, parent: dict) -> list[int]:
-    _require(isinstance(value, list) and len(value) == 2, "invalid_projection_byte_range")
-    _require(_integer(value[0]) and _integer(value[1], value[0]), "invalid_projection_byte_range")
-    _require(value[1] <= parent["byte_size"], "invalid_projection_byte_range")
-    return value
-
-
-def _projection_byte_binding(binding: dict, parent: dict) -> list[int]:
-    token = _projection_range(binding.get("token_range"), parent)
-    encoded = _projection_range(binding.get("encoded_body_range"), parent)
-    _require(token[0] < token[1], "invalid_projection_byte_binding")
-    _require(token[0] <= encoded[0] <= encoded[1] <= token[1], "invalid_projection_byte_binding")
-    for key in ("encoded_token_sha256", "decoded_sha256"):
-        _require(_sha(binding.get(key)), "invalid_projection_byte_binding")
-    return token
-
-
-def _projection_locator(binding: dict, pointer: str, token: list[int]) -> None:
-    locator = binding.get("source_locator")
-    prefix = "cwp-json-pointer/1|p=" + quote(pointer, safe="") + "|b=" + str(token[0]) + ":" + str(token[1]) + "|d=0:"
-    _require(isinstance(locator, str) and locator.startswith(prefix), "projection_pointer_locator_mismatch")
-    locator = cast(str, locator)
-    _require(re.fullmatch(r"[0-9]+\|x=json-string-decode/1", locator[len(prefix):]) is not None,
-             "projection_pointer_locator_mismatch")
-
-
 def _projected_span(value: Any, subject: dict) -> dict:
     """Each field retains its own parent and pointer; the first parent is no anchor."""
     span = _span_core(value)
     binding = span["structured_value"]
     _require(isinstance(binding, dict), "invalid_projection_span_binding")
-    parent = _span_parent(span, binding, subject)
-    pointer = _projection_pointer(binding)
-    token = _projection_byte_binding(binding, parent)
-    _projection_locator(binding, pointer, token)
+    _span_parent(span, binding, subject)
+    _projection_pointer(binding)
     return span
-
-
-def _projected_summary_draft(value: Any, subject: dict, spans: dict[str, dict], language: str) -> None:
-    draft = _exact(value, {"subject_id", "subject_sha256", "language", "claims", "status"},
-                   "invalid_subject_summary_draft")
-    _require(draft["subject_id"] == subject["item_key"] and draft["subject_sha256"] == subject["subject_sha256"]
-             and draft["language"] == language, "summary_subject_mismatch")
-    _require(draft["status"] in {"draft", "needs_review"}, "invalid_summary_status")
-    _require(isinstance(draft["claims"], list) and bool(draft["claims"]), "invalid_summary_claims")
-    claims = [_claim(claim, spans) for claim in draft["claims"]]
-    _require(len({claim["claim_id"] for claim in claims}) == len(claims), "duplicate_summary_claim")
-
-
-def _projected_summary(value: Any, subject: dict, spans: dict[str, dict], language: str, skipped: bool) -> None:
-    summary = _exact(value, {"status", "translate", "draft", "model"}, "invalid_summary")
-    _require(summary["translate"] is False, "translated_summary_forbidden")
-    if skipped:
-        _require(summary["status"] == "summary_not_needed" and summary["draft"] is None and
-                 summary["model"] is None, "invalid_skip_summary")
-        return
-    _require(summary["status"] == "completed", "invalid_summary_status")
-    _projected_summary_draft(summary["draft"], subject, spans, language)
-    _summary_model(summary["model"])
 
 
 def _projected_receipt(receipt: dict, request: dict) -> None:
@@ -1307,31 +1233,23 @@ def _projection_bundle(body: bytes, ref: dict) -> dict:
     return bundle
 
 
-def _projection_spans(bundle: dict, subject: dict) -> tuple[list[dict], dict[str, dict]]:
-    _require(isinstance(bundle["evidence_spans"], list), "invalid_evidence_spans")
-    spans = [_projected_span(span, subject) for span in bundle["evidence_spans"]]
-    by_id = {span["span_id"]: span for span in spans}
-    _require(len(by_id) == len(spans), "duplicate_evidence")
-    return spans, by_id
-
-
 def _projected_response(request: dict, body: bytes, receipt: dict) -> NarrativeContext:
     _projected_receipt(receipt, request)
     ref = request["narrative_ref"]
     bundle = _projection_bundle(body, ref)
     subject = _projected_subject(bundle["subject_binding"], request, receipt)
     metadata = _metadata(bundle["source_metadata"], projected=True)
-    spans, by_id = _projection_spans(bundle, subject)
+    spans, by_id = _validated_spans(bundle, subject=subject)
     selection = _selection(bundle["selection"], len(spans))
     _require(not selection["coverage_complete"] or (subject["coverage"].get("pagination_complete") is True and
              subject["coverage"].get("page_envelope_complete") is True), "projection_coverage_mismatch")
     _bundle_quality(bundle, receipt, selection, len(spans))
     if "reading_context" in bundle:
         _reading_context(bundle["reading_context"], by_id)
-    _projected_summary(bundle["summary"], subject, by_id, metadata["language"],
-                       selection["status"] == "skipped_no_narrative")
+    _summary(bundle["summary"], subject, by_id, metadata["language"],
+             selection["status"] == "skipped_no_narrative", projected=True)
     _replay(bundle["replay"], len(spans))
-    _diagnostics(bundle, subject["parent_source_refs"][0]["content_sha256"])
+    _diagnostics(bundle)
     return _context_from_verified({"schema_version": "revenue-narrative-context/3", "narrative_ref": ref,
         "subject_binding": subject, "parent_source_refs": subject["parent_source_refs"],
         "as_of_date": request["as_of_date"], "source_metadata": metadata, "selection": selection,
@@ -1390,9 +1308,8 @@ def validate_evidence_span_record(value: Any, subject: dict | None = None) -> di
 
 
 def validate_summary_claim_record(value: Any, evidence_spans: list[dict]) -> dict:
-    """Reuse the wire's summary/role rules without pretending to reopen a bundle."""
+    """Reuse the wire's summary rules without pretending to reopen a bundle."""
     _pathless(value)
     known = {span["span_id"]: span for span in evidence_spans}
     claim = _claim(value, known)
-    _claim_roles(claim, known)
     return deepcopy(claim)

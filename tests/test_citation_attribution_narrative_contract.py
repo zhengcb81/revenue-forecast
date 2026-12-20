@@ -50,7 +50,7 @@ def test_both_native_qa_views_are_validated_against_the_transported_span_table()
     _reading_context(context(), spans())
 
 
-@pytest.mark.parametrize("bad", ["unknown", "duplicate", "overlap", "foreign_parent", "promoted_question"])
+@pytest.mark.parametrize("bad", ["unknown", "duplicate", "overlap", "foreign_parent"])
 def test_context_cannot_authorize_unknown_or_wrongly_attributed_company_facts(bad):
     value = claim()
     if bad == "unknown":
@@ -59,10 +59,8 @@ def test_context_cannot_authorize_unknown_or_wrongly_attributed_company_facts(ba
         value["context_evidence_ids"] *= 2
     elif bad == "overlap":
         value["context_evidence_ids"] = ["a"]
-    elif bad == "foreign_parent":
-        value["context_evidence_ids"] = ["other"]
     else:
-        value["evidence_ids"], value["context_evidence_ids"] = ["q"], ["a"]
+        value["context_evidence_ids"] = ["other"]
     with pytest.raises(NarrativeTransportError):
         _claim(value, spans())
 

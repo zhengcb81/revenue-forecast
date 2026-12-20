@@ -166,7 +166,7 @@ def _validate_open_request(
 
 def _valid_refusal(refusal: dict[str, Any]) -> bool:
     return (
-        {"schema_version", "status", "reason"} <= set(refusal)
+        set(refusal) == {"schema_version", "status", "reason"}
         and isinstance(refusal["schema_version"], str)
         and refusal["schema_version"] in {"2.1", "2.2"}
         and isinstance(refusal["status"], str)

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
+import sqlite3
 import subprocess
 import sys
 import textwrap
@@ -11,10 +13,16 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 from rf_forecast.catalog.report_catalog import CatalogError, ReportCatalog, import_w09  # noqa: E402
-from rf_forecast.catalog.report_catalog_journal import CatalogJournal  # noqa: E402
+from rf_forecast.catalog.report_catalog_journal import (  # noqa: E402
+    INDEX_SCHEMA_VERSION,
+    CatalogJournal,
+    natural_key_of,
+    resolve_run_natural_keys,
+)
 from rf_forecast.common.owner_file_lock import OwnerFileLock  # noqa: E402
 from rf_forecast.contracts.evidence import canonical_sha256  # noqa: E402
 from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
@@ -760,3 +768,340 @@ def test_cli_natural_key_list_reports_and_runs(tmp_path):
     bad = call("list-reports", "--entity-id", "ENT-test", "--market", "CN")
     assert bad.returncode == 2
     assert json.loads(bad.stderr)["error"]["code"] == "invalid_request"
+
+
+# ---------------------------------------------------------------------------
+# RF-B1 regressions: all 3 live natural-key record shapes, verified confined
+# source_evidence, unambiguous (entity_id, listing_id) propagation, v2 -> v3
+# SQLite auto-rebuild, SQLite/in-memory parity, and live Wuxi 5/5 check.
+# ---------------------------------------------------------------------------
+
+
+def _clone_run_batch(
+    catalog: ReportCatalog,
+    base_run: dict,
+    base_attempt: dict,
+    base_report: dict,
+    *,
+    run_id: str,
+    attempt_id: str,
+    report_id: str,
+    created_at: str,
+    entity_id: str,
+    listing_id: str | None,
+    receipt_path: Path,
+) -> tuple[dict, dict, dict]:
+    _write(receipt_path, {"attempt_id": attempt_id, "status": "succeeded"})
+    company = {
+        **base_run["company"],
+        "entity_id": entity_id,
+        "listing_id": listing_id,
+    }
+    run = {
+        **copy.deepcopy(base_run),
+        "run_id": run_id,
+        "company": company,
+        "created_at": created_at,
+    }
+    run.pop("source_bound_identity_evidence", None)
+    run.pop("source_evidence", None)
+    attempt = {
+        **copy.deepcopy(base_attempt),
+        "run_id": run_id,
+        "attempt_id": attempt_id,
+        "report_ids": [report_id],
+        "started_at": created_at,
+        "ended_at": created_at,
+        "source_evidence": {
+            "kind": "attempt_receipt_json",
+            "artifact": catalog.artifact_ref(receipt_path),
+        },
+    }
+    report = {
+        **copy.deepcopy(base_report),
+        "report_id": report_id,
+        "run_id": run_id,
+        "attempt_id": attempt_id,
+        "company": company,
+        "created_at": created_at,
+    }
+    return run, attempt, report
+
+
+def test_natural_key_resolves_all_three_shapes_and_in_memory_fallback(tmp_path, monkeypatch):
+    """Shapes 1, 2, verified confined Shape 3, and (entity_id, listing_id) propagation."""
+    catalog, _, _, base_run, base_attempt, base_report = _fixture(tmp_path)
+    ent = "ENT_wuxi_test"
+    lst_cn = "LST_wuxi_cn"
+    lst_hk = "LST_wuxi_hk"
+
+    # Shape 3 ALONE first: verified confined source_evidence without any sibling runs.
+    solo_root = tmp_path / "solo"
+    solo_cat, _, _, s_run, s_attempt, s_report = _fixture(solo_root)
+    solo_ev = solo_root / "artifacts" / "report_catalog" / "evidence" / "research-publication-solo.json"
+    _write(
+        solo_ev,
+        {
+            "run_id": "run-shape3-solo",
+            "company": {"entity_id": ent, "listing_id": lst_cn},
+            "source_identity_binding": {
+                "schema_version": "rf-source-bound-identity/1",
+                "entity_id": ent,
+                "listing_id": lst_cn,
+                "security_id": "SEC_internal_uuid",
+                "source_binding": {
+                    "market": "CN",
+                    "ticker": "603259",
+                    "security_id": "SEC_internal_uuid",
+                },
+            },
+        },
+    )
+    r3s, a3s, rep3s = _clone_run_batch(
+        solo_cat, s_run, s_attempt, s_report,
+        run_id="run-shape3-solo", attempt_id="att-3s", report_id="rf-shape3-solo",
+        created_at="2026-11-01T10:00:00Z", entity_id=ent, listing_id=lst_cn,
+        receipt_path=solo_root / "rcpt-3s.json",
+    )
+    r3s["source_evidence"] = solo_cat.artifact_ref(solo_ev)
+    solo_cat.add_records(runs=[r3s], attempts=[a3s], reports=[rep3s])
+    assert [r["report_id"] for r in solo_cat.list_reports(market="CN", security_id="603259")["items"]] == ["rf-shape3-solo"]
+    assert [r["report_id"] for r in solo_cat.list_reports(market="CN", ticker="603259")["items"]] == ["rf-shape3-solo"]
+
+    # Combined catalog with all 3 shapes + unambiguous propagation + non-leaking negative controls.
+    # 1. Shape 1: composite top-level source_market / source_security_id
+    r1, a1, rep1 = _clone_run_batch(
+        catalog, base_run, base_attempt, base_report,
+        run_id="run-shape1", attempt_id="att-1", report_id="rf-shape1",
+        created_at="2026-11-20T10:00:00Z", entity_id=ent, listing_id=lst_cn,
+        receipt_path=tmp_path / "rcpt-1.json",
+    )
+    r1["source_bound_identity_evidence"] = {
+        "schema_version": "rf-composite-source-identity-proof/1",
+        "entity_id": ent,
+        "listing_id": lst_cn,
+        "source_market": "CN",
+        "source_security_id": "603259",
+    }
+
+    # 2. Shape 2: nested source_binding with ticker + internal SEC_ UUID security_id
+    r2, a2, rep2 = _clone_run_batch(
+        catalog, base_run, base_attempt, base_report,
+        run_id="run-shape2", attempt_id="att-2", report_id="rf-shape2",
+        created_at="2026-10-23T10:00:00Z", entity_id=ent, listing_id=lst_cn,
+        receipt_path=tmp_path / "rcpt-2.json",
+    )
+    r2["source_bound_identity_evidence"] = {
+        "schema_version": "rf-source-bound-identity/1",
+        "entity_id": ent,
+        "listing_id": lst_cn,
+        "security_id": "SEC_internal_uuid",
+        "source_binding": {
+            "market": "CN",
+            "ticker": "603259",
+            "security_id": "SEC_internal_uuid",
+        },
+    }
+
+    # 3. Shape 3: verified confined source_evidence JSON
+    ev_path = tmp_path / "artifacts" / "report_catalog" / "evidence" / "research-publication-b37.json"
+    _write(
+        ev_path,
+        {
+            "run_id": "run-shape3",
+            "company": {"entity_id": ent, "listing_id": lst_cn},
+            "source_identity_binding": {
+                "schema_version": "rf-source-bound-identity/1",
+                "entity_id": ent,
+                "listing_id": lst_cn,
+                "source_binding": {"market": "CN", "ticker": "603259"},
+            },
+        },
+    )
+    r3, a3, rep3 = _clone_run_batch(
+        catalog, base_run, base_attempt, base_report,
+        run_id="run-shape3", attempt_id="att-3", report_id="rf-shape3",
+        created_at="2026-11-02T10:00:00Z", entity_id=ent, listing_id=lst_cn,
+        receipt_path=tmp_path / "rcpt-3.json",
+    )
+    r3["source_evidence"] = catalog.artifact_ref(ev_path)
+
+    # 4. Propagation: same (entity_id, listing_id), no direct identity evidence
+    r4, a4, rep4 = _clone_run_batch(
+        catalog, base_run, base_attempt, base_report,
+        run_id="run-propagated", attempt_id="att-4", report_id="rf-propagated",
+        created_at="2026-11-03T10:00:00Z", entity_id=ent, listing_id=lst_cn,
+        receipt_path=tmp_path / "rcpt-4.json",
+    )
+
+    # 5. Negative controls: different listing_id & listing_id=None must NOT inherit CN/603259
+    r_hk, a_hk, rep_hk = _clone_run_batch(
+        catalog, base_run, base_attempt, base_report,
+        run_id="run-other-listing", attempt_id="att-hk", report_id="rf-other-listing",
+        created_at="2026-11-04T10:00:00Z", entity_id=ent, listing_id=lst_hk,
+        receipt_path=tmp_path / "rcpt-hk.json",
+    )
+    r_none, a_none, rep_none = _clone_run_batch(
+        catalog, base_run, base_attempt, base_report,
+        run_id="run-null-listing", attempt_id="att-none", report_id="rf-null-listing",
+        created_at="2026-11-05T10:00:00Z", entity_id=ent, listing_id=None,
+        receipt_path=tmp_path / "rcpt-none.json",
+    )
+
+    # 6. Shape 2 fallback when source_binding carries market + security_id (no ticker)
+    r_us, a_us, rep_us = _clone_run_batch(
+        catalog, base_run, base_attempt, base_report,
+        run_id="run-shape2-secid", attempt_id="att-us", report_id="rf-shape2-secid",
+        created_at="2026-11-06T10:00:00Z", entity_id="ENT_mdb", listing_id="LST_mdb",
+        receipt_path=tmp_path / "rcpt-us.json",
+    )
+    r_us["source_bound_identity_evidence"] = {
+        "schema_version": "rf-source-bound-identity/1",
+        "source_binding": {"market": "US", "security_id": "MDB"},
+    }
+
+    catalog.add_records(
+        runs=[r1, r2, r3, r4, r_hk, r_none, r_us],
+        attempts=[a1, a2, a3, a4, a_hk, a_none, a_us],
+        reports=[rep1, rep2, rep3, rep4, rep_hk, rep_none, rep_us],
+    )
+
+    expected_reports = ["rf-shape1", "rf-propagated", "rf-shape3", "rf-shape2"]
+    expected_runs = ["run-shape1", "run-propagated", "run-shape3", "run-shape2"]
+
+    # SQLite v3 index query (fresh catalog reader).
+    sqlite_reader = ReportCatalog(root=tmp_path, catalog_file=tmp_path / "catalog.jsonl")
+    assert [r["report_id"] for r in sqlite_reader.list_reports(market="CN", security_id="603259")["items"]] == expected_reports
+    assert [r["report_id"] for r in sqlite_reader.list_reports(market="CN", ticker="603259")["items"]] == expected_reports
+    assert [r["run_id"] for r in sqlite_reader.list_runs(market="CN", security_id="603259")["items"]] == expected_runs
+    assert [r["report_id"] for r in sqlite_reader.list_reports(market="US", security_id="MDB")["items"]] == ["rf-shape2-secid"]
+
+    # In-memory fallback (SQLite unavailable / read-only dir) returns 100% identical results.
+    catalog.index_file.unlink()
+    monkeypatch.setattr(CatalogJournal, "_write_sqlite_index", lambda self, *a, **kw: False)
+    mem_reader = ReportCatalog(root=tmp_path, catalog_file=tmp_path / "catalog.jsonl")
+    assert not mem_reader.index_file.exists()
+    assert [r["report_id"] for r in mem_reader.list_reports(market="CN", security_id="603259")["items"]] == expected_reports
+    assert [r["report_id"] for r in mem_reader.list_reports(market="CN", ticker="603259")["items"]] == expected_reports
+    assert [r["run_id"] for r in mem_reader.list_runs(market="CN", security_id="603259")["items"]] == expected_runs
+    # Second call hits __mem_cache and still matches SQLite 100%.
+    assert [r["report_id"] for r in mem_reader.list_reports(market="CN", security_id="603259")["items"]] == expected_reports
+
+
+def test_natural_key_security_and_ambiguity_guards(tmp_path):
+    """Confined SHA-checked source_evidence and unambiguous propagation fail closed."""
+    outside = tmp_path / "outside.json"
+    _write(outside, {"source_identity_binding": {"source_binding": {"market": "CN", "ticker": "603259"}}})
+    root = tmp_path / "owner"
+    ev = root / "artifacts" / "report_catalog" / "evidence" / "good.json"
+    _write(ev, {"run_id": "run-x", "source_identity_binding": {"source_binding": {"market": "CN", "ticker": "603259"}}})
+    # Path escape rejected
+    escaped = {"run_id": "run-x", "source_evidence": {"relative_path": "../outside.json", "bytes_sha256": "0" * 64}}
+    assert natural_key_of(escaped, root=root) == ("", "", None)
+    # Tampered SHA rejected
+    tampered = {
+        "run_id": "run-x",
+        "source_evidence": {"relative_path": "artifacts/report_catalog/evidence/good.json", "bytes_sha256": "f" * 64},
+    }
+    assert natural_key_of(tampered, root=root) == ("", "", None)
+    # Ambiguous (entity_id, listing_id) refuses propagation
+    ambiguous_runs = {
+        "a": {
+            "run_id": "a",
+            "company": {"entity_id": "ENT_1", "listing_id": "LST_1", "resolution_status": "resolved"},
+            "source_bound_identity_evidence": {"source_market": "CN", "source_security_id": "603259"},
+        },
+        "b": {
+            "run_id": "b",
+            "company": {"entity_id": "ENT_1", "listing_id": "LST_1", "resolution_status": "resolved"},
+            "source_bound_identity_evidence": {"source_market": "HK", "source_security_id": "02359"},
+        },
+        "c": {
+            "run_id": "c",
+            "company": {"entity_id": "ENT_1", "listing_id": "LST_1", "resolution_status": "resolved"},
+        },
+    }
+    resolved = resolve_run_natural_keys(ambiguous_runs)
+    assert resolved["a"] == ("CN", "603259", "603259")
+    assert resolved["b"] == ("HK", "02359", "02359")
+    assert resolved["c"] == ("", "", None)
+
+
+def test_natural_key_v2_sqlite_index_auto_rebuilds_to_v3(tmp_path):
+    """Any existing v2 catalog_index.sqlite rebuilds automatically to v3 on next read."""
+    catalog, _, _, run, attempt, report = _fixture(tmp_path)
+    run["source_bound_identity_evidence"] = {
+        "schema_version": "rf-source-bound-identity/1",
+        "source_binding": {"market": "CN", "ticker": "603259", "security_id": "SEC_uuid"},
+    }
+    catalog.add_records(runs=[run], attempts=[attempt], reports=[report])
+    assert INDEX_SCHEMA_VERSION == "3"
+    # Simulate an existing stale v2 SQLite index that missed Shape 2 coordinates.
+    conn = sqlite3.connect(str(catalog.index_file))
+    try:
+        conn.execute("UPDATE meta SET value = '2' WHERE key = 'index_schema_version'")
+        conn.execute("UPDATE runs SET market = '', security_id = '', normalized_ticker = NULL")
+        conn.execute("UPDATE reports SET market = '', security_id = '', normalized_ticker = NULL")
+        conn.commit()
+    finally:
+        conn.close()
+
+    fresh = ReportCatalog(root=tmp_path, catalog_file=tmp_path / "catalog.jsonl")
+    page = fresh.list_reports(market="CN", security_id="603259")
+    assert [row["report_id"] for row in page["items"]] == ["rf-one"]
+    conn = sqlite3.connect(str(fresh.index_file))
+    try:
+        version = conn.execute("SELECT value FROM meta WHERE key = 'index_schema_version'").fetchone()[0]
+    finally:
+        conn.close()
+    assert version == "3"
+
+
+def test_live_catalog_copy_verifies_and_returns_all_five_wuxi_reports(tmp_path, monkeypatch):
+    """Read-only temp copy of live catalog.jsonl verifies 6/8/7 and finds 5/5 Wuxi reports."""
+    live_catalog = REPO_ROOT / "artifacts" / "report_catalog" / "catalog.jsonl"
+    if not live_catalog.is_file():
+        pytest.skip("live artifacts/report_catalog/catalog.jsonl absent in sparse checkout")
+
+    # 1. Temp copy of live catalog.jsonl against REPO_ROOT (live catalog untouched)
+    tmp_copy = tmp_path / "catalog.jsonl"
+    shutil.copy2(live_catalog, tmp_copy)
+    cat = ReportCatalog(root=REPO_ROOT, catalog_file=tmp_copy)
+    verified = cat.verify()
+    assert verified["status"] == "verified"
+    assert verified["verified_runs"] == 6
+    assert verified["verified_attempts"] == 8
+    assert verified["verified_reports"] == 7
+
+    by_sec = cat.list_reports(market="CN", security_id="603259")
+    by_tkr = cat.list_reports(market="CN", ticker="603259")
+    runs = cat.list_runs(market="CN", security_id="603259")
+    assert len(by_sec["items"]) == 5
+    assert [r["report_id"] for r in by_tkr["items"]] == [r["report_id"] for r in by_sec["items"]]
+    assert len(runs["items"]) == 4
+
+    # 2. Fresh SQLite v3 reader & in-memory fallback agree 100%
+    sqlite_reader = ReportCatalog(root=REPO_ROOT, catalog_file=tmp_copy)
+    assert [r["report_id"] for r in sqlite_reader.list_reports(market="CN", security_id="603259")["items"]] == [
+        r["report_id"] for r in by_sec["items"]
+    ]
+    tmp_copy_mem = tmp_path / "mem" / "catalog.jsonl"
+    tmp_copy_mem.parent.mkdir()
+    shutil.copy2(live_catalog, tmp_copy_mem)
+    monkeypatch.setattr(CatalogJournal, "_write_sqlite_index", lambda self, *a, **kw: False)
+    mem_reader = ReportCatalog(root=REPO_ROOT, catalog_file=tmp_copy_mem)
+    assert [r["report_id"] for r in mem_reader.list_reports(market="CN", security_id="603259")["items"]] == [
+        r["report_id"] for r in by_sec["items"]
+    ]
+
+    # 3. Isolated copy with catalog.jsonl + evidence/ copied into tmp_path
+    isolated = tmp_path / "isolated_copy"
+    isolated_catalog_dir = isolated / "artifacts" / "report_catalog"
+    isolated_catalog_dir.mkdir(parents=True)
+    shutil.copy2(live_catalog, isolated_catalog_dir / "catalog.jsonl")
+    live_evidence = REPO_ROOT / "artifacts" / "report_catalog" / "evidence"
+    if live_evidence.is_dir():
+        shutil.copytree(live_evidence, isolated_catalog_dir / "evidence")
+    iso_cat = ReportCatalog(root=isolated)
+    assert len(iso_cat.list_reports(market="CN", security_id="603259")["items"]) == 5
+    assert len(iso_cat.list_reports(market="CN", ticker="603259")["items"]) == 5

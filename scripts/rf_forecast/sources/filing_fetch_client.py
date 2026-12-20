@@ -34,7 +34,7 @@ from rf_forecast.common.settings import (
     parse_optional_path,
     parse_strict_float,
 )
-from rf_forecast.common.strict_json import PathLeakError, check_pathless
+from rf_forecast.common.pathless import PathLeakError, check_pathless
 
 import json
 import os

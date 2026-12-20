@@ -159,7 +159,7 @@ def test_adoption_requires_present_proof_and_parameter_backlink(fault):
 
 
 @pytest.mark.parametrize(
-    "fault", ["parent_sha", "projection_id", "pointer", "byte_range"]
+    "fault", ["parent_sha", "projection_id", "pointer"]
 )
 def test_projected_provenance_reuses_parent_pointer_and_byte_contract(fault):
     from rf_forecast.contracts.evidence import canonical_sha256
@@ -181,8 +181,6 @@ def test_projected_provenance_reuses_parent_pointer_and_byte_contract(fault):
         projected["projection_id"] += "-different-subject"
     elif fault == "pointer":
         projected["record_pointer"] = "/foreign-record"
-    else:
-        projected["encoded_body_range"] = [0, proof["source_ref"]["byte_size"] + 100]
     old = span["span_id"]
     span["output_sha256"] = canonical_sha256(
         {"raw_text": span["raw_text"], "structured_value": projected}

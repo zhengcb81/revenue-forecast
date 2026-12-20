@@ -22,6 +22,7 @@ from rf_forecast.jobs.rf_job_contract import COMMAND_RECOVERY, STAGES  # noqa: E
 from rf_forecast.jobs.rf_job_contract import JobFacadeError  # noqa: E402
 from rf_forecast.jobs.rf_job_deployment import Deployment  # noqa: E402
 from rf_forecast.jobs.rf_job_facade import JobFacade  # noqa: E402
+from rf_forecast.jobs.rf_job_request import normalize_request  # noqa: E402
 from rf_forecast.jobs.rf_job_store import JobStore  # noqa: E402
 from rf_forecast.jobs.rf_job_worker import SubprocessStageRunner  # noqa: E402
 
@@ -194,3 +195,39 @@ def test_subprocess_runner_is_the_default(tmp_path):
     facade_obj = JobFacade(owner_root, _deployment(tmp_path))
     runner = facade_obj._runner_factory(_owner_store(facade_obj), "rfjob-x")
     assert isinstance(runner, SubprocessStageRunner)
+
+
+def test_normalize_request_card3a_optional_identity_fields():
+    """Card 3A optional identity tokens: valid stripped, absent/None omitted, invalid rejected."""
+    baseline = normalize_request(_request())
+    for field in ("entity_id", "market", "exchange_mic", "ticker"):
+        assert field not in baseline["scope"]
+
+    explicit_none = normalize_request(
+        _request(entity_id=None, market=None, exchange_mic=None, ticker=None)
+    )
+    assert explicit_none["scope"] == baseline["scope"]
+
+    with_tokens = normalize_request(
+        _request(
+            entity_id="  ENT_2a41e04d-8679-4be5-9e30-3aaf89bdd00e  ",
+            market=" CN ",
+            exchange_mic=" XSHG ",
+            ticker=" 603259 ",
+        )
+    )
+    assert with_tokens["scope"]["entity_id"] == "ENT_2a41e04d-8679-4be5-9e30-3aaf89bdd00e"
+    assert with_tokens["scope"]["market"] == "CN"
+    assert with_tokens["scope"]["exchange_mic"] == "XSHG"
+    assert with_tokens["scope"]["ticker"] == "603259"
+
+
+@pytest.mark.parametrize("field", ["entity_id", "market", "exchange_mic", "ticker"])
+@pytest.mark.parametrize(
+    "bad_value",
+    ["", "   ", "bad token", "../escape", "CN;DROP", "A" * 193, 123, ["CN"], True],
+)
+def test_normalize_request_card3a_rejects_invalid_identity_tokens(field, bad_value):
+    with pytest.raises(JobFacadeError) as excinfo:
+        normalize_request(_request(**{field: bad_value}))
+    assert excinfo.value.code == "request_invalid"

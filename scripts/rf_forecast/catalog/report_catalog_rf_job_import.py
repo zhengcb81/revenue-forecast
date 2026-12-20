@@ -28,6 +28,7 @@ from rf_forecast.common.owner_file_lock import OwnerFileLock
 from rf_forecast.reporting.publication_registry import RegistryError, canonical_sha256, validate_registry_text
 from rf_forecast.catalog.report_catalog import ReportCatalog
 from rf_forecast.catalog.report_catalog_artifacts import artifact_sha256
+from rf_forecast.catalog.forecast_admission import AdmissionBundle, PreparedAdapter, admit_forecast_run
 from rf_forecast.catalog.report_catalog_calculations import source_references
 from rf_forecast.catalog.report_catalog_common import CatalogError
 from rf_forecast.catalog.report_catalog_evidence_validation import (
@@ -643,7 +644,7 @@ def _job_import_lock(catalog: ReportCatalog, job_id: str) -> OwnerFileLock:
 
 
 def _register_import_records(
-    catalog: ReportCatalog, *, job_id: str, source_raw: dict[str, bytes],
+    catalog: ReportCatalog, *, run_dir: Path, job_id: str, source_raw: dict[str, bytes],
     run: dict[str, Any], result: dict[str, Any], ref: dict[str, Any],
     job: dict[str, Any], publication: dict[str, Any], report_id: str, snapshot_id: str | None,
     verify_current: Callable[[], None],
@@ -692,38 +693,48 @@ def _register_import_records(
         "snapshot_artifact": refs.get("forecast_snapshot"),
         "snapshot_id": snapshot_id,
     }
-    try:
+    def replay() -> dict[str, Any] | None:
         existing = catalog.find_registered_binding(job_id, attempt_id, report_id)
-        if existing is not None:
-            stored_run, existing_attempt, existing_report, revision = existing
-            evidence_key = "source_bound_identity_evidence"
-            original_proof = stored_run.get(evidence_key)
-            _need(_identity_binding_scope(original_proof) == _identity_binding_scope(run[evidence_key])
-                  and stored_run == {**run, evidence_key: original_proof}
-                  and existing_attempt == attempt and existing_report == report,
-                  "rf_job_import_conflict", "this immutable job ID is already bound to different evidence")
-            verify_current()
-            catalog.verify_registered_binding(
-                _present(existing_attempt, "rf_job_import_conflict",
-                         "this immutable job ID is already bound to different evidence"),
-                _present(existing_report, "rf_job_import_conflict",
-                         "this immutable job ID is already bound to different evidence"),
-            )
-            return {
-                "schema_version": IMPORT_SCHEMA,
-                "status": "already_registered",
-                "run_id": job_id,
-                "attempt_id": attempt_id,
-                "report_id": report_id,
-                "catalog_revision": revision,
-                "input_sha256": result["input_sha256"],
-                "result_sha256": result["result_sha256"],
-                "source_ref": ref,
-                **({"snapshot_id": snapshot_id} if snapshot_id is not None else {}),
-                "forecast_executions": 0,
-            }
-        receipt = catalog.add_records(
-            runs=[run], attempts=[attempt], reports=[report], before_append=verify_current,
+        if existing is None:
+            return None
+        stored_run, existing_attempt, existing_report, revision = existing
+        evidence_key = "source_bound_identity_evidence"
+        original_proof = stored_run.get(evidence_key)
+        _need(_identity_binding_scope(original_proof) == _identity_binding_scope(run[evidence_key])
+              and stored_run == {**run, evidence_key: original_proof}
+              and existing_attempt == attempt and existing_report == report,
+              "rf_job_import_conflict", "this immutable job ID is already bound to different evidence")
+        verify_current()
+        catalog.verify_registered_binding(
+            _present(existing_attempt, "rf_job_import_conflict",
+                     "this immutable job ID is already bound to different evidence"),
+            _present(existing_report, "rf_job_import_conflict",
+                     "this immutable job ID is already bound to different evidence"),
+        )
+        return {
+            "schema_version": IMPORT_SCHEMA,
+            "status": "already_registered",
+            "run_id": job_id,
+            "attempt_id": attempt_id,
+            "report_id": report_id,
+            "catalog_revision": revision,
+            "input_sha256": result["input_sha256"],
+            "result_sha256": result["result_sha256"],
+            "source_ref": ref,
+            **({"snapshot_id": snapshot_id} if snapshot_id is not None else {}),
+            "forecast_executions": 0,
+        }
+
+    bundle = AdmissionBundle(
+        runs=[run], attempts=[attempt], reports=[report],
+        before_append=verify_current, replay=replay,
+    )
+    try:
+        receipt = admit_forecast_run(
+            run_dir,
+            {"entity_id": run["company"]["entity_id"],
+             "listing_id": run["company"]["listing_id"]},
+            PreparedAdapter(catalog, bundle),
         )
     except Exception:
         if created_files:
@@ -733,6 +744,8 @@ def _register_import_records(
                 (catalog.root / "artifacts" / "report_catalog" / "rf_job_imports").resolve(),
             )
         raise
+    if receipt.get("status") == "already_registered":
+        return receipt
     return {
         "schema_version": IMPORT_SCHEMA,
         "status": "registered",
@@ -861,7 +874,7 @@ def import_rf_job(
             "source_bound_identity_evidence": composite,
         }
         return _register_import_records(
-            catalog, job_id=job_id, source_raw=source_raw, run=run, result=result,
+            catalog, run_dir=Path(job_root), job_id=job_id, source_raw=source_raw, run=run, result=result,
             ref=ref, job=job, publication=parsed["publication"], report_id=report_id, snapshot_id=snapshot_id,
             verify_current=lambda: None,
         )

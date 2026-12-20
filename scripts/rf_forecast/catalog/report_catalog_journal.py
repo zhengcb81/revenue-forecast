@@ -11,7 +11,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from rf_forecast.contracts.evidence import canonical_sha256
+from rf_forecast.common.jsonl_chain import JsonlChainError, verify_chain_line
+from rf_forecast.catalog.report_catalog_artifacts import CatalogArtifactStore
 from rf_forecast.catalog.report_catalog_common import (
     SCHEMA_VERSION,
     CatalogError,
@@ -20,31 +21,183 @@ from rf_forecast.catalog.report_catalog_common import (
 )
 from rf_forecast.catalog.report_catalog_common import require as _require
 
-INDEX_SCHEMA_VERSION = "2"
+INDEX_SCHEMA_VERSION = "3"
 _TAIL_HASH_BYTES = 4096
 _EMPTY_REVISION = "0" * 64
+_MANAGED_CATALOG_PREFIX = "artifacts/report_catalog/"
+_EMPTY_NATURAL_KEY: tuple[str, str, str | None] = ("", "", None)
 
 
 def _encode_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
-def natural_key_of(record: dict) -> tuple[str, str, str | None]:
-    """Card 3A natural key of a run: ``(market, security_code, normalized_ticker)``.
-
-    The coordinates come from the run's bound identity evidence; runs without
-    usable coordinates return empty strings so they are only reachable by
-    entity_id, never by the natural key.
-    """
-    evidence = record.get("source_bound_identity_evidence")
+def _natural_key_from_evidence(evidence: Any) -> tuple[str, str, str | None]:
+    """Extract ``(market, security_code, normalized_ticker)`` from one identity proof."""
     if not isinstance(evidence, dict):
-        return ("", "", None)
+        return _EMPTY_NATURAL_KEY
+    # Shape 1: direct top-level coordinates (rf-composite-source-identity-proof/1).
     market = evidence.get("source_market")
     code = evidence.get("source_security_id")
-    if not isinstance(market, str) or not market.strip() or not isinstance(code, str) or not code.strip():
-        return ("", "", None)
-    normalized = normalize_ticker(market, code)
-    return (market.strip().upper(), code.strip(), normalized)
+    if isinstance(market, str) and market.strip() and isinstance(code, str) and code.strip():
+        return (market.strip().upper(), code.strip(), normalize_ticker(market, code))
+    # Shape 2: nested StockWiki source_binding (rf-source-bound-identity/1 and
+    # research-publication evidence).  Prefer ticker/ticker_raw over security_id
+    # because StockWiki source_binding.security_id can carry an internal SEC_ UUID.
+    binding = evidence.get("source_binding")
+    if isinstance(binding, dict):
+        b_market = binding.get("market")
+        b_code: Any = None
+        for candidate_key in ("ticker", "ticker_raw", "security_id"):
+            candidate = binding.get(candidate_key)
+            if isinstance(candidate, str) and candidate.strip():
+                b_code = candidate
+                break
+        if isinstance(b_market, str) and b_market.strip() and isinstance(b_code, str) and b_code.strip():
+            return (b_market.strip().upper(), b_code.strip(), normalize_ticker(b_market, b_code))
+    return _EMPTY_NATURAL_KEY
+
+
+def _read_confined_source_evidence(
+    source_evidence: dict[str, Any],
+    *,
+    root: Path | None,
+    artifacts: CatalogArtifactStore | None,
+    catalog_dir: Path | None,
+) -> dict[str, Any] | None:
+    """Read-only, byte-SHA-verified, path-confined read of run source_evidence."""
+    relative = source_evidence.get("relative_path")
+    if not isinstance(relative, str) or not relative.strip():
+        return None
+    store = artifacts if artifacts is not None else (CatalogArtifactStore(root.resolve()) if root is not None else None)
+    if store is not None:
+        try:
+            return store.read_json(source_evidence)
+        except CatalogError as exc:
+            if exc.code != "artifact_unavailable":
+                return None
+    if catalog_dir is not None and relative.startswith(_MANAGED_CATALOG_PREFIX):
+        stripped = relative[len(_MANAGED_CATALOG_PREFIX):]
+        if stripped:
+            try:
+                return CatalogArtifactStore(catalog_dir.resolve()).read_json(
+                    {**source_evidence, "relative_path": stripped}
+                )
+            except CatalogError:
+                return None
+    return None
+
+
+def _natural_key_from_source_evidence(
+    record: dict,
+    *,
+    root: Path | None = None,
+    artifacts: CatalogArtifactStore | None = None,
+    catalog_dir: Path | None = None,
+) -> tuple[str, str, str | None]:
+    """Shape 3: resolve coordinates from verified confined run source_evidence."""
+    source_evidence = record.get("source_evidence")
+    if not isinstance(source_evidence, dict):
+        return _EMPTY_NATURAL_KEY
+    doc = _read_confined_source_evidence(
+        source_evidence, root=root, artifacts=artifacts, catalog_dir=catalog_dir,
+    )
+    if not isinstance(doc, dict):
+        return _EMPTY_NATURAL_KEY
+    run_id = record.get("run_id")
+    doc_run_id = doc.get("run_id")
+    if isinstance(run_id, str) and isinstance(doc_run_id, str) and doc_run_id != run_id:
+        return _EMPTY_NATURAL_KEY
+    company = record.get("company")
+    run_entity = company.get("entity_id") if isinstance(company, dict) else None
+    run_listing = company.get("listing_id") if isinstance(company, dict) else None
+    for field in ("source_identity_binding", "source_bound_identity_evidence"):
+        evidence = doc.get(field)
+        if not isinstance(evidence, dict):
+            continue
+        ev_entity = evidence.get("entity_id")
+        if isinstance(run_entity, str) and isinstance(ev_entity, str) and ev_entity != run_entity:
+            continue
+        ev_listing = evidence.get("listing_id")
+        if isinstance(run_listing, str) and isinstance(ev_listing, str) and ev_listing != run_listing:
+            continue
+        key = _natural_key_from_evidence(evidence)
+        if key[0]:
+            return key
+    return _EMPTY_NATURAL_KEY
+
+
+def natural_key_of(
+    record: dict,
+    *,
+    root: Path | None = None,
+    artifacts: CatalogArtifactStore | None = None,
+    catalog_dir: Path | None = None,
+) -> tuple[str, str, str | None]:
+    """Card 3A natural key of a run: ``(market, security_code, normalized_ticker)``.
+
+    Supports all three live catalog proof shapes:
+    1. Direct ``source_bound_identity_evidence["source_market" / "source_security_id"]``.
+    2. Nested ``source_bound_identity_evidence["source_binding"]["market" / "ticker" / "security_id"]``.
+    3. Verified, root-confined ``source_evidence`` JSON carrying ``source_identity_binding``.
+    """
+    direct = _natural_key_from_evidence(record.get("source_bound_identity_evidence"))
+    if direct[0]:
+        return direct
+    return _natural_key_from_source_evidence(
+        record, root=root, artifacts=artifacts, catalog_dir=catalog_dir,
+    )
+
+
+def _entity_listing_pair(run: dict) -> tuple[str, str] | None:
+    """Return exact ``(entity_id, listing_id)`` for resolved runs only."""
+    company = run.get("company")
+    if not isinstance(company, dict) or company.get("resolution_status") != "resolved":
+        return None
+    entity_id = company.get("entity_id")
+    listing_id = company.get("listing_id")
+    if (
+        isinstance(entity_id, str)
+        and entity_id.strip()
+        and isinstance(listing_id, str)
+        and listing_id.strip()
+    ):
+        return (entity_id.strip(), listing_id.strip())
+    return None
+
+
+def resolve_run_natural_keys(
+    runs: dict[str, dict],
+    *,
+    root: Path | None = None,
+    artifacts: CatalogArtifactStore | None = None,
+    catalog_dir: Path | None = None,
+) -> dict[str, tuple[str, str, str | None]]:
+    """Resolve natural keys for every verified run in a catalog snapshot.
+
+    Direct resolution (Shapes 1–3) runs first.  Runs still without a key
+    inherit the unique key of verified runs sharing the exact same
+    ``(entity_id, listing_id)`` in the same catalog when unambiguous.
+    """
+    keys: dict[str, tuple[str, str, str | None]] = {}
+    by_listing: dict[tuple[str, str], set[tuple[str, str, str | None]]] = {}
+    for run_id, run in runs.items():
+        key = natural_key_of(run, root=root, artifacts=artifacts, catalog_dir=catalog_dir)
+        keys[run_id] = key
+        if key[0]:
+            pair = _entity_listing_pair(run)
+            if pair is not None:
+                by_listing.setdefault(pair, set()).add(key)
+    for run_id, run in runs.items():
+        if keys[run_id][0]:
+            continue
+        pair = _entity_listing_pair(run)
+        if pair is None:
+            continue
+        candidates = by_listing.get(pair)
+        if candidates is not None and len(candidates) == 1:
+            keys[run_id] = next(iter(candidates))
+    return keys
 
 
 def _query_selector(
@@ -112,8 +265,27 @@ def _natural_key_clauses(selector: dict[str, str | None]) -> tuple[list[str], li
 
 
 class CatalogJournal:
-    def __init__(self, file: Path) -> None:
+    def __init__(
+        self,
+        file: Path,
+        *,
+        root: Path | None = None,
+        artifacts: CatalogArtifactStore | None = None,
+    ) -> None:
         self.__file = file
+        self.__catalog_dir = file.parent.resolve()
+        if root is None and artifacts is None:
+            if (
+                self.__catalog_dir.name == "report_catalog"
+                and self.__catalog_dir.parent.name == "artifacts"
+            ):
+                root = self.__catalog_dir.parent.parent.resolve()
+        self.__root = root.resolve() if root is not None else None
+        self.__artifacts = (
+            artifacts
+            if artifacts is not None
+            else (CatalogArtifactStore(self.__root) if self.__root is not None else None)
+        )
         self.__index_file = (
             file.with_name("catalog_index.sqlite")
             if file.name == "catalog.jsonl"
@@ -125,7 +297,18 @@ class CatalogJournal:
             dict[tuple[str, str], dict],
             dict[str, dict],
             str,
+            dict[str, tuple[str, str, str | None]],
         ] | None = None
+
+    def _resolve_run_keys(
+        self, runs: dict[str, dict],
+    ) -> dict[str, tuple[str, str, str | None]]:
+        return resolve_run_natural_keys(
+            runs,
+            root=self.__root,
+            artifacts=self.__artifacts,
+            catalog_dir=self.__catalog_dir,
+        )
 
     @property
     def index_file(self) -> Path:
@@ -192,7 +375,9 @@ class CatalogJournal:
         attempts: dict[tuple[str, str], dict],
         reports: dict[str, dict],
         revision: str,
+        run_keys: dict[str, tuple[str, str, str | None]] | None = None,
     ) -> bool:
+        resolved_keys = self._resolve_run_keys(runs) if run_keys is None else run_keys
         index_path = self.__index_file
         tmp_path = index_path.with_name(
             f".{index_path.name}.{os.getpid()}.{threading.get_ident()}.tmp"
@@ -283,7 +468,9 @@ class CatalogJournal:
                         _encode_json(run),
                     )
                     for run_id, run in runs.items()
-                    for (run_market, run_security, run_ticker) in (natural_key_of(run),)
+                    for (run_market, run_security, run_ticker) in (
+                        resolved_keys.get(run_id, _EMPTY_NATURAL_KEY),
+                    )
                 ],
             )
             conn.executemany(
@@ -322,9 +509,9 @@ class CatalogJournal:
                         _encode_json(report),
                     )
                     for report_id, report in reports.items()
-                    # A report inherits its run's natural key coordinates.
+                    # A report inherits its run's resolved natural key coordinates.
                     for (report_market, report_security, report_ticker)
-                    in (natural_key_of(runs.get(report.get("run_id") or "", {})),)
+                    in (resolved_keys.get(report.get("run_id") or "", _EMPTY_NATURAL_KEY),)
                 ],
             )
             conn.commit()
@@ -370,14 +557,16 @@ class CatalogJournal:
         if fingerprint is None:
             self.__mem_cache = None
             return
+        run_keys = self._resolve_run_keys(runs)
         self.__mem_cache = (
             fingerprint,
             copy.deepcopy(runs),
             copy.deepcopy(attempts),
             copy.deepcopy(reports),
             revision,
+            dict(run_keys),
         )
-        self._write_sqlite_index(fingerprint, runs, attempts, reports, revision)
+        self._write_sqlite_index(fingerprint, runs, attempts, reports, revision, run_keys)
 
     def _rebuild_from_jsonl(
         self,
@@ -387,6 +576,7 @@ class CatalogJournal:
         dict[tuple[str, str], dict],
         dict[str, dict],
         str,
+        dict[str, tuple[str, str, str | None]],
     ]:
         try:
             before = self.__file.stat()
@@ -394,7 +584,7 @@ class CatalogJournal:
             after = self.__file.stat()
         except FileNotFoundError:
             self.__mem_cache = None
-            return ((0, 0, hashlib.sha256(b"").hexdigest()), {}, {}, {}, _EMPTY_REVISION)
+            return ((0, 0, hashlib.sha256(b"").hexdigest()), {}, {}, {}, _EMPTY_REVISION, {})
         except OSError as exc:
             raise CatalogError("catalog_unavailable", "catalog cannot be read") from exc
         tail = raw_bytes[-_TAIL_HASH_BYTES:] if len(raw_bytes) > _TAIL_HASH_BYTES else raw_bytes
@@ -402,6 +592,7 @@ class CatalogJournal:
         try:
             entries = self.registered_entries(raw_bytes)
             runs, attempts, reports, revision = self.snapshot_from_entries(entries)
+            run_keys = self._resolve_run_keys(runs)
         except Exception:
             self.__mem_cache = None
             raise
@@ -412,9 +603,10 @@ class CatalogJournal:
                 copy.deepcopy(attempts),
                 copy.deepcopy(reports),
                 revision,
+                dict(run_keys),
             )
-            self._write_sqlite_index(fingerprint, runs, attempts, reports, revision)
-        return fingerprint, runs, attempts, reports, revision
+            self._write_sqlite_index(fingerprint, runs, attempts, reports, revision, run_keys)
+        return fingerprint, runs, attempts, reports, revision, run_keys
 
     def registered_entries(self, raw_bytes: bytes | None = None) -> list[dict[str, Any]]:
         data = self.read_bytes() if raw_bytes is None else raw_bytes
@@ -431,12 +623,15 @@ class CatalogJournal:
             except json.JSONDecodeError as exc:
                 raise CatalogError("catalog_corrupt", f"invalid catalog line {number}") from exc
             _require(isinstance(entry, dict), "catalog_corrupt", f"invalid catalog line {number}")
-            claimed = entry.get("line_sha256")
-            payload = {key: value for key, value in entry.items() if key != "line_sha256"}
-            _require(canonical_sha256(payload) == claimed, "catalog_corrupt",
-                     f"catalog line {number} hash mismatch")
-            _require(entry.get("prev_line_sha256") == previous, "catalog_corrupt",
-                     f"catalog line {number} chain mismatch")
+            try:
+                claimed = verify_chain_line(entry, previous)
+            except JsonlChainError as exc:
+                detail = (
+                    "hash mismatch" if exc.code == "hash_mismatch"
+                    else "chain mismatch" if exc.code == "chain_mismatch"
+                    else "invalid line"
+                )
+                raise CatalogError("catalog_corrupt", f"catalog line {number} {detail}") from exc
             _require(entry.get("schema_version") == SCHEMA_VERSION, "catalog_incompatible",
                      f"catalog line {number} schema unsupported")
             previous = claimed
@@ -451,7 +646,7 @@ class CatalogJournal:
         if fingerprint is None:
             self.__mem_cache = None
             return {}, {}, {}, _EMPTY_REVISION
-        _, runs, attempts, reports, revision = self._rebuild_from_jsonl()
+        _, runs, attempts, reports, revision, _ = self._rebuild_from_jsonl()
         return runs, attempts, reports, revision
 
     def registered_snapshot(self) -> tuple[dict[str, dict], dict[tuple[str, str], dict], dict[str, dict], str]:
@@ -460,7 +655,7 @@ class CatalogJournal:
             self.__mem_cache = None
             return {}, {}, {}, _EMPTY_REVISION
         if self.__mem_cache is not None and self.__mem_cache[0] == fingerprint:
-            _, runs, attempts, reports, revision = self.__mem_cache
+            _, runs, attempts, reports, revision, _ = self.__mem_cache
             return (
                 copy.deepcopy(runs),
                 copy.deepcopy(attempts),
@@ -471,10 +666,13 @@ class CatalogJournal:
         if opened is not None:
             conn, revision = opened
             try:
-                runs = {
-                    run_id: json.loads(payload)
-                    for run_id, payload in conn.execute("SELECT run_id, payload_json FROM runs")
-                }
+                loaded_runs: dict[str, dict] = {}
+                run_keys: dict[str, tuple[str, str, str | None]] = {}
+                for run_id, market, security_id, normalized_ticker, payload in conn.execute(
+                    "SELECT run_id, market, security_id, normalized_ticker, payload_json FROM runs"
+                ):
+                    loaded_runs[run_id] = json.loads(payload)
+                    run_keys[run_id] = (market or "", security_id or "", normalized_ticker)
                 attempts = {
                     (run_id, attempt_id): json.loads(payload)
                     for run_id, attempt_id, payload in conn.execute(
@@ -487,12 +685,13 @@ class CatalogJournal:
                 }
                 self.__mem_cache = (
                     fingerprint,
-                    copy.deepcopy(runs),
+                    copy.deepcopy(loaded_runs),
                     copy.deepcopy(attempts),
                     copy.deepcopy(reports),
                     revision,
+                    dict(run_keys),
                 )
-                return runs, attempts, reports, revision
+                return loaded_runs, attempts, reports, revision
             except (sqlite3.Error, ValueError):
                 pass
             finally:
@@ -500,7 +699,7 @@ class CatalogJournal:
                     conn.close()
                 except sqlite3.Error:
                     pass
-        _, runs, attempts, reports, revision = self._rebuild_from_jsonl()
+        _, runs, attempts, reports, revision, _ = self._rebuild_from_jsonl()
         return runs, attempts, reports, revision
 
     def get_report_record(self, report_id: str) -> tuple[dict | None, str]:
@@ -509,7 +708,7 @@ class CatalogJournal:
             self.__mem_cache = None
             return None, _EMPTY_REVISION
         if self.__mem_cache is not None and self.__mem_cache[0] == fingerprint:
-            _, _, _, reports, revision = self.__mem_cache
+            _, _, _, reports, revision, _ = self.__mem_cache
             record = reports.get(report_id)
             return (copy.deepcopy(record) if record is not None else None), revision
         opened = self._open_valid_sqlite(fingerprint)
@@ -527,7 +726,7 @@ class CatalogJournal:
                     conn.close()
                 except sqlite3.Error:
                     pass
-        _, _, _, reports, revision = self._rebuild_from_jsonl()
+        _, _, _, reports, revision, _ = self._rebuild_from_jsonl()
         record = reports.get(report_id)
         return (copy.deepcopy(record) if record is not None else None), revision
 
@@ -537,7 +736,7 @@ class CatalogJournal:
             self.__mem_cache = None
             return None, _EMPTY_REVISION
         if self.__mem_cache is not None and self.__mem_cache[0] == fingerprint:
-            _, runs, _, _, revision = self.__mem_cache
+            _, runs, _, _, revision, _ = self.__mem_cache
             record = runs.get(run_id)
             return (copy.deepcopy(record) if record is not None else None), revision
         opened = self._open_valid_sqlite(fingerprint)
@@ -555,7 +754,7 @@ class CatalogJournal:
                     conn.close()
                 except sqlite3.Error:
                     pass
-        _, runs, _, _, revision = self._rebuild_from_jsonl()
+        _, runs, _, _, revision, _ = self._rebuild_from_jsonl()
         record = runs.get(run_id)
         return (copy.deepcopy(record) if record is not None else None), revision
 
@@ -567,7 +766,7 @@ class CatalogJournal:
             self.__mem_cache = None
             return None, [], {}, _EMPTY_REVISION
         if self.__mem_cache is not None and self.__mem_cache[0] == fingerprint:
-            _, runs, attempts, reports, revision = self.__mem_cache
+            _, runs, attempts, reports, revision, _ = self.__mem_cache
             run = runs.get(run_id)
             if run is None:
                 return None, [], {}, revision
@@ -612,7 +811,7 @@ class CatalogJournal:
                     conn.close()
                 except sqlite3.Error:
                     pass
-        _, runs, attempts, reports, revision = self._rebuild_from_jsonl()
+        _, runs, attempts, reports, revision, _ = self._rebuild_from_jsonl()
         run = runs.get(run_id)
         if run is None:
             return None, [], {}, revision
@@ -634,7 +833,7 @@ class CatalogJournal:
             self.__mem_cache = None
             return None, [], _EMPTY_REVISION
         if self.__mem_cache is not None and self.__mem_cache[0] == fingerprint:
-            _, _, attempts, reports, revision = self.__mem_cache
+            _, _, attempts, reports, revision, _ = self.__mem_cache
             attempt = attempts.get((run_id, attempt_id))
             if attempt is None:
                 return None, [], revision
@@ -666,7 +865,7 @@ class CatalogJournal:
                     conn.close()
                 except sqlite3.Error:
                     pass
-        _, _, attempts, reports, revision = self._rebuild_from_jsonl()
+        _, _, attempts, reports, revision, _ = self._rebuild_from_jsonl()
         attempt = attempts.get((run_id, attempt_id))
         if attempt is None:
             return None, [], revision
@@ -694,7 +893,8 @@ class CatalogJournal:
             return [], _EMPTY_REVISION
 
         def _matches(
-            report: dict, runs_map: dict[str, dict] | None,
+            report: dict,
+            run_keys: dict[str, tuple[str, str, str | None]],
         ) -> bool:
             company = report.get("company")
             if not isinstance(company, dict):
@@ -703,8 +903,8 @@ class CatalogJournal:
                 if company.get("entity_id") != selector["entity_id"]:
                     return False
             else:
-                parent = (runs_map or {}).get(report.get("run_id") or "")
-                if parent is None or not _natural_key_matches(selector, natural_key_of(parent)):
+                key = run_keys.get(report.get("run_id") or "", _EMPTY_NATURAL_KEY)
+                if not _natural_key_matches(selector, key):
                     return False
             return (
                 analysis_subject_id is None
@@ -715,11 +915,11 @@ class CatalogJournal:
             )
 
         if self.__mem_cache is not None and self.__mem_cache[0] == fingerprint:
-            _, runs_map, _, reports, revision = self.__mem_cache
+            _, _, _, reports, revision, run_keys = self.__mem_cache
             rows = [
                 copy.deepcopy(report)
                 for report in reports.values()
-                if _matches(report, runs_map)
+                if _matches(report, run_keys)
             ]
             rows.sort(key=lambda row: (row["created_at"], row["report_id"]), reverse=True)
             return rows, revision
@@ -747,11 +947,11 @@ class CatalogJournal:
                     conn.close()
                 except sqlite3.Error:
                     pass
-        _, runs_map, _, reports, revision = self._rebuild_from_jsonl()
+        _, _, _, reports, revision, run_keys = self._rebuild_from_jsonl()
         rows = [
             copy.deepcopy(report)
             for report in reports.values()
-            if _matches(report, runs_map)
+            if _matches(report, run_keys)
         ]
         rows.sort(key=lambda row: (row["created_at"], row["report_id"]), reverse=True)
         return rows, revision
@@ -776,6 +976,7 @@ class CatalogJournal:
             runs: dict[str, dict],
             attempts: dict[tuple[str, str], dict],
             reports: dict[str, dict],
+            run_keys: dict[str, tuple[str, str, str | None]],
         ) -> list[tuple[dict, list[dict], dict[str, list[str]]]]:
             matched = [
                 run
@@ -784,7 +985,9 @@ class CatalogJournal:
                 and (
                     run["company"].get("entity_id") == selector["entity_id"]
                     if selector["entity_id"] is not None
-                    else _natural_key_matches(selector, natural_key_of(run))
+                    else _natural_key_matches(
+                        selector, run_keys.get(run.get("run_id") or "", _EMPTY_NATURAL_KEY)
+                    )
                 )
                 and (
                     analysis_subject_id is None
@@ -813,8 +1016,8 @@ class CatalogJournal:
             return bundles
 
         if self.__mem_cache is not None and self.__mem_cache[0] == fingerprint:
-            _, runs, attempts, reports, revision = self.__mem_cache
-            return _from_maps(runs, attempts, reports), revision
+            _, runs, attempts, reports, revision, run_keys = self.__mem_cache
+            return _from_maps(runs, attempts, reports, run_keys), revision
         opened = self._open_valid_sqlite(fingerprint)
         if opened is not None:
             conn, revision = opened
@@ -854,8 +1057,8 @@ class CatalogJournal:
                     conn.close()
                 except sqlite3.Error:
                     pass
-        _, runs, attempts, reports, revision = self._rebuild_from_jsonl()
-        return _from_maps(runs, attempts, reports), revision
+        _, runs, attempts, reports, revision, run_keys = self._rebuild_from_jsonl()
+        return _from_maps(runs, attempts, reports, run_keys), revision
 
     def snapshot_from_entries(self, entries: list[dict[str, Any]]) -> tuple[dict[str, dict], dict[tuple[str, str], dict], dict[str, dict], str]:
         runs: dict[str, dict] = {}

@@ -23,7 +23,9 @@ from pathlib import Path
 from typing import Any
 
 from rf_forecast.contracts.evidence import canonical_sha256
+from rf_forecast.common.jsonl_chain import JsonlChainError, chain_line, verify_chain_line
 from rf_forecast.common.owner_file_lock import OwnerFileLock
+from rf_forecast.common.pathless import PHYSICAL_LOCATOR_RE, PathLeakError, check_pathless
 from rf_forecast.catalog.report_catalog import CatalogError
 from rf_forecast.catalog.report_catalog_subject_resolver import (
     HEX64, TOKEN, ScopeContractError, SubjectQuery, SubjectResolver, known_text, need,
@@ -36,7 +38,7 @@ BINDING_ID = re.compile(r"^rfscope1-[a-f0-9]{64}$")
 NOTE = ("Original report canonical fields are unchanged. This is a current verified-scope "
         "binding, not a claim that this subject was supplied when the forecast was published. "
         "Exact source hashes prove quotation provenance, not the economic meaning of a role.")
-PATH_LIKE = re.compile(r"(?:[A-Za-z]:[\\/]|\\\\|/(?:Users|home|tmp|var)/)")
+PATH_LIKE = PHYSICAL_LOCATOR_RE
 FORBIDDEN_KEYS = frozenset({"path", "relative_path", "original_path", "doc_root"})
 
 COORDINATE_FIELDS = frozenset({
@@ -75,17 +77,10 @@ def _canonical_bytes(value: Any) -> bytes:
 
 def assert_public_pathless(value: Any) -> None:
     """Refuse physical locators without imposing a result size limit."""
-    if isinstance(value, dict):
-        for key, child in value.items():
-            need(isinstance(key, str) and key not in FORBIDDEN_KEYS, "path_leak",
-                 "public projection contains a path key")
-            assert_public_pathless(child)
-    elif isinstance(value, list):
-        for child in value:
-            assert_public_pathless(child)
-    elif isinstance(value, str):
-        need(PATH_LIKE.search(value) is None, "path_leak",
-             "public projection contains a physical locator")
+    try:
+        check_pathless(value, forbidden_keys=FORBIDDEN_KEYS, check_string_values=True)
+    except PathLeakError as exc:
+        need(False, "path_leak", str(exc))
 
 
 def _date(value: Any) -> date | None:
@@ -437,11 +432,13 @@ class ScopeBindingStore:
             need(isinstance(line, dict)
                  and set(line) == {"schema_version", "binding", "prev_line_sha256",
                                   "line_sha256"}
-                 and line.get("schema_version") == LOG_SCHEMA
-                 and line.get("prev_line_sha256") == previous
-                 and line.get("line_sha256") == canonical_sha256(
-                     {key: value for key, value in line.items() if key != "line_sha256"}),
+                 and line.get("schema_version") == LOG_SCHEMA,
                  "scope_store_invalid", "scope append chain differs")
+            try:
+                claimed = verify_chain_line(line, previous)
+            except JsonlChainError as exc:
+                raise ScopeContractError("scope_store_invalid",
+                                         "scope append chain differs") from exc
             binding = _shape(line["binding"])
             need(binding["binding_id"] not in ids, "scope_store_invalid",
                  "scope binding is duplicated in the append chain")
@@ -452,7 +449,7 @@ class ScopeBindingStore:
                  "different bindings cover the same report coordinate")
             known.update(keys)
             bindings.append(binding)
-            previous = line["line_sha256"]
+            previous = claimed
         return bindings, previous
 
     def append(self, binding: dict[str, Any]) -> dict[str, Any]:
@@ -472,9 +469,7 @@ class ScopeBindingStore:
                 coordinate_key(item) for item in row["covered_coordinates"]) for row in rows),
                 "scope_binding_conflict",
                 "a different binding already covers this report coordinate")
-            line: dict[str, Any] = {"schema_version": LOG_SCHEMA, "binding": value,
-                                    "prev_line_sha256": revision}
-            line["line_sha256"] = canonical_sha256(line)
+            line = chain_line({"schema_version": LOG_SCHEMA, "binding": value}, revision)
             payload = _canonical_bytes(line) + b"\n"
             try:
                 with self.path.open("ab") as handle:

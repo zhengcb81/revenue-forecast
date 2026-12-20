@@ -517,15 +517,17 @@ def test_admin_cli_resolve_prints_evidence_only(tmp_path, capsys):
 
 
 def test_admin_cli_import_w09_without_config_fails_closed(tmp_path, capsys, monkeypatch):
+    import rf_forecast.catalog.report_catalog as report_catalog
     import rf_forecast.cli.report_catalog_identity_cli as identity_cli
 
+    monkeypatch.setattr(report_catalog, "runtime_directory", lambda: tmp_path)
     monkeypatch.delenv("RF_IDENTITY_BRIDGE_CONFIG", raising=False)
     code = identity_cli.main(["import-w09", "--entity-id", ENT])
     assert code == 2
     error = json.loads(capsys.readouterr().err)
     assert error["error_code"] == "bridge_config_unavailable"
-    # The managed owner catalog was never created.
-    assert not (REPO_ROOT / "artifacts" / "report_catalog" / "catalog.jsonl").exists()
+    # The managed owner catalog was never created in the isolated owner root.
+    assert not (tmp_path / "artifacts" / "report_catalog" / "catalog.jsonl").exists()
 
 
 # -- the default CLI gate stays disabled -----------------------------------------
