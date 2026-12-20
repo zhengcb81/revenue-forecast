@@ -14,6 +14,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from rf_forecast.catalog.report_catalog import CatalogError, ReportCatalog, import_w09  # noqa: E402
+from rf_forecast.catalog.report_catalog_journal import CatalogJournal  # noqa: E402
 from rf_forecast.common.owner_file_lock import OwnerFileLock  # noqa: E402
 from rf_forecast.contracts.evidence import canonical_sha256  # noqa: E402
 from rf_forecast.reporting.forecast_application import run_forecast  # noqa: E402
@@ -657,3 +658,105 @@ def test_lineage_read_port_runs_without_publication_and_storage_owners(tmp_path)
     )
     assert process.returncode == 0, process.stderr
     assert not list(reader_dir.iterdir())
+
+
+# ---------------------------------------------------------------------------
+# Card 3A: natural-key (market, security_id / normalized ticker) retrieval on
+# the rebuilt catalog_index v2.  The bound identity evidence of a run carries
+# source_market + source_security_id, mirroring the live composite proofs.
+# ---------------------------------------------------------------------------
+
+
+def _natural_run_fixture(tmp_path: Path, *, market: str, security_code: str):
+    catalog, data, result, run, attempt, report = _fixture(tmp_path)
+    run["source_bound_identity_evidence"] = {
+        "schema_version": "rf-source-bound-identity/1",
+        "entity_id": run["company"]["entity_id"],
+        "source_market": market,
+        "source_security_id": security_code,
+    }
+    catalog.add_records(runs=[run], attempts=[attempt], reports=[report])
+    return catalog, run, report
+
+
+def test_natural_key_cn_603259_directly_resolves_wuxi_reports(tmp_path):
+    """(CN, 603259) 检索药明康德报告，无需调用方先翻译 StockWiki UUID。"""
+    catalog, run, _ = _natural_run_fixture(tmp_path, market="CN", security_code="603259")
+    page = catalog.list_reports(market="CN", security_id="603259")
+    assert [row["report_id"] for row in page["items"]] == ["rf-one"]
+    assert page["resolved_latest_success_report_id"] == "rf-one"
+    assert page["items"][0]["company"]["display_name"] == run["company"]["display_name"]
+    # Normalized ticker path hits the same row (CN digit codes pad to 6).
+    assert [row["report_id"] for row in catalog.list_reports(market="CN", ticker="603259")["items"]] == ["rf-one"]
+    runs = catalog.list_runs(market="CN", security_id="603259")
+    assert [item["run_id"] for item in runs["items"]] == ["run-1"]
+    # entity_id retrieval keeps working unchanged.
+    assert [row["report_id"] for row in catalog.list_reports("ENT-test")["items"]] == ["rf-one"]
+
+
+def test_natural_key_hk_zero_padding_and_market_scoping(tmp_path):
+    catalog, _, _ = _natural_run_fixture(tmp_path, market="HK", security_code="700")
+    assert [row["report_id"] for row in catalog.list_reports(market="HK", ticker="00700")["items"]] == ["rf-one"]
+    assert [row["report_id"] for row in catalog.list_reports(market="HK", ticker="700")["items"]] == ["rf-one"]
+    # The same digits under another market never match.
+    assert catalog.list_reports(market="CN", ticker="00700")["items"] == []
+    # --security-id matches the raw bound code, the padded form only via --ticker.
+    assert catalog.list_runs(market="HK", security_id="700")["page"]["total"] == 1
+    assert catalog.list_runs(market="HK", security_id="00700")["page"]["total"] == 0
+
+
+def test_natural_key_query_served_from_rebuilt_sqlite_index(tmp_path, monkeypatch):
+    catalog, _, _ = _natural_run_fixture(tmp_path, market="CN", security_code="603259")
+    assert catalog.index_file.is_file()
+    assert not catalog.index_file.with_name(catalog.index_file.name + "-wal").exists()
+    reader = ReportCatalog(root=tmp_path, catalog_file=tmp_path / "catalog.jsonl")
+
+    def forbid_jsonl_replay(*_args, **_kwargs):
+        raise AssertionError("natural-key read unexpectedly replayed catalog.jsonl")
+
+    monkeypatch.setattr(CatalogJournal, "registered_entries", forbid_jsonl_replay)
+    assert [row["report_id"] for row in reader.list_reports(market="CN", security_id="603259")["items"]] == ["rf-one"]
+    assert reader.list_runs(market="CN", ticker="603259")["page"]["total"] == 1
+
+
+def test_natural_key_selector_validation(tmp_path):
+    catalog, _, _, _, _, _ = _fixture(tmp_path)
+    with pytest.raises(CatalogError, match="not both"):
+        catalog.list_reports("ENT-test", market="CN")
+    with pytest.raises(CatalogError, match="requires market"):
+        catalog.list_reports(None, security_id="603259")
+    with pytest.raises(CatalogError, match="requires market"):
+        catalog.list_reports()
+    with pytest.raises(CatalogError, match="natural-key token"):
+        catalog.list_reports(None, market="CN", ticker="not a ticker!")
+    with pytest.raises(CatalogError, match="opaque ID"):
+        catalog.list_runs("bad id!")
+
+
+def test_cli_natural_key_list_reports_and_runs(tmp_path):
+    owner = tmp_path / "active"
+    _, _, _, run, attempt, report = _fixture(owner)
+    run["source_bound_identity_evidence"] = {
+        "schema_version": "rf-source-bound-identity/1",
+        "entity_id": run["company"]["entity_id"],
+        "source_market": "CN",
+        "source_security_id": "603259",
+    }
+    catalog = ReportCatalog(root=owner)
+    catalog.add_records(runs=[run], attempts=[attempt], reports=[report])
+    cli = Path(__file__).resolve().parents[1] / "scripts/report_catalog_cli.py"
+
+    def call(*args):
+        return subprocess.run([sys.executable, "-B", str(cli), "--owner-root", str(owner), *args],
+                              capture_output=True, encoding="utf-8", timeout=30, check=False)
+
+    listed = call("list-reports", "--market", "CN", "--security-id", "603259")
+    assert listed.returncode == 0, listed.stderr
+    row, = json.loads(listed.stdout)["items"]
+    assert row["report_id"] == "rf-one"
+    runs = call("list-runs", "--market", "CN", "--ticker", "603259")
+    assert runs.returncode == 0, runs.stderr
+    assert json.loads(runs.stdout)["page"]["total"] == 1
+    bad = call("list-reports", "--entity-id", "ENT-test", "--market", "CN")
+    assert bad.returncode == 2
+    assert json.loads(bad.stderr)["error"]["code"] == "invalid_request"

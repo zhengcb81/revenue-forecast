@@ -12,16 +12,103 @@ from pathlib import Path
 from typing import Any
 
 from rf_forecast.contracts.evidence import canonical_sha256
-from rf_forecast.catalog.report_catalog_common import SCHEMA_VERSION, CatalogError, clean_id
+from rf_forecast.catalog.report_catalog_common import (
+    SCHEMA_VERSION,
+    CatalogError,
+    clean_id,
+    normalize_ticker,
+)
 from rf_forecast.catalog.report_catalog_common import require as _require
 
-INDEX_SCHEMA_VERSION = "1"
+INDEX_SCHEMA_VERSION = "2"
 _TAIL_HASH_BYTES = 4096
 _EMPTY_REVISION = "0" * 64
 
 
 def _encode_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def natural_key_of(record: dict) -> tuple[str, str, str | None]:
+    """Card 3A natural key of a run: ``(market, security_code, normalized_ticker)``.
+
+    The coordinates come from the run's bound identity evidence; runs without
+    usable coordinates return empty strings so they are only reachable by
+    entity_id, never by the natural key.
+    """
+    evidence = record.get("source_bound_identity_evidence")
+    if not isinstance(evidence, dict):
+        return ("", "", None)
+    market = evidence.get("source_market")
+    code = evidence.get("source_security_id")
+    if not isinstance(market, str) or not market.strip() or not isinstance(code, str) or not code.strip():
+        return ("", "", None)
+    normalized = normalize_ticker(market, code)
+    return (market.strip().upper(), code.strip(), normalized)
+
+
+def _query_selector(
+    entity_id: str | None,
+    market: str | None,
+    security_id: str | None,
+    ticker: str | None,
+) -> dict[str, str | None]:
+    """Validate the Card 3A query selector: exact entity_id or the natural key.
+
+    ``entity_id`` and the natural key are mutually exclusive; the natural key
+    requires ``market`` plus at least one of ``security_id``/``ticker``.  The
+    returned dict carries the entity selector or the normalized coordinates.
+    """
+    if entity_id is not None:
+        if market is not None or security_id is not None or ticker is not None:
+            raise CatalogError(
+                "invalid_request",
+                "query by entity_id or by (market, security_id/ticker), not both",
+            )
+        return {"entity_id": entity_id, "market": None, "security_id": None, "ticker": None}
+    if not isinstance(market, str) or not market.strip() or (
+            security_id is None and ticker is None):
+        raise CatalogError(
+            "invalid_request",
+            "natural-key query requires market and security_id or ticker",
+        )
+    clean_market = market.strip().upper()
+    if security_id is not None and (not isinstance(security_id, str) or not security_id.strip()):
+        raise CatalogError("invalid_id", "security_id must be an opaque natural-key token")
+    normalized = normalize_ticker(clean_market, ticker) if ticker is not None else None
+    if ticker is not None and normalized is None:
+        raise CatalogError("invalid_id", "ticker must be an opaque natural-key token")
+    return {
+        "entity_id": None,
+        "market": clean_market,
+        "security_id": security_id.strip() if security_id is not None else None,
+        "ticker": normalized,
+    }
+
+
+def _natural_key_matches(selector: dict[str, str | None], key: tuple[str, str, str | None]) -> bool:
+    if key[0] != selector["market"]:
+        return False
+    if selector["security_id"] is not None and key[1] != selector["security_id"]:
+        return False
+    if selector["ticker"] is not None and (key[2] is None or key[2] != selector["ticker"]):
+        return False
+    return True
+
+
+def _natural_key_clauses(selector: dict[str, str | None]) -> tuple[list[str], list[Any]]:
+    """Bound-parameter WHERE clauses for the selector (entity_id or natural key)."""
+    if selector["entity_id"] is not None:
+        return ["entity_id = ?"], [selector["entity_id"]]
+    clauses = ["market = ?"]
+    params: list[Any] = [selector["market"]]
+    if selector["security_id"] is not None:
+        clauses.append("security_id = ?")
+        params.append(selector["security_id"])
+    if selector["ticker"] is not None:
+        clauses.append("normalized_ticker = ?")
+        params.append(selector["ticker"])
+    return clauses, params
 
 
 class CatalogJournal:
@@ -125,12 +212,17 @@ class CatalogJournal:
                     run_id TEXT PRIMARY KEY,
                     entity_id TEXT NOT NULL,
                     analysis_subject_id TEXT,
+                    market TEXT NOT NULL DEFAULT '',
+                    security_id TEXT NOT NULL DEFAULT '',
+                    normalized_ticker TEXT,
                     source_as_of TEXT,
                     created_at TEXT NOT NULL,
                     payload_json TEXT NOT NULL
                 );
                 CREATE INDEX idx_runs_entity
                     ON runs (entity_id, created_at DESC, run_id DESC);
+                CREATE INDEX idx_runs_natural_key
+                    ON runs (market, security_id, normalized_ticker);
                 CREATE TABLE attempts (
                     run_id TEXT NOT NULL,
                     attempt_id TEXT NOT NULL,
@@ -144,6 +236,9 @@ class CatalogJournal:
                     attempt_id TEXT NOT NULL,
                     entity_id TEXT NOT NULL,
                     analysis_subject_id TEXT,
+                    market TEXT NOT NULL DEFAULT '',
+                    security_id TEXT NOT NULL DEFAULT '',
+                    normalized_ticker TEXT,
                     information_as_of TEXT,
                     created_at TEXT NOT NULL,
                     status TEXT NOT NULL,
@@ -153,6 +248,8 @@ class CatalogJournal:
                     ON reports (entity_id, created_at DESC, report_id DESC);
                 CREATE INDEX idx_reports_run_attempt
                     ON reports (run_id, attempt_id);
+                CREATE INDEX idx_reports_natural_key
+                    ON reports (market, security_id, normalized_ticker);
                 """
             )
             conn.executemany(
@@ -166,8 +263,9 @@ class CatalogJournal:
                 ],
             )
             conn.executemany(
-                "INSERT INTO runs (run_id, entity_id, analysis_subject_id, source_as_of, created_at, payload_json) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO runs (run_id, entity_id, analysis_subject_id, market, security_id, "
+                "normalized_ticker, source_as_of, created_at, payload_json) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     (
                         run_id,
@@ -177,11 +275,15 @@ class CatalogJournal:
                         (run.get("company") or {}).get("analysis_subject_id")
                         if isinstance(run.get("company"), dict)
                         else None,
+                        run_market,
+                        run_security,
+                        run_ticker,
                         run.get("source_as_of"),
                         run.get("created_at") or "",
                         _encode_json(run),
                     )
                     for run_id, run in runs.items()
+                    for (run_market, run_security, run_ticker) in (natural_key_of(run),)
                 ],
             )
             conn.executemany(
@@ -198,7 +300,8 @@ class CatalogJournal:
             )
             conn.executemany(
                 "INSERT INTO reports (report_id, run_id, attempt_id, entity_id, analysis_subject_id, "
-                "information_as_of, created_at, status, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "market, security_id, normalized_ticker, information_as_of, created_at, status, payload_json) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     (
                         report_id,
@@ -210,12 +313,18 @@ class CatalogJournal:
                         (report.get("company") or {}).get("analysis_subject_id")
                         if isinstance(report.get("company"), dict)
                         else None,
+                        report_market,
+                        report_security,
+                        report_ticker,
                         report.get("information_as_of"),
                         report.get("created_at") or "",
                         report.get("status") or "",
                         _encode_json(report),
                     )
                     for report_id, report in reports.items()
+                    # A report inherits its run's natural key coordinates.
+                    for (report_market, report_security, report_ticker)
+                    in (natural_key_of(runs.get(report.get("run_id") or "", {})),)
                 ],
             )
             conn.commit()
@@ -570,30 +679,47 @@ class CatalogJournal:
 
     def query_reports(
         self,
-        entity_id: str,
+        entity_id: str | None = None,
         *,
+        market: str | None = None,
+        security_id: str | None = None,
+        ticker: str | None = None,
         analysis_subject_id: str | None = None,
         information_as_of: str | None = None,
     ) -> tuple[list[dict], str]:
+        selector = _query_selector(entity_id, market, security_id, ticker)
         fingerprint = self._fingerprint()
         if fingerprint is None:
             self.__mem_cache = None
             return [], _EMPTY_REVISION
+
+        def _matches(
+            report: dict, runs_map: dict[str, dict] | None,
+        ) -> bool:
+            company = report.get("company")
+            if not isinstance(company, dict):
+                return False
+            if selector["entity_id"] is not None:
+                if company.get("entity_id") != selector["entity_id"]:
+                    return False
+            else:
+                parent = (runs_map or {}).get(report.get("run_id") or "")
+                if parent is None or not _natural_key_matches(selector, natural_key_of(parent)):
+                    return False
+            return (
+                analysis_subject_id is None
+                or company.get("analysis_subject_id") == analysis_subject_id
+            ) and (
+                information_as_of is None
+                or report.get("information_as_of") == information_as_of
+            )
+
         if self.__mem_cache is not None and self.__mem_cache[0] == fingerprint:
-            _, _, _, reports, revision = self.__mem_cache
+            _, runs_map, _, reports, revision = self.__mem_cache
             rows = [
                 copy.deepcopy(report)
                 for report in reports.values()
-                if isinstance(report.get("company"), dict)
-                and report["company"].get("entity_id") == entity_id
-                and (
-                    analysis_subject_id is None
-                    or report["company"].get("analysis_subject_id") == analysis_subject_id
-                )
-                and (
-                    information_as_of is None
-                    or report.get("information_as_of") == information_as_of
-                )
+                if _matches(report, runs_map)
             ]
             rows.sort(key=lambda row: (row["created_at"], row["report_id"]), reverse=True)
             return rows, revision
@@ -601,8 +727,7 @@ class CatalogJournal:
         if opened is not None:
             conn, revision = opened
             try:
-                clauses = ["entity_id = ?"]
-                params: list[Any] = [entity_id]
+                clauses, params = _natural_key_clauses(selector)
                 if analysis_subject_id is not None:
                     clauses.append("analysis_subject_id = ?")
                     params.append(analysis_subject_id)
@@ -622,31 +747,26 @@ class CatalogJournal:
                     conn.close()
                 except sqlite3.Error:
                     pass
-        _, _, _, reports, revision = self._rebuild_from_jsonl()
+        _, runs_map, _, reports, revision = self._rebuild_from_jsonl()
         rows = [
             copy.deepcopy(report)
             for report in reports.values()
-            if isinstance(report.get("company"), dict)
-            and report["company"].get("entity_id") == entity_id
-            and (
-                analysis_subject_id is None
-                or report["company"].get("analysis_subject_id") == analysis_subject_id
-            )
-            and (
-                information_as_of is None
-                or report.get("information_as_of") == information_as_of
-            )
+            if _matches(report, runs_map)
         ]
         rows.sort(key=lambda row: (row["created_at"], row["report_id"]), reverse=True)
         return rows, revision
 
     def query_runs(
         self,
-        entity_id: str,
+        entity_id: str | None = None,
         *,
+        market: str | None = None,
+        security_id: str | None = None,
+        ticker: str | None = None,
         analysis_subject_id: str | None = None,
         information_as_of: str | None = None,
     ) -> tuple[list[tuple[dict, list[dict], dict[str, list[str]]]], str]:
+        selector = _query_selector(entity_id, market, security_id, ticker)
         fingerprint = self._fingerprint()
         if fingerprint is None:
             self.__mem_cache = None
@@ -661,7 +781,11 @@ class CatalogJournal:
                 run
                 for run in runs.values()
                 if isinstance(run.get("company"), dict)
-                and run["company"].get("entity_id") == entity_id
+                and (
+                    run["company"].get("entity_id") == selector["entity_id"]
+                    if selector["entity_id"] is not None
+                    else _natural_key_matches(selector, natural_key_of(run))
+                )
                 and (
                     analysis_subject_id is None
                     or run["company"].get("analysis_subject_id") == analysis_subject_id
@@ -695,8 +819,7 @@ class CatalogJournal:
         if opened is not None:
             conn, revision = opened
             try:
-                clauses = ["entity_id = ?"]
-                params: list[Any] = [entity_id]
+                clauses, params = _natural_key_clauses(selector)
                 if analysis_subject_id is not None:
                     clauses.append("analysis_subject_id = ?")
                     params.append(analysis_subject_id)

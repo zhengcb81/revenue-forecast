@@ -47,6 +47,7 @@ from rf_forecast.catalog.report_catalog_common import (
     SCHEMA_VERSION,
     assert_pathless,
     clean_id,
+    clean_natural_key_token,
 )
 from rf_forecast.catalog.report_catalog_common import (
     SOURCE_REF_FIELDS as SOURCE_REF_FIELDS,
@@ -462,16 +463,46 @@ class ReportCatalog:
         assert_pathless(output)
         return output
 
-    def list_runs(self, entity_id: str, *, analysis_subject_id: str | None = None,
+    @staticmethod
+    def _query_identity(
+        entity_id: str | None, *,
+        market: str | None, security_id: str | None, ticker: str | None,
+    ) -> str | None:
+        """Validate the Card 3A query selector shape (entity_id or natural key)."""
+        if entity_id is not None:
+            clean_id(entity_id, "entity_id")
+            if market is not None or security_id is not None or ticker is not None:
+                raise CatalogError(
+                    "invalid_request",
+                    "query by entity_id or by (market, security_id/ticker), not both",
+                )
+            return entity_id
+        if market is None or (security_id is None and ticker is None):
+            raise CatalogError(
+                "invalid_request", "natural-key query requires market and security_id or ticker"
+            )
+        clean_natural_key_token(market, "market")
+        if security_id is not None:
+            clean_natural_key_token(security_id, "security_id")
+        if ticker is not None:
+            clean_natural_key_token(ticker, "ticker")
+        return None
+
+    def list_runs(self, entity_id: str | None = None, *, market: str | None = None,
+                  security_id: str | None = None, ticker: str | None = None,
+                  analysis_subject_id: str | None = None,
                   information_as_of: str | None = None, cursor: str | None = None,
                   limit: int = 50) -> dict:
-        clean_id(entity_id, "entity_id")
+        entity_id = self._query_identity(entity_id, market=market, security_id=security_id, ticker=ticker)
         bundles, revision = self.__journal.query_runs(
             entity_id,
+            market=market, security_id=security_id, ticker=ticker,
             analysis_subject_id=analysis_subject_id,
             information_as_of=information_as_of,
         )
-        filter_key = canonical_sha256([entity_id, analysis_subject_id, information_as_of])
+        filter_key = canonical_sha256(
+            [entity_id, market, security_id, ticker, analysis_subject_id, information_as_of]
+        )
         selected_bundles, page = self._page(
             bundles, revision, cursor=cursor, limit=limit, filter_key=filter_key,
         )
@@ -493,17 +524,24 @@ class ReportCatalog:
                  "engine_version", "information_as_of", "forecast_horizon", "supersedes_report_id",
                  "missing_reason")}
 
-    def list_reports(self, entity_id: str, *, analysis_subject_id: str | None = None,
+    def list_reports(self, entity_id: str | None = None, *, market: str | None = None,
+                     security_id: str | None = None, ticker: str | None = None,
+                     analysis_subject_id: str | None = None,
                      information_as_of: str | None = None, cursor: str | None = None,
                      limit: int = 50) -> dict:
-        clean_id(entity_id, "entity_id")
+        entity_id = self._query_identity(entity_id, market=market, security_id=security_id, ticker=ticker)
         rows, revision = self.__journal.query_reports(
             entity_id,
+            market=market, security_id=security_id, ticker=ticker,
             analysis_subject_id=analysis_subject_id,
             information_as_of=information_as_of,
         )
-        selected, page = self._page(rows, revision, cursor=cursor, limit=limit,
-                                    filter_key=canonical_sha256([entity_id, analysis_subject_id, information_as_of]))
+        selected, page = self._page(
+            rows, revision, cursor=cursor, limit=limit,
+            filter_key=canonical_sha256(
+                [entity_id, market, security_id, ticker, analysis_subject_id, information_as_of]
+            ),
+        )
         latest = next((row["report_id"] for row in rows if row["status"] in {"validated", "published"}), None)
         output = {"schema_version": SCHEMA_VERSION, "catalog_revision": revision,
                   "items": [self._public_report(row) for row in selected], "page": page,

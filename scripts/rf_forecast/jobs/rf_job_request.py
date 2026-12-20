@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import date
 from typing import Any, cast
 
 from rf_forecast.engine.revenue_core import Collector, ForecastInputError, validate_document
 from rf_forecast.jobs.rf_job_contract import PROTOCOL_SCHEMA, JobFacadeError
+
+# Card 3A structured identity fields (all optional; company_query stays the
+# required natural entry).  The same bounded opaque-token shape as the catalog.
+_IDENTITY_TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,191}$")
 
 
 def _sha256_text(text: str) -> str:
@@ -17,6 +22,27 @@ def _sha256_text(text: str) -> str:
 
 def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _optional_identity_fields(raw: dict[str, Any]) -> dict[str, str]:
+    """Validate the optional Card 3A structured identity fields (additive).
+
+    ``entity_id`` / ``market`` / ``exchange_mic`` / ``ticker`` are optional
+    bounded opaque tokens.  Absent fields stay absent from the normalized
+    scope, so legacy ``company_query``-only requests normalize identically.
+    """
+    fields: dict[str, str] = {}
+    for key in ("entity_id", "market", "exchange_mic", "ticker"):
+        value = raw.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, str) or not _IDENTITY_TOKEN_RE.fullmatch(value.strip()):
+            raise JobFacadeError(
+                "request_invalid",
+                f"{key} must be an optional opaque bounded token when present",
+            )
+        fields[key] = value.strip()
+    return fields
 
 
 def normalize_request(raw: Any) -> dict[str, Any]:
@@ -35,6 +61,7 @@ def normalize_request(raw: Any) -> dict[str, Any]:
     company_query = raw.get("company_query")
     if not isinstance(company_query, str) or not company_query.strip():
         raise JobFacadeError("request_invalid", "company_query must be a non-empty string")
+    identity_fields = _optional_identity_fields(raw)
     information_as_of = raw.get("information_as_of")
     if not isinstance(information_as_of, str):
         raise JobFacadeError("request_invalid", "information_as_of must be an ISO date string")
@@ -78,6 +105,7 @@ def normalize_request(raw: Any) -> dict[str, Any]:
         "horizon_end_year": horizon,
         "scenario_set": list(scenario_set),
         "source_snapshot_ids": list(snapshots),
+        **identity_fields,
     }
     return {
         "scope": scope,

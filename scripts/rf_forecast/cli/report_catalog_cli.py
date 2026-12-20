@@ -2,6 +2,7 @@
 
 Examples:
   python scripts/report_catalog_cli.py list-runs --entity-id ENT-123
+  python scripts/report_catalog_cli.py list-reports --market CN --security-id 603259
   python scripts/report_catalog_cli.py get-report --report-id rf-...
   python scripts/report_catalog_cli.py --owner-root C:\\owner list-reports --entity-id ENT-123
 
@@ -83,7 +84,14 @@ def _emit_error(runtime: Invocation, code: str, message: str) -> int:
 
 
 def _query_filters(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--entity-id", required=True)
+    parser.add_argument("--entity-id",
+                        help="StockWiki entity UUID; omit to query by the Card 3A natural key")
+    parser.add_argument("--market",
+                        help="natural-key market (e.g. CN/HK/US); requires --security-id or --ticker")
+    parser.add_argument("--security-id",
+                        help="natural-key bound security code (e.g. 603259, MDB)")
+    parser.add_argument("--ticker",
+                        help="natural-key ticker, normalized per market (HK 5-digit, CN 6-digit, US upper)")
     parser.add_argument("--analysis-subject-id")
     parser.add_argument("--information-as-of")
     parser.add_argument("--cursor")
@@ -140,11 +148,15 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
         if catalog is None:
             catalog = ReportCatalog()
         if args.command == "list-runs":
-            output = catalog.list_runs(args.entity_id, analysis_subject_id=args.analysis_subject_id,
+            output = catalog.list_runs(args.entity_id, market=args.market,
+                                       security_id=args.security_id, ticker=args.ticker,
+                                       analysis_subject_id=args.analysis_subject_id,
                                        information_as_of=args.information_as_of,
                                        cursor=args.cursor, limit=args.limit)
         elif args.command == "list-reports":
-            output = catalog.list_reports(args.entity_id, analysis_subject_id=args.analysis_subject_id,
+            output = catalog.list_reports(args.entity_id, market=args.market,
+                                          security_id=args.security_id, ticker=args.ticker,
+                                          analysis_subject_id=args.analysis_subject_id,
                                           information_as_of=args.information_as_of,
                                           cursor=args.cursor, limit=args.limit)
         elif args.command == "get-run":
