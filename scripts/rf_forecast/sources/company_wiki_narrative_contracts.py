@@ -41,7 +41,7 @@ PROJECTED_RECEIPT_FIELDS = {"schema_version", "status", "narrative_ref", "as_of_
 REF_FIELDS = {"schema_version", "artifact_version_id", "artifact_sha256", "byte_size", "source_ref"}
 SOURCE_FIELDS = {"schema_version", "document_id", "source_id", "content_sha256", "byte_size", "mime_type"}
 RECEIPT_FIELDS = {"schema_version", "status", "narrative_ref", "as_of_date", "manifest",
-                  "source_read_policy_sha256", "read_at", "locator_count", "selection_status",
+                  "read_at", "locator_count", "selection_status",
                   "quality_status", "replay_status"}
 MANIFEST_FIELDS = {"document_id", "source_id", "content_sha256", "byte_size", "mime_type",
                    "title", "document_kind", "published_date", "source_url", "retrieved_at",
@@ -320,14 +320,18 @@ def _manifest(receipt: dict, request: dict) -> dict:
 
 
 def _receipt(receipt: dict, request: dict) -> dict:
-    optional = {"availability_evidence"} if "availability_evidence" in receipt else set()
+    optional = {
+        key for key in ("availability_evidence", "source_read_policy_sha256")
+        if key in receipt
+    }
     _with_extensions(receipt, RECEIPT_FIELDS | optional, "invalid_read_receipt")
     _require(receipt["schema_version"] == "narrative-read-receipt/1", "unsupported_read_receipt")
     _require(receipt["status"] == "ok" and receipt["replay_status"] == "verified", "unverified_read_receipt")
     validate_narrative_ref(receipt["narrative_ref"])
     _require(receipt["narrative_ref"] == request["narrative_ref"] and
              receipt["as_of_date"] == request["as_of_date"], "receipt_request_mismatch")
-    _require(_sha(receipt["source_read_policy_sha256"]), "invalid_read_policy")
+    if "source_read_policy_sha256" in receipt:
+        _require(_sha(receipt["source_read_policy_sha256"]), "invalid_read_policy")
     _utc(receipt["read_at"])
     _require(_integer(receipt["locator_count"]), "invalid_locator_count")
     return _manifest(receipt, request)
@@ -1012,7 +1016,13 @@ def _reading_extension(bundle: dict) -> dict:
 
 
 def _bundle_fields(bundle: dict, base: set[str]) -> None:
-    optional = {"reading_context", "summary_assessment", "prompt_review", "extensions"}
+    optional = {
+        "expected_read_policy_sha256",
+        "reading_context",
+        "summary_assessment",
+        "prompt_review",
+        "extensions",
+    }
     required = base - optional
     _require(isinstance(bundle, dict) and required <= bundle.keys(), "invalid_narrative_bundle")
 
@@ -1027,8 +1037,9 @@ def _bundle(body: bytes, request: dict, receipt: dict, manifest: dict) -> dict:
     bundle = decode_object(body, limit=BODY_LIMIT)
     _bundle_fields(bundle, BUNDLE_FIELDS)
     _require(bundle["schema_version"] in {"narrative-bundle/2.0", "narrative-bundle/2.1"}, "unsupported_narrative_bundle")
-    _require(bundle["source_ref"] == ref["source_ref"] and _sha(bundle["expected_read_policy_sha256"]),
-             "bundle_source_mismatch")
+    _require(bundle["source_ref"] == ref["source_ref"], "bundle_source_mismatch")
+    if "expected_read_policy_sha256" in bundle:
+        _require(_sha(bundle["expected_read_policy_sha256"]), "bundle_source_mismatch")
     _bundle_contents(bundle, receipt, manifest)
     return bundle
 

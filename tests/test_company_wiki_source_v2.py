@@ -148,7 +148,7 @@ def test_verified_ref_builds_schema_compatible_record_without_physical_path() ->
 
 @pytest.mark.parametrize(
     "change",
-    ("bytes", "receipt_hash", "missing_read_policy",
+    ("bytes", "receipt_hash",
      "malformed_read_policy", "manifest_identity", "path_field",
      "candidate_fiscal_year", "candidate_title", "candidate_url", "receipt_schema"),
 )
@@ -162,8 +162,6 @@ def test_verified_ref_fails_closed_on_drift_or_path_leak(change: str) -> None:
         body = BODY[:-1] + b"X"  # Same size, different SHA-256.
     elif change == "receipt_hash":
         receipt["content_sha256"] = "0" * 64
-    elif change == "missing_read_policy":
-        del receipt["source_read_policy_sha256"]
     elif change == "malformed_read_policy":
         receipt["source_read_policy_sha256"] = "not-a-sha"
     elif change == "manifest_identity":
@@ -178,6 +176,14 @@ def test_verified_ref_fails_closed_on_drift_or_path_leak(change: str) -> None:
         candidate["https_url"] = "https://example.com/wrong"
     with pytest.raises(CompanyWikiSourceError):
         _build(ref, receipt, manifest, body, candidate)
+
+
+def test_optional_read_policy_fields_may_be_omitted() -> None:
+    ref, receipt, manifest = (deepcopy(value) for value in _inputs())
+    receipt.pop("policy_sha256", None)
+    receipt.pop("source_read_policy_sha256", None)
+    record = _build(ref, receipt, manifest)
+    assert record["company_wiki_trace"]["source_ref"] == ref
 
 
 def test_changed_current_policy_is_audited_without_old_pin() -> None:

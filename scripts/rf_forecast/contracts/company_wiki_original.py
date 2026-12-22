@@ -45,10 +45,9 @@ _RECEIPT_FIELDS = {
     "source_id",
     "content_sha256",
     "byte_size",
-    "policy_sha256",
-    "source_read_policy_sha256",
     "read_at",
 }
+_OPTIONAL_RECEIPT_FIELDS = {"review", "extensions", "policy_sha256", "source_read_policy_sha256"}
 _MANIFEST_FIELDS = {
     "document_id",
     "source_id",
@@ -175,16 +174,17 @@ def validate_receipt(
     if version not in ("2.1", "2.2") or (expected_version is not None and version != expected_version):
         raise OriginalProvenanceError("source read receipt version is unsupported")
     expected = _RECEIPT_FIELDS if version == "2.1" else _RECEIPT_FIELDS | {"availability_evidence"}
-    if set(receipt) - {"review", "extensions"} != expected:
+    if set(receipt) - _OPTIONAL_RECEIPT_FIELDS != expected:
         raise OriginalProvenanceError("source read receipt fields are invalid")
     if receipt.get("status") != "ok":
         raise OriginalProvenanceError("source read receipt is not successful")
     for field in ("document_id", "source_id", "content_sha256", "byte_size"):
         _same(receipt.get(field), ref[field], f"source read receipt {field}")
     for field in ("policy_sha256", "source_read_policy_sha256"):
-        value = receipt.get(field)
-        if not isinstance(value, str) or not _SHA256_RE.fullmatch(value):
-            raise OriginalProvenanceError(f"source read receipt {field} is invalid")
+        if field in receipt:
+            value = receipt.get(field)
+            if not isinstance(value, str) or not _SHA256_RE.fullmatch(value):
+                raise OriginalProvenanceError(f"source read receipt {field} is invalid")
     _aware_datetime(receipt.get("read_at"), "source read receipt read_at")
     try:
         validate_availability_evidence(

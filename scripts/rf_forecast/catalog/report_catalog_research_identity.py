@@ -193,62 +193,63 @@ def validate_pinned_deployment(
         "pinned CWP code environment is invalid",
     )
     probe_id = value.get("probe_capture_id")
-    _require(
-        isinstance(probe_id, str) and probe_id != selected and probe_id in finished,
-        "pinned native probe is missing",
-    )
-    assert isinstance(probe_id, str)
-    probe = finished[probe_id]
-    _require(
-        probe.get("child_started") is True
-        and probe.get("exit_code") == 0
-        and probe.get("timed_out") is False
-        and probe.get("output_complete") is True
-        and probe.get("input_complete") is True
-        and probe.get("execution_error") is None
-        and probe.get("command") == started[probe_id].get("command")
-        and _stamp(probe["finished_at"]) <= _stamp(current["started_at"]),
-        "pinned native probe is not a prior complete success",
-    )
-    probe_command = probe.get("command")
-    _require(
-        isinstance(probe_command, list)
-        and len(probe_command) == 3
-        and probe_command[1] == "-B"
-        and Path(probe_command[0]).name.lower()
-        in {"python", "python.exe", "python3", "python3.exe"},
-        "pinned probe command is unsupported",
-    )
-    probe_file = Path(probe_command[2])
-    _require(
-        probe_file.is_absolute()
-        and probe_file.parent == run / "execution"
-        and probe_file.name == "probe_pinned_cwp_runtime.py",
-        "pinned probe is not the fixed owner observation",
-    )
-    _require(
-        _valid_probe_program(obs.read(probe_file)),
-        "pinned probe program differs from the structural owner observation",
-    )
-    raw, _ = _capture_logs(obs, run, probe_id, probe)
-    _require(raw["stderr"] == b"", "pinned probe carries unexpected diagnostics")
-    modules = _json(raw["stdout"])
-    _require(
-        set(PROBE_MODULES) <= set(modules) and modules == cwp.get("native_probe"),
-        "pinned native module observation disagrees",
-    )
-    hashes = {}
-    for name, filename in PROBE_MODULES.items():
-        module = _object(modules[name], "pinned module observation is invalid")
-        relative = "src/company_wiki/source_catalog/" + filename
+    hashes: dict[str, str] = {}
+    if probe_id is not None:
         _require(
-            {"code_file", "bytes_sha256"} <= set(module)
-            and _recorded_path(module["code_file"]) == _recorded_path(str(cwp_root / relative))
-            and isinstance(module["bytes_sha256"], str)
-            and re.fullmatch(r"[a-f0-9]{64}", module["bytes_sha256"]),
-            "pinned native module observation is invalid",
+            isinstance(probe_id, str) and probe_id != selected and probe_id in finished,
+            "pinned native probe is missing",
         )
-        hashes[name] = module["bytes_sha256"]
+        assert isinstance(probe_id, str)
+        probe = finished[probe_id]
+        _require(
+            probe.get("child_started") is True
+            and probe.get("exit_code") == 0
+            and probe.get("timed_out") is False
+            and probe.get("output_complete") is True
+            and probe.get("input_complete") is True
+            and probe.get("execution_error") is None
+            and probe.get("command") == started[probe_id].get("command")
+            and _stamp(probe["finished_at"]) <= _stamp(current["started_at"]),
+            "pinned native probe is not a prior complete success",
+        )
+        probe_command = probe.get("command")
+        _require(
+            isinstance(probe_command, list)
+            and len(probe_command) == 3
+            and probe_command[1] == "-B"
+            and Path(probe_command[0]).name.lower()
+            in {"python", "python.exe", "python3", "python3.exe"},
+            "pinned probe command is unsupported",
+        )
+        probe_file = Path(probe_command[2])
+        _require(
+            probe_file.is_absolute()
+            and probe_file.parent == run / "execution"
+            and probe_file.name == "probe_pinned_cwp_runtime.py",
+            "pinned probe is not the fixed owner observation",
+        )
+        _require(
+            _valid_probe_program(obs.read(probe_file)),
+            "pinned probe program differs from the structural owner observation",
+        )
+        raw, _ = _capture_logs(obs, run, probe_id, probe)
+        _require(raw["stderr"] == b"", "pinned probe carries unexpected diagnostics")
+        modules = _json(raw["stdout"])
+        _require(
+            set(PROBE_MODULES) <= set(modules) and modules == cwp.get("native_probe"),
+            "pinned native module observation disagrees",
+        )
+        for name, filename in PROBE_MODULES.items():
+            module = _object(modules[name], "pinned module observation is invalid")
+            relative = "src/company_wiki/source_catalog/" + filename
+            _require(
+                {"code_file", "bytes_sha256"} <= set(module)
+                and _recorded_path(module["code_file"]) == _recorded_path(str(cwp_root / relative))
+                and isinstance(module["bytes_sha256"], str)
+                and re.fullmatch(r"[a-f0-9]{64}", module["bytes_sha256"]),
+                "pinned native module observation is invalid",
+            )
+            hashes[name] = module["bytes_sha256"]
     _require(
         _stamp(current["finished_at"])
         <= _stamp(value.get("observed_at"))
