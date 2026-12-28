@@ -21,18 +21,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: |
-            scripts
-            tests
-            tools
-            e2e
-            compatibility
-            references
-            config
-            examples
-            agents
-            docs
-            .github
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
