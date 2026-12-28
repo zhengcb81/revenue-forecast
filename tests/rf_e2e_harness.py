@@ -309,10 +309,8 @@ def assert_no_home_writes(
 
 
 def spec_fixtures() -> Any:
-    """Import the frozen canonical fixture module from the read-only spec package."""
-    if str(TOOLS) not in sys.path:
-        sys.path.insert(0, str(TOOLS))
-    from anti_trick_gate_spec import fixtures as spec_fixture_module
+    """Import the canonical offline B-04 fixture module."""
+    from support import fixtures as spec_fixture_module
 
     return spec_fixture_module
 

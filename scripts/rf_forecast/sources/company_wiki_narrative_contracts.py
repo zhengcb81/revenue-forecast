@@ -1025,6 +1025,7 @@ def _bundle_fields(bundle: dict, base: set[str]) -> None:
     }
     required = base - optional
     _require(isinstance(bundle, dict) and required <= bundle.keys(), "invalid_narrative_bundle")
+    _require("availability_evidence" not in bundle, "invalid_narrative_bundle")
 
     if "extensions" in bundle:
         _require(isinstance(bundle["extensions"], dict), "invalid_narrative_extensions")
@@ -1224,6 +1225,7 @@ def _projected_span(value: Any, subject: dict) -> dict:
 
 def _projected_receipt(receipt: dict, request: dict) -> None:
     _with_extensions(receipt, PROJECTED_RECEIPT_FIELDS, "invalid_read_receipt")
+    _require("availability_evidence" not in receipt, "invalid_read_receipt")
     _require(receipt["schema_version"] == "narrative-read-receipt/3" and receipt["status"] == "ok" and
              receipt["replay_status"] == "verified", "unverified_read_receipt")
     validate_narrative_ref(receipt["narrative_ref"])

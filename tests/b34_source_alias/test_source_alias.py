@@ -25,16 +25,27 @@ from rf_forecast.catalog.report_catalog_identity_resolver import (  # noqa: E402
     resolve_identity,
 )
 import rf_forecast.catalog.report_catalog_source_alias as alias  # noqa: E402
+from support.w09_fixture import ARCHIVE as W09_ARCHIVE, unpack_w09_root  # noqa: E402
 
 ENT = "ENT_1b2a4d3e-0000-4a1b-8c2d-000000000001"
 SEC = "SEC_2c3b5e4f-0000-4b2c-9d3e-000000000001"
 LABEL = "药明康德"
 CANONICAL = "无锡药明康德新药开发股份有限公司"
-# Read this exact, already frozen W09 reference; no new digest registry or
-# host-specific golden is introduced by the management adapter tests.
-REF = json.loads(
-    (ROOT / "delivery/w09/forecast/main-forecast.json").read_text(encoding="utf-8")
-)["sources"][0]["company_wiki_trace"]["source_ref"]
+
+
+def _read_w09_member(relative: str) -> bytes:
+    import tarfile
+
+    with tarfile.open(W09_ARCHIVE, "r:gz") as archive:
+        member = archive.extractfile("delivery/w09/" + relative)
+        assert member is not None
+        return member.read()
+
+
+# Read this exact, already frozen W09 reference from the committed fixture archive.
+REF = json.loads(_read_w09_member("forecast/main-forecast.json").decode("utf-8"))[
+    "sources"
+][0]["company_wiki_trace"]["source_ref"]
 
 FIXTURE_CLI = r'''
 import hashlib
@@ -166,13 +177,14 @@ def native(tmp_path, code):
     return _native(tmp_path, code)
 
 
+@pytest.fixture(scope="module")
+def w09_root(tmp_path_factory):
+    return unpack_w09_root(tmp_path_factory.mktemp("w09-package"))
+
+
 def frozen_results():
     return [
-        json.loads(
-            (ROOT / "delivery/w09/forecast" / (v + "-forecast.json")).read_text(
-                encoding="utf-8"
-            )
-        )
+        json.loads(_read_w09_member(f"forecast/{v}-forecast.json").decode("utf-8"))
         for v in ("main", "stress")
     ]
 
@@ -185,10 +197,10 @@ def stores(config):
     }
 
 
-def test_actual_public_owner_source_bound_admission(native, tmp_path):
+def test_actual_public_owner_source_bound_admission(native, tmp_path, w09_root):
     config, listing, identity = native
     original = [
-        (ROOT / "delivery/w09/forecast" / (v + "-forecast.json")).read_bytes()
+        (w09_root / "delivery/w09/forecast" / (v + "-forecast.json")).read_bytes()
         for v in ("main", "stress")
     ]
     owner_before = stores(config)
@@ -204,7 +216,7 @@ def test_actual_public_owner_source_bound_admission(native, tmp_path):
         ),
     )
     catalog = ReportCatalog(
-        root=ROOT, catalog_file=tmp_path / "controlled-catalog.jsonl"
+        root=w09_root, catalog_file=tmp_path / "controlled-catalog.jsonl"
     )
     if os.environ.get("B34_ALIAS_BASE_SOURCE"):
         spec = importlib.util.spec_from_file_location(
@@ -225,14 +237,14 @@ def test_actual_public_owner_source_bound_admission(native, tmp_path):
     assert len(catalog.list_reports(ENT)["items"]) == 2
     assert stores(config) == owner_before
     assert original == [
-        (ROOT / "delivery/w09/forecast" / (v + "-forecast.json")).read_bytes()
+        (w09_root / "delivery/w09/forecast" / (v + "-forecast.json")).read_bytes()
         for v in ("main", "stress")
     ]
 
 
-def test_mismatch_without_trusted_callback_is_rejected(native, tmp_path):
+def test_mismatch_without_trusted_callback_is_rejected(native, tmp_path, w09_root):
     config, listing, identity = native
-    catalog = ReportCatalog(root=ROOT, catalog_file=tmp_path / "not-created.jsonl")
+    catalog = ReportCatalog(root=w09_root, catalog_file=tmp_path / "not-created.jsonl")
     with pytest.raises(CatalogError) as refused:
         import_w09(
             catalog,
@@ -348,7 +360,7 @@ def test_owner_cross_references_refuse(proof_case, change):
         )
 
 
-def test_actual_owner_revocation_between_admission_reads(native, tmp_path, code):
+def test_actual_owner_revocation_between_admission_reads(native, tmp_path, code, w09_root):
     config, listing, identity = native
     trusted = alias.make_source_alias_resolver(config, listing_id=listing)
     calls = []
@@ -367,7 +379,7 @@ def test_actual_owner_revocation_between_admission_reads(native, tmp_path, code)
             )
         return proof
 
-    catalog = ReportCatalog(root=ROOT, catalog_file=tmp_path / "not-created.jsonl")
+    catalog = ReportCatalog(root=w09_root, catalog_file=tmp_path / "not-created.jsonl")
     with pytest.raises(IdentityBridgeError):
         import_w09(
             catalog,
@@ -551,7 +563,7 @@ def test_actual_admin_cli_uses_the_trusted_alias_callback(native, tmp_path):
         ),
         encoding="utf-8",
     )
-    catalog = tmp_path / "public-admin-catalog.jsonl"
+    owner_root = unpack_w09_root(tmp_path / "public-admin-owner")
     completed = subprocess.run(
         [
             sys.executable,
@@ -560,14 +572,14 @@ def test_actual_admin_cli_uses_the_trusted_alias_callback(native, tmp_path):
             "-B",
             str(ROOT / "scripts/report_catalog_identity_cli.py"),
             "import-w09",
+            "--owner-root",
+            str(owner_root),
             "--entity-id",
             ENT,
             "--listing-id",
             listing,
             "--config",
             str(config_file),
-            "--catalog-file",
-            str(catalog),
         ],
         capture_output=True,
         timeout=120,
@@ -579,7 +591,7 @@ def test_actual_admin_cli_uses_the_trusted_alias_callback(native, tmp_path):
     assert receipt["identity_binding_mode"] == "source_bound_primary_annual"
     assert len(receipt["identity_alias_proof_sha256"]) == 64
     assert (
-        len(ReportCatalog(root=ROOT, catalog_file=catalog).list_reports(ENT)["items"])
+        len(ReportCatalog(root=owner_root).list_reports(ENT)["items"])
         == 2
     )
 

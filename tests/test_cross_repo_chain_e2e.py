@@ -197,12 +197,11 @@ def test_overlapping_work_and_evidence_dirs_are_usage_error(tmp_path):
 
 
 def test_delivery_receipt_fixture_shas_match_manifest():
-    """Static integrity of the handoff receipt (W14 F1): the fixture SHAs
-    recorded in delivery/w14/replay-receipts.json must equal the fixture
-    manifest bytes — a mistyped SHA can never pass again."""
-    receipts = REPO / "delivery" / "w14" / "replay-receipts.json"
+    """Static integrity of the W14 replay receipt fixture: the recorded SHAs
+    must equal the fixture manifest bytes — a mistyped SHA can never pass."""
+    receipts = REPO / "tests" / "fixtures" / "w14_chain" / "replay-receipts.json"
     if not receipts.is_file():
-        pytest.skip("delivery receipt not present (pre-handoff state)")
+        pytest.skip("w14 replay receipt fixture not present")
     data = json.loads(receipts.read_text(encoding="utf-8"))
     manifest = json.loads(
         (REPO / "tests" / "fixtures" / "w14_chain" /

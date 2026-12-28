@@ -1,8 +1,0 @@
-# 当前设计结论
-
-1. 共因是raw narrative receipt exact集合与来源时间规则未接同一owner合同；只新增现有proof的optional receipt字段，不写bundle、generation、缓存身份或第二来源/身份/许可层。
-2. 历史asof必须用common qualify_source_information，known pub未来或invalid优先；未知pub只用同SHA、截止日前的既有owner证明，pub保持null。
-3. Current/asof=None不是historical查询，不将read日伪造成asof。无proof/null保留旧当前元数据读取；有proof复用validate_availability_evidence，再以proof的available_by/basis构造common InformationEligibility(published_date=None)只核actual events。manifest原pub/retrieved均保留；typed pub晚于read或retrieved早于pub不是current新增门禁，read早于proof或retrieved晚于read才是现有actual-event矛盾。
-4. 公共mypy原只检查11模块，未实际检查narrative模块；ROOT在同一check添加第12模块后准确提前拦下9项旧债。四处_require已保障的Match/parent/string以type-only cast显式交给类型系统，拒绝条件与运行语义不改；不撤检查、不加ignore、无需新gate。
-5. 旧26例非作者报告签b76，按新current语义重放仅1个旧after_asof原因码期望过期，原文件/证据保留，不把它伪装成新代码签收；最终非作者补审由ROOT负责。
-6. 工区自身384独审docs与ROOTmain a8工程接线分叉，按ROOT确认正常merge main于本分支9eb，main未被本line改动；最终main可ff本分支。安装目前为ROOT已装b76/0af，原94b旧观察只留历史，下一安装不能拿旧94b作expectedOld。

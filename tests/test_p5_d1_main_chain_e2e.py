@@ -233,16 +233,22 @@ def test_d1_validate_only_writes_no_report_and_no_publication(tmp_path: Path) ->
 def test_d1_catalog_requires_an_opaque_entity_identifier(tmp_path: Path) -> None:
     """The catalog reader refuses a display name, so identity can never be guessed."""
     root = isolated_root(tmp_path, "d1-catalog")
+    empty_owner = root / "empty-owner"
+    (empty_owner / "artifacts" / "report_catalog").mkdir(parents=True, exist_ok=True)
     env = child_env(root)
     display = "Shanghai Biren Technology Co., Ltd."
-    refused = run_cli("report_catalog_cli.py", "list-runs", "--entity-id", display, env=env)
+    refused = run_cli(
+        "report_catalog_cli.py", "--owner-root", str(empty_owner), "list-runs", "--entity-id", display, env=env,
+    )
     assert refused.returncode == 2
     assert refused.stdout == ""
     error = strict_object(refused.stderr)["error"]
     assert error["code"] == "invalid_id"
     assert display not in refused.stderr
 
-    empty = run_cli("report_catalog_cli.py", "list-runs", "--entity-id", "ent-biren", env=env)
+    empty = run_cli(
+        "report_catalog_cli.py", "--owner-root", str(empty_owner), "list-runs", "--entity-id", "ent-biren", env=env,
+    )
     assert empty.returncode == 0, empty.stderr
     payload = strict_object(empty.stdout)
     assert payload["schema_version"] == "rf-report-catalog/1"

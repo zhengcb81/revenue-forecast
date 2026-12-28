@@ -276,12 +276,12 @@ def test_d2_config_file_tokens_are_validated_before_use(
 
 
 def test_d2_config_with_extra_fields_is_refused(tmp_path: Path) -> None:
-    """The config schema is exact: an undeclared key cannot select a location."""
+    """Forbidden allowlist keys in filing_fetch.json are refused before use."""
     root = isolated_root(tmp_path, "d2-extra")
     installed = _installed_skill_root(tmp_path)
     write_json(
         installed / "config" / "filing_fetch.json",
-        {"schema_version": "1.0", "filing_fetch_root": str(root), "fallback_root": str(root)},
+        {"schema_version": "1.0", "filing_fetch_root": str(root), "allowed_handle_roots": [str(root)]},
     )
     completed = run_cli(
         "filing_fetch_client.py",
@@ -292,7 +292,7 @@ def test_d2_config_with_extra_fields_is_refused(tmp_path: Path) -> None:
     assert completed.returncode == 2
     error = strict_object(completed.stderr)
     assert error["error_code"] == "config_error"
-    assert "exactly" in error["error"]
+    assert "forbidden allowlist keys" in error["error"]
 
 
 def test_d2_broken_input_document_is_refused_without_writing_output(tmp_path: Path) -> None:

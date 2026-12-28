@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import TYPE_CHECKING, Any, Callable
+from typing import Any, Callable
 
 from rf_forecast.catalog.forecast_admission import (
     AdmissionBundle,
@@ -22,6 +22,7 @@ from rf_forecast.catalog.report_catalog_artifacts import (
 )
 from rf_forecast.catalog.report_catalog_common import (
     SCHEMA_VERSION,
+    W09ImportCatalog,
     clean_id,
     require as _require,
 )
@@ -31,9 +32,6 @@ from rf_forecast.catalog.report_catalog_evidence_validation import (
 )
 from rf_forecast.catalog.report_catalog_source_alias import w09_primary_source_refs
 from rf_forecast.contracts.evidence import canonical_sha256
-
-if TYPE_CHECKING:
-    from rf_forecast.catalog.report_catalog import ReportCatalog
 
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -53,7 +51,7 @@ def _source_alias_stable_facts(value: Any) -> dict:
     return result
 
 
-def _w09_registered_replay(catalog: ReportCatalog, run: dict, attempts: list[dict],
+def _w09_registered_replay(catalog: W09ImportCatalog, run: dict, attempts: list[dict],
                           reports: list[dict], *, fresh_proof: dict | None,
                           verify_current: Callable[[], None]) -> dict | None:
     """Return the first exact immutable admission after fresh owner verification.
@@ -92,7 +90,7 @@ def _w09_registered_replay(catalog: ReportCatalog, run: dict, attempts: list[dic
                            "reports": [r["report_id"] for r in reports]}}
 
 
-def import_w09(catalog: ReportCatalog, *, entity_id: str, analysis_subject_id: str | None,
+def import_w09(catalog: W09ImportCatalog, *, entity_id: str, analysis_subject_id: str | None,
                identity_evidence: dict[str, Any], listing_id: str | None = None,
                identity_resolver: Callable[[str], dict[str, Any]] | None = None,
                source_alias_resolver: Callable[..., dict[str, Any]] | None = None) -> dict:

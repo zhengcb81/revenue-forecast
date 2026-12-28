@@ -25,7 +25,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
-from tools.legacy import processing_demand  # noqa: E402
 from rf_forecast.reporting import publication_registry  # noqa: E402
 from rf_forecast.cli import revenue_forecast  # noqa: E402
 from rf_forecast.sources import source_preparation  # noqa: E402
@@ -177,28 +176,6 @@ def test_c3_old_entries_without_key_still_readable(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 # C4 — ProcessingDemand contract + source preparation submission
 # ---------------------------------------------------------------------------
-
-
-def test_c4_demand_contract_matches_wiki_semantics():
-    queue = processing_demand.DemandQueue(
-        lease_seconds=10.0, max_attempts=2, backoff_base=5.0
-    )
-    first = queue.enqueue(key="k1", kind="source_preparation", now=0.0)
-    assert (
-        queue.enqueue(key="k1", kind="source_preparation", now=1.0).demand_id
-        == first.demand_id
-    )
-    claimed = queue.claim(owner="w1", now=1.0)
-    assert claimed.status == "running"
-    assert claimed.lease_owner == "w1"
-    renewed = queue.heartbeat(demand_id=claimed.demand_id, owner="w1", now=5.0)
-    assert renewed.lease_until == 15.0
-    failed = queue.fail(demand_id=renewed.demand_id, owner="w1", now=6.0)
-    assert failed.attempts == 1
-    assert failed.retry_at == 11.0  # 6 + 5 * 2**0
-    assert queue.expire(now=100.0) == 0
-    with pytest.raises(processing_demand.DemandStateError):
-        queue.claim(owner="w1", now=10.0)  # in backoff until 11
 
 
 def test_c4_prepare_source_keeps_only_the_public_reuse_result(tmp_path, monkeypatch):

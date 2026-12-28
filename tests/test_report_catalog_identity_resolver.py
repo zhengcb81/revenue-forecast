@@ -481,10 +481,14 @@ def test_evidence_mismatch_between_two_lookups_refuses(tmp_path):
 # -- full wiring through the real W09 package (read) into an injected catalog ----
 
 
-def test_admin_cli_import_w09_wiring_with_synthetic_identity(tmp_path, capsys):
+def test_admin_cli_import_w09_wiring_with_synthetic_identity(tmp_path, capsys, monkeypatch):
     """Synthetic resolved identity + real frozen W09 bytes + injected temp catalog."""
+    import rf_forecast.catalog.report_catalog as report_catalog
     import rf_forecast.cli.report_catalog_identity_cli as identity_cli
+    from support.w09_fixture import unpack_w09_root
 
+    w09_root = unpack_w09_root(tmp_path / "w09-owner")
+    monkeypatch.setattr(report_catalog, "runtime_directory", lambda: w09_root)
     _, config = _write_fake_bridge(tmp_path)
     config_path = _write_config_file(tmp_path, cli=config.cli)
     catalog_file = tmp_path / "catalog.jsonl"

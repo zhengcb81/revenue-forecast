@@ -701,11 +701,8 @@ def test_filing_fetch_root_lazy_user_profile_and_env_override(
     assert exc_rel.value.error_code == "config_error"
 
 
-def test_rf01_five_tools_fail_fast_without_sibling_guesses(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_rf01_owner_tools_fail_fast_without_sibling_guesses(monkeypatch: pytest.MonkeyPatch) -> None:
     import daily_t2_runner
-    import drift_patrol
-    import release_readiness
-    import scenario_runner
     import weekly_t3_assurance
 
     for var in ("RF_CWP_CATALOG_CONFIG", "RF_COMPANY_WIKI_ROOT", "RF_FILING_FETCH_ROOT"):
@@ -720,17 +717,6 @@ def test_rf01_five_tools_fail_fast_without_sibling_guesses(monkeypatch: pytest.M
     with pytest.raises(ValueError, match="RF_FILING_FETCH_ROOT"):
         weekly_t3_assurance.read_weekly_t3()
 
-    with pytest.raises(ValueError, match="RF_COMPANY_WIKI_ROOT"):
-        scenario_runner.run_test("wiki", "tests/x.py")
-
-    with pytest.raises(ValueError, match="RF_FILING_FETCH_ROOT"):
-        scenario_runner.run_test("filing", "tests/x.py")
-
-    assert drift_patrol.check_config_drift() == []
-    assert drift_patrol.check_dependency_drift() == []
-    assert release_readiness.head_fingerprints()["filing"] == ""
-    assert release_readiness.head_fingerprints()["wiki"] == ""
-
 
 def test_rf01_no_dead_company_wiki_json_or_personal_paths() -> None:
     assert not (ROOT / "config" / "company_wiki.json").exists()
@@ -740,7 +726,7 @@ def test_rf01_no_dead_company_wiki_json_or_personal_paths() -> None:
     for folder in ("config", "scripts", "tools", "e2e"):
         base = ROOT / folder
         for path in sorted(base.rglob("*")):
-            if not path.is_file() or "__pycache__" in path.parts:
+            if not path.is_file() or "__pycache__" in path.parts or ".runs" in path.parts:
                 continue
             if path.suffix in {".pyc", ".pyo", ".png", ".pdf", ".zip"}:
                 continue

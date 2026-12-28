@@ -4,11 +4,6 @@ This is the RF carrier of the ecosystem-wide 32-vector redaction suite
 (``p3-remediation-spec.md`` §2).  It binds this repository's real production
 function ``rf_local_diagnostics.redact_text``, so a regression in the shipped
 redactor fails here.
-
-When ``P3-00 v2`` lands ``anti_trick_gate_spec.compliance_redaction``, replace
-the local ``VECTORS``/``BENIGN`` tables with a single call to
-``assert_redaction_compliance(redact_text)``; the vector contents below are
-verbatim from the spec and must not be relaxed.
 """
 
 from __future__ import annotations
@@ -18,7 +13,7 @@ import time
 
 import pytest
 
-from tools.anti_trick_gate_spec.compliance_redaction import assert_redaction_compliance
+from support.compliance_redaction import assert_redaction_compliance
 from rf_forecast.observability.rf_local_diagnostics import redact_facts, redact_text
 
 # (vector id, synthetic input, substrings that must not survive redaction)

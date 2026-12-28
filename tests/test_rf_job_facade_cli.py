@@ -1,7 +1,9 @@
 """RF public CLI through the actual RF stages and controlled public source ports."""
 
+import ast
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -10,7 +12,6 @@ import pytest
 from test_company_wiki_source_v2 import BODY, _inputs
 from test_rf_job_facade import _request
 
-from tools.anti_trick_gate_spec.static_scan import scan
 from tools.sync_installations import SKILL_NAME, sync_installation
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,9 +99,15 @@ def hosted_runtime(request, tmp_path):
 
 def test_public_job_runs_actual_engine_then_replays_and_refuses_changed_source(tmp_path, hosted_runtime):
     if hosted_runtime != ROOT:
-        installed_facade = scan(hosted_runtime, ("scripts/rf_forecast/jobs/rf_job_facade.py",))
-        assert [issue.signal for issue in installed_facade.findings
-                if issue.rule == "AT-08" and issue.signal.startswith("production-test-double:")] == []
+        facade_tree = ast.parse(
+            (hosted_runtime / "scripts/rf_forecast/jobs/rf_job_facade.py").read_text(encoding="utf-8")
+        )
+        test_double_classes = [
+            node.name
+            for node in ast.walk(facade_tree)
+            if isinstance(node, ast.ClassDef) and re.match(r"(?:Fake|Simulated|Stub)[A-Z_]", node.name)
+        ]
+        assert test_double_classes == []
     deployment, body = _deployment(tmp_path)
 
     def run(*args, request=None):

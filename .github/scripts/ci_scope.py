@@ -18,7 +18,7 @@ def git(*args):
 def planning(path):
     # Markdown under skills/, references/, and implementation docs may be runtime inputs.
     return (
-        path in {"progress.md", "findings.md", "task_plan.md"}
+        path in {"STATUS.md", "PLANNING_STATUS.md", "docs/ACTIVE_PLAN.md", "progress.md", "findings.md", "task_plan.md"}
         or path.endswith(".md")
         and path.startswith((".planning/", "docs/plans/"))
     )

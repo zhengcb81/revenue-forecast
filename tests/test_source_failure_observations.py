@@ -346,19 +346,6 @@ def test_actual_native_refusal_reader_preparation_cli_retains_only_published_sco
         assert str(owned) not in process.stderr
         if expected is None:
             assert "future_scope_reason_not_published" not in process.stderr
-        capture = os.environ.get("RF_SCOPE_REASON_PROOF_FILE")
-        if capture:
-            destination = Path(capture).resolve()
-            plan = (ROOT / "docs/plans/fresh-source-scope-reasons-2026-10-09").resolve()
-            assert plan in destination.parents
-            observation = {"fixture": "synthetic native wire; actual RF reader/preparation CLI",
-                           "native_receipt_version": version, "native_refusal": refusal,
-                           "source_ref": source_ref, "rf_exit": process.returncode,
-                           "rf_stdout_bytes": len(process.stdout.encode()), "rf_error": result,
-                           "fetch_invocations": 1, "reader_invocations": 1,
-                           "expected_reason": expected, "external_calls": 0, "paid_calls": 0}
-            with destination.open("a", encoding="utf-8") as stream:
-                stream.write(json.dumps(observation, ensure_ascii=False) + "\n")
         assert result.get("source_failure_reason") == expected
     finally:
         assert owned.resolve().parent == tmp_path.resolve() and owned.name == "scope-wire-owned"

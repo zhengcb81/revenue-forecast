@@ -17,7 +17,6 @@ import pytest
 from rf_e2e_harness import (
     CANONICAL_INPUT,
     ROOT,
-    TOOLS,
     child_env,
     diagnostics_log_dir,
     isolated_root,
@@ -116,9 +115,7 @@ def test_d5_refusal_is_still_named_when_no_log_can_be_written(tmp_path: Path) ->
 
 def test_d5_all_thirty_two_credential_classes_are_redacted() -> None:
     """The redaction contract's full vector set must pass against the shipped redactor."""
-    if str(TOOLS) not in sys.path:
-        sys.path.insert(0, str(TOOLS))
-    from anti_trick_gate_spec.compliance_redaction import (
+    from support.compliance_redaction import (
         REDACTION_VECTORS,
         assert_redaction_compliance,
     )

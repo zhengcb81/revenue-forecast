@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from pathlib import Path
+from typing import Any, Protocol
 
 from rf_forecast.common.pathless import PathLeakError, check_pathless
 
@@ -71,3 +72,16 @@ _TICKER_TOKEN_RE = re.compile(r"[A-Z0-9][A-Z0-9_.:-]{0,63}")
 def need(value: Any, message: str, code: str = "lineage_evidence_mismatch") -> None:
     if not value:
         raise CatalogError(code, message)
+
+
+class W09ImportCatalog(Protocol):
+    """Minimal catalog surface consumed by ``migrations.w09_import``."""
+
+    root: Path
+    file: Path
+
+    def artifact_ref(self, path: Path) -> dict[str, Any]: ...
+    def registered_entries(self) -> list[dict[str, Any]]: ...
+    def verify_attempt_evidence(self, attempt: dict[str, Any]) -> Any: ...
+    def verify_report_evidence(self, report: dict[str, Any]) -> Any: ...
+    def read_admitted_document(self, artifact: dict[str, Any]) -> dict[str, Any]: ...

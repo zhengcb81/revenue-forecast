@@ -33,8 +33,7 @@ ENTRIES = (
     "scripts/rf_job_cli.py", "scripts/rf_job_feedback.py",
     "tools/daily_t2_schedule.py", "tools/daily_t2_runner.py",
     "tools/weekly_t3_schedule.py", "tools/weekly_t3_runner.py",
-    "tools/monthly_broker_schedule.py", "tools/release_readiness.py",
-    "tools/release_gate.py", "tools/slo_probe.py",
+    "tools/monthly_broker_schedule.py", "tools/slo_probe.py",
 )
 PRIVATE_VALUES = (
     "rf-fixture-original-header", "rf-fixture-folded-continuation",

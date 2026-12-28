@@ -53,46 +53,6 @@ from rf_forecast.cli.revenue_forecast import prepare_forecast  # noqa: E402
 from test_models import YEARS, make_parameters  # noqa: E402
 from rf_model_fixtures import _zijin_document  # noqa: E402
 
-CORPUS = ROOT / "assurance" / "unified_completion" / "corpus" / "golden_corpus.json"
-
-
-def _corpus() -> dict:
-    return json.loads(CORPUS.read_text(encoding="utf-8"))
-
-
-# ---------------------------------------------------------------------------
-# C1 — fixed + rotating sample registry; missing sample is BLOCKED
-# ---------------------------------------------------------------------------
-
-
-def test_c1_sample_registry_fixed_and_rotating():
-    corpus = _corpus()
-    samples = corpus["samples"]
-    roles = {}
-    for s in samples:
-        roles.setdefault(s["role"], []).append(s["sample_id"])
-    # rotation pool: seven Zijin broker reports (incl. the Changjiang
-    # multi-entity comparison report) + audited filings + anchors
-    assert len(roles["broker_research"]) >= 7
-    assert any("changjiang" in sid for sid in roles["broker_research"]), (
-        "multi-entity comparison report missing from rotation pool")
-    assert len(roles["audited_filing"]) >= 2
-    assert "revenue_forecast_input" in roles
-    # every sample carries a frozen sha256 (fixed identity)
-    assert all(len(s["sha256"]) == 64 for s in samples)
-
-
-def test_c1_missing_sample_is_blocked_never_pass():
-    corpus = _corpus()
-    needed = {s["sample_id"] for s in corpus["samples"]
-              if s["role"] == "broker_research"}
-    # simulate a rotated-out registry missing one required sample
-    present = set(list(needed)[:-1])
-    missing = needed - present
-    assert missing, "registry simulation lost no sample"
-    # AUD2-05: a missing golden sample blocks the audit
-    assert len(missing) > 0 and not missing <= present
-
 
 # ---------------------------------------------------------------------------
 # C2 — Zijin shadow journey: reconcile + draft/formal + replay
@@ -168,18 +128,8 @@ def test_c4_non_mining_models_run_through_engine():
 
 
 # ---------------------------------------------------------------------------
-# C5 — table fidelity / misattribution anchors + zero hardcode scan
+# C5 — zero product special-casing scan
 # ---------------------------------------------------------------------------
-
-
-def test_c5_golden_anchors_frozen():
-    corpus = _corpus()
-    by_id = {s["sample_id"]: s for s in corpus["samples"]}
-    changjiang = by_id["zijin_broker_20240304_changjiang"]
-    # multi-entity negative example stays frozen (ZR-503/510 anchor)
-    assert set(changjiang["entities"]) >= {"紫金矿业集团股份有限公司"}
-    broker = [s for s in corpus["samples"] if s["role"] == "broker_research"]
-    assert len(broker) >= 7  # table-fidelity corpus (ZR-504/505 anchor)
 
 
 def test_c5_product_special_casing_scans_zero():

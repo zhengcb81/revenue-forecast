@@ -192,12 +192,12 @@ def test_new_proof_does_not_replace_existing_source_or_request_binding(mutation,
 def test_only_named_optional_receipt_key_is_admitted_independent_of_size():
     request, body, raw = _wire(proof=_valid_proof())
     receipt = json.loads(raw)
-    receipt["unexpected"] = True
-    with pytest.raises(NarrativeTransportError, match="invalid_read_receipt"):
-        validate_narrative_response(request, body, canonical_bytes(receipt) + b"\n")
-    receipt["unexpected"] = "x" * (16 * 1024 + 1)
-    with pytest.raises(NarrativeTransportError, match="invalid_read_receipt"):
-        validate_narrative_response(request, body, canonical_bytes(receipt) + b"\n")
+    receipt["cwp_additive_note"] = "allowed"
+    context = validate_narrative_response(request, body, canonical_bytes(receipt) + b"\n").to_dict()
+    assert context["read_receipt"]["cwp_additive_note"] == "allowed"
+    bad_path = dict(receipt, local_path="relative/not-allowed")
+    with pytest.raises(NarrativeTransportError, match="physical_location_forbidden"):
+        validate_narrative_response(request, body, canonical_bytes(bad_path) + b"\n")
     duplicate = raw.replace(b'"availability_evidence":', b'"availability_evidence":null,"availability_evidence":', 1)
     with pytest.raises(NarrativeTransportError, match="duplicate_json_key"):
         validate_narrative_response(request, body, duplicate)

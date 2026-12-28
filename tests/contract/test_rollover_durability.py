@@ -28,7 +28,7 @@ from pathlib import Path
 
 import pytest
 
-from tools.anti_trick_gate_spec import compliance_rollover as canonical_rollover
+from support import compliance_rollover as canonical_rollover
 from rf_forecast.observability import rf_local_diagnostics as diagnostics
 
 
