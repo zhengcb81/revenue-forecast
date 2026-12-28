@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from rf_forecast.contracts.constants import MANAGEMENT_COMMUNICATION_CATEGORIES, SCENARIOS
 from rf_forecast.contracts.evidence import require
 from rf_forecast.reporting.forecast_output_envelope import PROHIBITED_OUTPUT_KEYS as PROHIBITED_OUTPUT_KEYS
@@ -32,6 +34,35 @@ def _pct(value: Any) -> str:
     if value is None:
         return "—"
     return f"{float(value) * 100:.1f}%"
+
+
+def _driver_num(driver: str, value: Any, dimension: str | None = None) -> str:
+    """Format a driver value without truncating real growth rates or fractional ratios."""
+    if value is None:
+        return "—"
+    if driver == "growth_rate":
+        return _pct(value)
+    number = float(value)
+    if (
+        dimension in {"ratio", "revenue_per_activity", "revenue_per_unit"}
+        and number != 0
+        and abs(number) < 1.0
+        and not math.isclose(number, round(number, 2), abs_tol=1e-9)
+    ):
+        return f"{number:.6g}"
+    return _num(value)
+
+
+def _target_attainment_label(values: dict[str, Any]) -> str:
+    """Format scenario attainment, falling back to band position for range targets."""
+    ratio = values.get("attainment_ratio")
+    if ratio is not None:
+        return _pct(ratio)
+    if "target_low" in values and "target_high" in values:
+        position = target_band_position(values)
+        if position is not None:
+            return position[0]
+    return "—"
 
 
 def _escape(value: Any) -> str:
@@ -181,7 +212,7 @@ def _append_management_targets(
     for target in targets:
         attainment = (
             ", ".join(
-                f"{scenario}:{_pct(values['attainment_ratio'])}"
+                f"{scenario}:{_target_attainment_label(values)}"
                 for scenario, values in target["scenario_comparison"].items()
             )
             or "—"
@@ -232,21 +263,32 @@ def _append_management_targets(
             if not target["scenario_comparison"]:
                 lines.append(f"- {_escape(target['treatment'])}: {_escape(target['rationale'])}; {_escape(target.get('comparison_reason') or 'comparison dependencies unavailable')}.")
             for scenario, row in target["scenario_comparison"].items():
+                is_yoy = row["metric_kind"] == "year_over_year_growth"
                 difference = row.get("difference_percentage_points", row.get("difference"))
-                difference_unit = "percentage_points" if row["metric_kind"] == "year_over_year_growth" else row["unit"]
+                difference_unit = "percentage_points" if is_yoy else row["unit"]
                 position = target_band_position(row)
                 difference_display = f"{_num(difference)} {_escape(difference_unit)}"
                 if position is not None:
                     relation, distance = position
-                    if distance is not None and row["metric_kind"] == "year_over_year_growth":
+                    if distance is not None and is_yoy:
                         distance *= 100
                     sign = "+" if distance is not None and distance > 0 else ""
                     difference_display = f"{relation} / {sign}{_num(distance)} {_escape(difference_unit)}"
+                if is_yoy:
+                    modeled_display = _pct(row["modeled_value"])
+                    range_display = (
+                        _pct(row["target_low"])
+                        if row["target_low"] == row["target_high"]
+                        else f"{_pct(row['target_low'])}–{_pct(row['target_high'])}"
+                    )
+                else:
+                    modeled_display = f"{_num(row['modeled_value'])} {_escape(row['unit'])}"
+                    range_display = f"{_num(row['target_low'])}–{_num(row['target_high'])}"
                 status = f"{_escape(row['comparison_status'])} / {_escape(row.get('reason') or '—')}"
                 lines.append(
                     f"| {_escape(scenario)} | {_escape(row['metric_kind'])} / {_escape(row['period'])} | "
-                    f"{_num(row['modeled_value'])} {_escape(row['unit'])} | "
-                    f"{_num(row['target_low'])}–{_num(row['target_high'])} ({_escape(row['comparison'])}) | "
+                    f"{modeled_display} | "
+                    f"{range_display} ({_escape(row['comparison'])}) | "
                     f"{_num(row.get('base_value'))} / {_escape(row.get('base_period') or '—')} | "
                     f"{difference_display} | {status} |"
                 )
@@ -456,6 +498,11 @@ def render_markdown(result: dict[str, Any]) -> str:
             "|---|---|---|---:|---|---:|",
         ]
     )
+    parameter_by_id = {
+        parameter["parameter_id"]: parameter
+        for parameter in result.get("parameter_trace", [])
+        if isinstance(parameter, dict) and isinstance(parameter.get("parameter_id"), str)
+    }
     for segment in result["segments"]:
         for scenario in SCENARIOS:
             output = segment["scenarios"][scenario]
@@ -463,8 +510,9 @@ def render_markdown(result: dict[str, Any]) -> str:
                 ids = output["driver_parameter_ids"].get(driver, [])
                 for index, year in enumerate(years):
                     parameter_id = ids[index] if index < len(ids) else "default"
+                    dimension = parameter_by_id.get(parameter_id, {}).get("dimension")
                     lines.append(
-                        f"| {_escape(segment['name'])} | {scenario} | {_escape(driver)} | {year} | {_escape(parameter_id)} | {_num(values[year])} |"
+                        f"| {_escape(segment['name'])} | {scenario} | {_escape(driver)} | {year} | {_escape(parameter_id)} | {_driver_num(driver, values[year], dimension)} |"
                     )
 
     lines.extend(

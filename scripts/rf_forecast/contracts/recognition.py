@@ -37,20 +37,13 @@ def validate_recognition_metadata(
         f"{name} requires a revenue-recognition trigger",
     )
     if timing == "mixed" or presentation == "mixed":
-        # These values describe a published aggregate, not an activity-level
-        # recognition algorithm. Never invent one uniform timing/principal
-        # policy for a segment whose component policies differ.
+        # These values describe a published aggregate whose component policies
+        # differ. Operating-driver models are allowed as long as the segment is
+        # modeled as recognized revenue with an explicit aggregation boundary
+        # and no hidden recognition transforms.
         require(
             mode == "modeled_as_recognized",
             f"{name} mixed accounting requires already recognized revenue",
-        )
-        scenarios = segment.get("scenarios")
-        require(
-            isinstance(scenarios, dict) and set(scenarios) == set(SCENARIOS)
-            and all(isinstance(item, dict)
-                    and item.get("model") in {"direct_growth", "direct_revenue"}
-                    for item in scenarios.values()),
-            f"{name} mixed accounting requires direct_growth/direct_revenue",
         )
         boundary = recognition.get("aggregation_boundary")
         require(
@@ -66,19 +59,26 @@ def validate_recognition_metadata(
         )
     if timing == "over_time":
         require(
-            isinstance(recognition.get("progress_measure"), str)
-            and recognition["progress_measure"].strip(),
-            f"{name} over-time recognition requires progress_measure",
-        )
-        require(
             mode != "lagged_activity",
             f"{name} cannot combine over_time with lagged_activity",
         )
         progress = recognition.get("progress_parameter_ids")
-        require(
-            isinstance(progress, dict) and set(progress) == set(SCENARIOS),
-            f"{name} over-time recognition requires low/base/high progress_parameter_ids",
-        )
+        if progress is not None:
+            require(
+                isinstance(progress, dict) and set(progress) == set(SCENARIOS),
+                f"{name} over-time recognition requires low/base/high progress_parameter_ids",
+            )
+            require(
+                isinstance(recognition.get("progress_measure"), str)
+                and recognition["progress_measure"].strip(),
+                f"{name} over-time recognition with progress_parameter_ids requires progress_measure",
+            )
+        elif recognition.get("progress_measure") is not None:
+            require(
+                isinstance(recognition.get("progress_measure"), str)
+                and recognition["progress_measure"].strip(),
+                f"{name} over-time recognition progress_measure must be a non-empty string",
+            )
     basis_claims = validate_claim_ids(
         recognition.get("basis_claim_ids"),
         claim_index,

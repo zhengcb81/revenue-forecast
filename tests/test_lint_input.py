@@ -22,6 +22,65 @@ class LintTests(unittest.TestCase):
     def test_clean_doc_has_zero_findings(self) -> None:
         self.assertEqual(lint_input.lint(self.base), [])
 
+    def test_minimal_two_key_capture_passes_lint(self) -> None:
+        # FG-04: minimal 2-key capture ({captured_date, snapshot_sha256}) with no
+        # receipt_sha256/host_receipt and claims omitting capture_receipt_sha256 passes.
+        data = copy.deepcopy(self.base)
+        source = data["sources"][0]
+        sha = source["capture"]["snapshot_sha256"]
+        source["capture"] = {
+            "captured_date": source["capture"]["captured_date"],
+            "snapshot_sha256": sha,
+        }
+        for claim in data["evidence_claims"]:
+            if claim["source_id"] == source["source_id"]:
+                claim.pop("capture_receipt_sha256", None)
+        self.assertEqual(lint_input.lint(data), [])
+
+    def test_nine_key_capture_without_host_receipt_passes_lint(self) -> None:
+        # FG-04: 9-key CWP capture (no host_receipt) passes lint cleanly after hash sync.
+        from rf_forecast.cli import fix_hashes
+
+        data = copy.deepcopy(self.base)
+        data["sources"][0]["capture"].pop("host_receipt", None)
+        fix_hashes.apply_hash_fixes(data)
+        self.assertEqual(lint_input.lint(data), [])
+
+    def test_secondary_external_source_without_capture_passes_lint(self) -> None:
+        data = copy.deepcopy(self.base)
+        data["sources"].append(
+            {
+                "source_id": "industry_ref",
+                "source_type": "industry_association",
+                "title": "Benchmark",
+                "publisher": "Association",
+                "url": "https://www.example-industry.org/note",
+                "published_date": "2026-06-01",
+                "page_or_section": "Table 1",
+            }
+        )
+        self.assertEqual(lint_input.lint(data), [])
+
+    def test_growth_driver_claim_accepts_driver_id_or_evidence_id(self) -> None:
+        # FG-08: lint agrees with drivers.py accepting target_id == driver_id or evidence_id.
+        data = copy.deepcopy(self.base)
+        driver = data["growth_driver_tree"]["drivers"][0]
+        cid = driver["evidence_nodes"][0]["claim_ids"][0]
+        claim = next(c for c in data["evidence_claims"] if c["claim_id"] == cid)
+        claim["target_id"] = driver["driver_id"]
+        self.assertEqual(lint_input.lint(data), [])
+
+        claim["target_id"] = "wrong_target_id"
+        findings = lint_input.lint(data)
+        self.assertTrue(
+            any(
+                f["category"] == "reference"
+                and f"target_id='{driver['evidence_nodes'][0]['evidence_id']}' (or '{driver['driver_id']}')" in f["message"]
+                for f in findings
+            ),
+            findings,
+        )
+
     def test_detects_capture_field_shape(self) -> None:
         data = copy.deepcopy(self.base)
         data["sources"][0]["capture"]["bogus_key"] = "x"
@@ -112,16 +171,53 @@ class LintCliTests(unittest.TestCase):
         self.assertIn("ghost_source", result.stdout + result.stderr)
 
     def test_conclusion_digit_without_claim_warns(self) -> None:
-        # Phase 17.3: conclusion 含数字但记录无任何 claim 背书 → --check-conclusion-facts 报告
+        # FG-06: advisory heuristic warns with [advisory/conclusion-facts] and exits 0 (never blocks).
         data = copy.deepcopy(self.base)
+        record = next(r for r in data["research_coverage"] if r["dimension"] == "policy")
+        record["conclusion"] = "市場規模預計年增長7%但無任何 claim 背書"
+        record["parameter_ids"] = []
+        result = self._run("--check-conclusion-facts", self._write(data))
+        self.assertEqual(result.returncode, 0)
+        output = result.stdout + result.stderr
+        self.assertIn("[advisory/conclusion-facts]", output)
+        self.assertIn("policy", output)
+
+    def test_advisory_plus_blocking_still_exits_2(self) -> None:
+        # FG-06: blocking structural/reference errors still exit 2 alongside advisory warnings.
+        data = copy.deepcopy(self.base)
+        data["parameters"][0]["source_ids"] = ["ghost_source"]
         record = next(r for r in data["research_coverage"] if r["dimension"] == "policy")
         record["conclusion"] = "市場規模預計年增長7%但無任何 claim 背書"
         record["parameter_ids"] = []
         result = self._run("--check-conclusion-facts", self._write(data))
         self.assertEqual(result.returncode, 2)
         output = result.stdout + result.stderr
-        self.assertIn("[conclusion-facts]", output)
-        self.assertIn("policy", output)
+        self.assertIn("[reference]", output)
+        self.assertIn("[advisory/conclusion-facts]", output)
+
+    def test_conclusion_non_financial_standards_dates_and_citations_ignored(self) -> None:
+        # FG-06: standards, SEC forms, locators, index/product names, dates & period shorthands
+        # must not generate false-positive conclusion-facts warnings.
+        data = copy.deepcopy(self.base)
+        record = next(r for r in data["research_coverage"] if r["dimension"] == "policy")
+        record["conclusion"] = (
+            "Per ASC 606, ASC 205, IFRS 15, Rule 10b5-1, Reg S-X Article 11 / Art. 11, "
+            "Section 13, Form 10-K, Form 10-Q, Form 8-K, 8-K/A, and 20-F (Item 1A, Item 7, "
+            "Note 1, Note 12, Exhibit 99, Exhibit 99.1, Ex. 99.2, p.52, pp.48-49), "
+            "tracking S&P 500, S&P 100, 451 Research, and 0DTE on 2026-10-27, Oct 27, 2026, "
+            "July 1, 2026, Nov 17/18, Jan 1 across 9M 2026, Q1-Q4, H1/H2, 3Y, 12m, 24m, FY2025."
+        )
+        record["parameter_ids"] = []
+        result = self._run("--check-conclusion-facts", self._write(data))
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(lint_input.lint(data, check_conclusion_facts=True), [])
+
+    def test_conclusion_digit_strips_trailing_punctuation(self) -> None:
+        # FG-06: trailing commas/periods are stripped so tokens like '99,,' or '23,' or '2026.' never appear.
+        tokens = lint_input._conclusion_digit_tokens(
+            "In 2026., margins reached 23, and segment mix hit 99,, while dollar sales rose $50m."
+        )
+        self.assertEqual(tokens, ["23", "99", "50"])
 
     def test_conclusion_digit_with_claim_passes(self) -> None:
         # Phase 17.3 正向护栏: 同记录引用的 claim excerpt 含该数字 → 0 findings
@@ -137,7 +233,7 @@ class LintCliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
 
     def test_sensitivity_absolute_level_param_pre_terminal_warns(self) -> None:
-        # Phase 17.4: 绝对水平型参数（usage_platform eligible_activity）年份 < 终期 → 告警
+        # FG-09: advisory-only heuristic prints [advisory/sensitivity-propagation] and exits 0.
         data = copy.deepcopy(self.base)
         seg = data["segments"][0]
         first_year = str(data["forecast_years"][0])
@@ -151,10 +247,32 @@ class LintCliTests(unittest.TestCase):
             {"name": "pre-terminal", "parameter_id": pid, "shock_type": "percent", "shock_value": 0.1},
         ]
         result = self._run("--check-sensitivity-propagation", self._write(data))
-        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.returncode, 0)
         output = result.stdout + result.stderr
-        self.assertIn("[sensitivity-propagation]", output)
+        self.assertIn("[advisory/sensitivity-propagation]", output)
         self.assertIn(pid, output)
+
+    def test_sensitivity_pre_terminal_suppressed_when_terminal_test_exists_on_same_driver(self) -> None:
+        # FG-09: suppress noise when a terminal-year sensitivity test already covers the same segment/driver.
+        data = copy.deepcopy(self.base)
+        seg = data["segments"][0]
+        first_year = str(data["forecast_years"][0])
+        terminal_year = str(max(data["forecast_years"]))
+        pid_early = f"0_base_{first_year}"
+        pid_term = f"0_base_{terminal_year}"
+        seg["scenarios"]["base"] = {
+            "model": "usage_platform",
+            "driver_parameter_ids": {"eligible_activity": [pid_early, pid_term], "monetization_rate": []},
+            "rationale": "sensitivity propagation test",
+        }
+        data["sensitivity_tests"] = [
+            {"name": "early", "parameter_id": pid_early, "shock_type": "percent", "shock_value": 0.1},
+            {"name": "terminal", "parameter_id": pid_term, "shock_type": "percent", "shock_value": 0.1},
+        ]
+        self.assertEqual(lint_input.lint(data, check_sensitivity_propagation=True), [])
+        result = self._run("--check-sensitivity-propagation", self._write(data))
+        self.assertEqual(result.returncode, 0)
+        self.assertNotIn("sensitivity-propagation", result.stdout + result.stderr)
 
     def test_sensitivity_terminal_param_passes(self) -> None:
         # Phase 17.4 正向护栏: 终期年参数（usage_platform 绝对水平型但年份==终期）→ 0 findings

@@ -315,10 +315,21 @@ def validate_output_paths(
             modeled = list(output["modeled_activity"].values())
             recognition = segment["recognition"]
             if recognition["timing"] == "over_time":
-                progress = list(output["progress_values"].values())
-                expected_recognized = [
-                    value * factor for value, factor in zip(modeled, progress)
-                ]
+                if recognition.get("progress_parameter_ids") is not None:
+                    require(
+                        isinstance(output.get("progress_values"), dict),
+                        f"segment progress values missing: {segment['name']}/{scenario}",
+                    )
+                    progress = list(output["progress_values"].values())
+                    expected_recognized = [
+                        value * factor for value, factor in zip(modeled, progress)
+                    ]
+                else:
+                    require(
+                        output.get("progress_values") is None,
+                        f"segment progress values unexpected without progress_parameter_ids: {segment['name']}/{scenario}",
+                    )
+                    expected_recognized = modeled
             elif recognition["mode"] == "lagged_activity":
                 lag = recognition["lag_years"]
                 expected_recognized = list(output["carry_in_revenue"]) + modeled[:-lag]

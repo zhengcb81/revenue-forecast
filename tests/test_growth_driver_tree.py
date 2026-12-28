@@ -342,6 +342,48 @@ class GrowthDriverTreeTests(unittest.TestCase):
         self.assertEqual(first["evidence_status"], "limited")
         self.assertEqual(len(first["evidence_nodes"]), 2)
 
+    def test_growth_driver_claim_accepts_driver_id_as_target_id(self) -> None:
+        # FG-08: evidence_nodes claim may target either evidence_id or parent driver_id.
+        from rf_forecast.engine.research.native_dependencies import claim_parameter_anchors
+
+        data = forecast_document()
+        driver = data["growth_driver_tree"]["drivers"][0]
+        claim_id = driver["evidence_nodes"][0]["claim_ids"][0]
+        claim = next(c for c in data["evidence_claims"] if c["claim_id"] == claim_id)
+        claim["target_id"] = driver["driver_id"]
+
+        result = run_forecast(data)
+        validate_forecast_output(result, data)
+        anchors = claim_parameter_anchors(
+            claim,
+            {p["parameter_id"]: p for p in data["parameters"]},
+            {d["driver_id"]: d for d in data["growth_driver_tree"]["drivers"]},
+        )
+        self.assertTrue(set(driver["parameter_ids"]) <= anchors)
+
+    def test_growth_driver_claim_wrong_target_id_gives_clear_error(self) -> None:
+        data = forecast_document()
+        driver = data["growth_driver_tree"]["drivers"][0]
+        node = driver["evidence_nodes"][0]
+        claim = next(c for c in data["evidence_claims"] if c["claim_id"] == node["claim_ids"][0])
+        claim["target_id"] = "unrelated_target"
+        with self.assertRaisesRegex(
+            ForecastInputError,
+            f"expected target_type='growth_driver' with target_id='{node['evidence_id']}' \\(or '{driver['driver_id']}'\\)",
+        ):
+            run_forecast(data)
+
+    def test_growth_driver_claim_still_enforces_rationale_support_and_target_type(self) -> None:
+        data = forecast_document()
+        driver = data["growth_driver_tree"]["drivers"][0]
+        claim = next(
+            c for c in data["evidence_claims"] if c["claim_id"] == driver["evidence_nodes"][0]["claim_ids"][0]
+        )
+        claim["target_id"] = driver["driver_id"]
+        claim["support_type"] = "policy_support"
+        with self.assertRaisesRegex(ForecastInputError, "must use rationale_support"):
+            run_forecast(data)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -10,8 +10,9 @@ Hash checks reuse ``fix_hashes.find_hash_drift`` (which itself reuses the
 engine's ``canonical_sha256`` / ``text_sha256``), guaranteeing byte-for-byte
 agreement with the engine.
 
-CLI mirrors ``revenue_forecast.py``: positional input path, exit 0 when clean /
-exit 2 when any finding is reported.
+CLI mirrors ``revenue_forecast.py``: positional input path, exit 0 when clean
+(or when only advisory heuristic warnings are reported) / exit 2 when any
+blocking structural/reference/hash/aggregate finding is reported.
 """
 
 from __future__ import annotations
@@ -28,7 +29,9 @@ from pathlib import Path
 from typing import Any
 
 from rf_forecast.cli import fix_hashes
+from rf_forecast.contracts.constants import SOURCE_RANKS
 from rf_forecast.contracts.schema_fields import (  # ZR-702: single source of truth (REV-01/03)
+    CAPTURE_KNOWN,
     CAPTURE_REQUIRED,
     CLAIM_REQUIRED,
     PARAMETER_REQUIRED,
@@ -37,9 +40,17 @@ from rf_forecast.contracts.schema_fields import (  # ZR-702: single source of tr
 from rf_forecast.contracts.evidence import ForecastInputError
 from rf_forecast.engine.research.revenue_basis import parse_revenue_basis
 
+ADVISORY_CATEGORIES = frozenset({"conclusion-facts", "sensitivity-propagation"})
+
 
 def _finding(category: str, path: str, message: str) -> dict[str, str]:
-    return {"category": category, "path": path, "message": redact_text(message)}
+    severity = "advisory" if category in ADVISORY_CATEGORIES else "error"
+    return {
+        "category": category,
+        "severity": severity,
+        "path": path,
+        "message": redact_text(message),
+    }
 
 
 def _check_top_level(data: dict[str, Any]) -> list[dict[str, str]]:
@@ -56,24 +67,37 @@ def _check_capture_shape(data: dict[str, Any]) -> list[dict[str, str]]:
         if not isinstance(source, dict):
             continue
         sid = source.get("source_id", "<unknown>")
+        source_type = source.get("source_type")
+        rank = SOURCE_RANKS.get(source_type, 1) if isinstance(source_type, str) else 1
         capture = source.get("capture")
+        if capture is None:
+            if rank <= 1:
+                findings.append(
+                    _finding(
+                        "capture_shape",
+                        f"sources.{sid}.capture",
+                        f"source {sid} is missing a capture object",
+                    )
+                )
+            continue
         if not isinstance(capture, dict):
             findings.append(
                 _finding(
                     "capture_shape",
                     f"sources.{sid}.capture",
-                    f"source {sid} is missing a capture object",
+                    f"source {sid} capture must be an object",
                 )
             )
             continue
-        if set(capture) != set(CAPTURE_REQUIRED):
+        missing = sorted(set(CAPTURE_REQUIRED) - set(capture))
+        unexpected = sorted(set(capture) - set(CAPTURE_KNOWN))
+        if missing or unexpected:
             findings.append(
                 _finding(
                     "capture_shape",
                     f"sources.{sid}.capture",
-                    f"source {sid} capture must have exactly the required fields; "
-                    f"missing={sorted(set(CAPTURE_REQUIRED) - set(capture))} "
-                    f"unexpected={sorted(set(capture) - set(CAPTURE_REQUIRED))}",
+                    f"source {sid} capture shape mismatch; "
+                    f"missing={missing} unexpected={unexpected}",
                 )
             )
     return findings
@@ -203,6 +227,40 @@ def _check_references(
                     f"unknown base adjustment parameter {pid}",
                 )
             )
+    tree = data.get("growth_driver_tree")
+    if isinstance(tree, dict):
+        for driver in tree.get("drivers", []):
+            if not isinstance(driver, dict):
+                continue
+            did = driver.get("driver_id", "<unknown>")
+            for node in driver.get("evidence_nodes", []):
+                if not isinstance(node, dict):
+                    continue
+                eid = node.get("evidence_id", "<unknown>")
+                for cid in node.get("claim_ids", []):
+                    if cid not in claim_index:
+                        findings.append(
+                            _finding(
+                                "reference",
+                                f"growth_driver_tree.{did}.{eid}.claim_ids",
+                                f"growth driver evidence {eid} references unknown claim {cid}",
+                            )
+                        )
+                    else:
+                        claim = claim_index[cid]
+                        if (
+                            claim.get("target_type") != "growth_driver"
+                            or claim.get("target_id") not in {eid, did}
+                        ):
+                            findings.append(
+                                _finding(
+                                    "reference",
+                                    f"growth_driver_tree.{did}.{eid}.claim_ids",
+                                    f"claim {cid} does not support growth_driver:{eid} "
+                                    f"(expected target_type='growth_driver' with "
+                                    f"target_id='{eid}' (or '{did}'))",
+                                )
+                            )
     return findings
 
 
@@ -219,25 +277,65 @@ def _check_hashes(data: dict[str, Any]) -> list[dict[str, str]]:
 
 _DIGIT_RE = re.compile(r"\d[\d,.]*")
 _ISO_DATE_RE = re.compile(r"\d{4}-\d{1,2}-\d{1,2}")
+_MONTH_NAME = (
+    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|"
+    r"Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?"
+)
+_NON_FINANCIAL_PATTERNS: tuple[re.Pattern[str], ...] = (
+    # Accounting / regulatory standards, rules, and SEC/exchange forms
+    re.compile(r"\b(?:ASC|ASU|FASB|IAS|IFRS|SAB|SFAS|FIN|EITF|Topic)\s+\d[\d.-]*", re.IGNORECASE),
+    re.compile(r"\bRule\s+\d+[A-Za-z]?\d*(?:-\d+)*\b", re.IGNORECASE),
+    re.compile(r"\b(?:Article|Art\.?|Section|Sec\.?)\s+\d[\d.]*(?:\([A-Za-z0-9]+\))*", re.IGNORECASE),
+    re.compile(
+        r"\b(?:Form\s+)?(?:10-[KQ]|8-K|6-K|20-F|40-F|S-[1348]|F-[134]|DEF\s*14A|SC\s*13[DG]|13[DF])(?:/A)?\b",
+        re.IGNORECASE,
+    ),
+    # Document locators (Item 1A, Item 7, Note 12, Exhibit 99.1, Ex. 99.2, p.52, pp.48-49)
+    re.compile(
+        r"\b(?:Item|Note|Exhibit|Ex\.|Schedule|Part|Table|Figure|Fig\.|Appendix|Annex)"
+        r"\s+\d+(?:\.\d+)*[A-Za-z]?(?:\s*[-–—/]\s*\d+(?:\.\d+)*[A-Za-z]?)?",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\bpp?\.\s*\d+(?:\s*[-–—]\s*\d+)?\b", re.IGNORECASE),
+    # Well-known index / product / research names
+    re.compile(r"\b(?:S&P|FTSE|Russell|Nasdaq|MSCI|CSI|Nikkei|CAC|DAX|Euro\s*Stoxx|STOXX)\s*\d+\b", re.IGNORECASE),
+    re.compile(r"\b451\s+Research\b", re.IGNORECASE),
+    re.compile(r"\b\d+DTE\b", re.IGNORECASE),
+    # Calendar dates & period shorthands
+    _ISO_DATE_RE,
+    re.compile(rf"\b{_MONTH_NAME}\s+\d{{1,2}}(?:st|nd|rd|th)?(?:\s*[-–—/]\s*\d{{1,2}})?(?:,?\s*\d{{4}})?\b", re.IGNORECASE),
+    re.compile(rf"\b\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTH_NAME}(?:,?\s*\d{{4}})?\b", re.IGNORECASE),
+    re.compile(r"\b(?:FY|CY|LTM|NTM|TTM)\s*['’]?\d{2,4}(?:\s*[-–—/]\s*(?:FY|CY)?['’]?\d{2,4})?\b", re.IGNORECASE),
+    re.compile(r"\b[QH]\d(?:\s*[-–—/]\s*[QH]?\d)?(?:\s*['’]?\d{2,4})?\b", re.IGNORECASE),
+    re.compile(r"\b(?:[1-4]Q|[12]H)(?:\s*[-–—/]\s*(?:[1-4]Q|[12]H))?(?:\s*\d{2,4})?\b", re.IGNORECASE),
+    re.compile(r"(?<![$€£¥])\b(?:[1-9]|1[0-2])M\s+(?:FY)?\d{2,4}\b"),
+    re.compile(r"(?<![$€£¥])\b\d{1,2}m\b"),
+    re.compile(r"(?<![$€£¥])\b\d{1,2}[Yy]\b"),
+)
 
 
 def _conclusion_digit_tokens(text: str) -> list[str]:
-    """Extract figure tokens from text, skipping years / dates / identifiers.
+    """Extract figure tokens from text, skipping non-financial standards, citations, dates, and identifiers.
 
-    Heuristic-only exclusions: ISO dates (2026-05-13), bare four-digit years,
-    ``FY``-prefixed years, tokens glued to an ASCII letter (Qwen3.6, Model5,
-    YoY9.5%), and date expressions such as 6月底 / 7月初 / 6月18日 (a short token
-    followed by a date-context character). What remains is treated as a factual
-    figure.
+    Heuristic-only exclusions: accounting/regulatory standards (ASC 606, IFRS 15,
+    Rule 10b5-1, Article 11, Section 13, Form 10-K/8-K/20-F), document locators
+    (Item 1A, Note 12, Exhibit 99.1, p.52, pp.48-49), index/product names
+    (S&P 500, 451 Research, 0DTE), calendar dates and period shorthands
+    (2026-10-27, Oct 27, 2026, Nov 17/18, 9M 2026, Q1-Q4, H1/H2, 3Y, 12m, FY2025),
+    bare four-digit years, tokens glued to an ASCII letter (Qwen3.6, Model5),
+    and Chinese date expressions (6月底 / 7月初 / 6月18日).
 
-    Known trade-offs (warn-only, false-negative direction is safe): a bare
+    Known trade-offs (advisory-only, false-negative direction is safe): a bare
     four-digit quantity (``用戶5000萬``) or a version number glued to a letter
     (``YoY9.5%``) is skipped and will not be reported.
     """
-    text = _ISO_DATE_RE.sub(" ", text)
+    for pattern in _NON_FINANCIAL_PATTERNS:
+        text = pattern.sub(" ", text)
     tokens: list[str] = []
     for match in _DIGIT_RE.finditer(text):
-        token = match.group(0)
+        token = match.group(0).rstrip(".,")
+        if not token:
+            continue
         if re.fullmatch(r"\d{4}", token):
             continue  # bare four-digit year
         if text[max(0, match.start() - 2) : match.start()].upper() == "FY":
@@ -381,8 +479,10 @@ def _period_year(period: Any) -> int | None:
     return int(match.group(0)) if match else None
 
 
-def _collect_absolute_level_parameter_ids(data: dict[str, Any]) -> set[str]:
-    """Parameter IDs that are absolute-level drivers (no propagation across years).
+def _collect_absolute_level_parameter_roles(
+    data: dict[str, Any],
+) -> dict[str, set[tuple[str, str]]]:
+    """Map absolute-level driver parameter IDs to their ``(scope, driver)`` groups.
 
     usage_platform eligible_activity / monetization_rate, forecast adjustments
     and recognition progress parameters set a level per year; shocking an
@@ -395,10 +495,16 @@ def _collect_absolute_level_parameter_ids(data: dict[str, Any]) -> set[str]:
     compared to a false one. recognition progress in ``lagged_activity`` with
     carry-in may still propagate — accepted imprecision of the heuristic.
     """
-    ids: set[str] = set()
+    roles: dict[str, set[tuple[str, str]]] = {}
+
+    def _add(pid: Any, scope: str, driver: str) -> None:
+        if isinstance(pid, str):
+            roles.setdefault(pid, set()).add((scope, driver))
+
     for segment in data.get("segments", []):
         if not isinstance(segment, dict):
             continue
+        seg_name = str(segment.get("name", "<segment>"))
         for scenario in segment.get("scenarios", {}).values():
             if (
                 not isinstance(scenario, dict)
@@ -406,38 +512,59 @@ def _collect_absolute_level_parameter_ids(data: dict[str, Any]) -> set[str]:
             ):
                 continue
             drivers = scenario.get("driver_parameter_ids") or {}
-            ids.update(drivers.get("eligible_activity") or [])
-            ids.update(drivers.get("monetization_rate") or [])
+            for driver_key in ("eligible_activity", "monetization_rate"):
+                for pid in drivers.get(driver_key) or []:
+                    _add(pid, seg_name, driver_key)
         recognition = segment.get("recognition")
         if isinstance(recognition, dict):
             for ids_list in (recognition.get("progress_parameter_ids") or {}).values():
-                ids.update(ids_list)
+                for pid in ids_list or []:
+                    _add(pid, seg_name, "progress")
     for adjustment in data.get("forecast_adjustments", []):
         if isinstance(adjustment, dict):
+            adj_scope = f"adjustment:{adjustment.get('name', '<adjustment>')}"
             for ids_list in (adjustment.get("scenario_parameter_ids") or {}).values():
-                ids.update(ids_list)
-    return ids
+                for pid in ids_list or []:
+                    _add(pid, adj_scope, "adjustment")
+    return roles
+
+
+def _collect_absolute_level_parameter_ids(data: dict[str, Any]) -> set[str]:
+    """Parameter IDs that are absolute-level drivers (no propagation across years)."""
+    return set(_collect_absolute_level_parameter_roles(data))
 
 
 def _check_sensitivity_propagation(
     data: dict[str, Any],
     parameter_index: dict[str, dict[str, Any]],
 ) -> list[dict[str, str]]:
-    """Warn when a sensitivity shocks an absolute-level driver before the terminal year.
+    """Warn (never block) when a sensitivity shocks an absolute-level driver before the terminal year.
 
     The engine recomputes correctly — a zero terminal impact is the correct result —
     but such a sensitivity carries no information for the terminal year (A11 lesson).
-    Opt-in heuristic only.
+    Suppresses noise when the document already includes a terminal-year sensitivity
+    test on the same segment/driver. Opt-in advisory heuristic only.
     """
     forecast_years = data.get("forecast_years", [])
     if not forecast_years:
         return []
     terminal_year = max(forecast_years)
-    absolute_level_ids = _collect_absolute_level_parameter_ids(data)
-    findings: list[dict[str, str]] = []
-    for test in data.get("sensitivity_tests", []):
-        if not isinstance(test, dict):
+    absolute_roles = _collect_absolute_level_parameter_roles(data)
+    tests = [t for t in data.get("sensitivity_tests", []) if isinstance(t, dict)]
+    terminal_covered_roles: set[tuple[str, str]] = set()
+    for test in tests:
+        pid = test.get("parameter_id")
+        if not isinstance(pid, str) or pid not in absolute_roles:
             continue
+        parameter = parameter_index.get(pid)
+        if not isinstance(parameter, dict):
+            continue
+        year = _period_year(parameter.get("period"))
+        if year is not None and year >= terminal_year:
+            terminal_covered_roles.update(absolute_roles[pid])
+
+    findings: list[dict[str, str]] = []
+    for test in tests:
         pid = test.get("parameter_id")
         if not isinstance(pid, str):
             continue
@@ -447,7 +574,8 @@ def _check_sensitivity_propagation(
         year = _period_year(parameter.get("period"))
         if year is None or year >= terminal_year:
             continue
-        if pid in absolute_level_ids:
+        roles = absolute_roles.get(pid)
+        if roles and not (roles & terminal_covered_roles):
             findings.append(
                 _finding(
                     "sensitivity-propagation",
@@ -580,13 +708,19 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
         check_conclusion_facts=args.check_conclusion_facts,
         check_sensitivity_propagation=args.check_sensitivity_propagation,
     )
-    if not findings:
+    blocking = [f for f in findings if f["category"] not in ADVISORY_CATEGORIES]
+    advisory = [f for f in findings if f["category"] in ADVISORY_CATEGORIES]
+    if not blocking and not advisory:
         print("ok: no findings")
         return 0
-    runtime.note_native("input_findings", kind="refusal", effect="not_started")
-    for finding in findings:
+    for finding in blocking:
         print(f"[{finding['category']}] {finding['path']}: {finding['message']}")
-    return 2
+    for finding in advisory:
+        print(f"[advisory/{finding['category']}] {finding['path']}: {finding['message']}")
+    if blocking:
+        runtime.note_native("input_findings", kind="refusal", effect="not_started")
+        return 2
+    return 0
 
 
 def console_entry() -> int:

@@ -121,6 +121,34 @@ def test_cli_without_optional_research_reports_all_unsupported(tmp_path):
             assert entry["reasons"] == ["no_optional_operating_research_declared"]
 
 
+def test_cli_accepts_positional_input_and_rejects_missing_or_conflicting(tmp_path):
+    # FG-11: positional input path works identically to --input; missing or conflicting inputs fail cleanly.
+    source = FIXTURES / "valid_calibrated.json"
+    out_flag = tmp_path / "diag_flag.json"
+    out_pos = tmp_path / "diag_pos.json"
+    run_flag = run_cli(["--input", str(source), "--output", str(out_flag)], tmp_path)
+    run_pos = run_cli([str(source), "--output", str(out_pos)], tmp_path)
+    assert run_flag.returncode == 0, run_flag.stderr
+    assert run_pos.returncode == 0, run_pos.stderr
+    assert load(out_pos) == load(out_flag)
+
+    # Identical positional and --input succeeds.
+    run_same = run_cli([str(source), "--input", str(source)], tmp_path)
+    assert run_same.returncode == 0, run_same.stderr
+    assert json.loads(run_same.stdout) == load(out_flag)
+
+    # Neither supplied fails cleanly.
+    run_none = run_cli([], tmp_path)
+    assert run_none.returncode != 0
+    assert "required" in run_none.stderr.lower()
+
+    # Conflicting positional and --input fails cleanly.
+    other = FIXTURES / "no_research.json"
+    run_conflict = run_cli([str(source), "--input", str(other)], tmp_path)
+    assert run_conflict.returncode != 0
+    assert "conflicting" in run_conflict.stderr.lower()
+
+
 def test_cli_is_read_only_and_fails_closed_on_bad_input(tmp_path):
     before = {
         p.name: p.read_bytes()

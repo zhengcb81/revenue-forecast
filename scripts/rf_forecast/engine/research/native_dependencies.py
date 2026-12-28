@@ -85,7 +85,7 @@ def claim_parameter_anchors(claim, parameters, drivers):
     elif claim["target_type"] == "growth_driver":
         roots = set()
         for driver in drivers.values():
-            if any(n.get("evidence_id") == claim["target_id"]
+            if any(claim["target_id"] in {n.get("evidence_id"), driver.get("driver_id")}
                    and claim["claim_id"] in n.get("claim_ids", [])
                    for n in driver.get("evidence_nodes", [])):
                 roots.update(driver.get("parameter_ids", []))

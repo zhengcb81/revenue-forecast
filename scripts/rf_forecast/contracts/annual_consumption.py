@@ -101,7 +101,9 @@ def validate_annual_consumption(
         recognition = segment.get("recognition", {})
         if isinstance(recognition, dict):
             add_map(recognition.get("carry_in_parameter_ids", {}), "annual recognition carry-in")
-            add_map(recognition.get("progress_parameter_ids", {}), "annual recognition progress", flow=False)
+            progress_map = recognition.get("progress_parameter_ids")
+            if isinstance(progress_map, dict):
+                add_map(progress_map, "annual recognition progress", flow=False)
     adjustments = data.get("forecast_adjustments", [])
     for adjustment in adjustments if isinstance(adjustments, list) else []:
         if isinstance(adjustment, dict):

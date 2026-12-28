@@ -35,13 +35,19 @@ _HEX64 = re.compile(r"[0-9a-f]{64}")
 
 
 def _corrected_receipts(data: dict[str, Any]) -> dict[Any, str]:
-    """Map each source_id to the recomputed (correct) capture receipt hash."""
+    """Map each source_id whose capture carries receipt_sha256 to its recomputed hash.
+
+    Minimal captures (``{captured_date, snapshot_sha256}``) omit ``receipt_sha256``
+    and stay omitted rather than having a ceremony receipt hash fabricated.
+    """
     receipts: dict[Any, str] = {}
     for source in data.get("sources", []):
         if not isinstance(source, dict):
             continue
         capture = source.get("capture")
         if not isinstance(capture, dict):
+            continue
+        if capture.get("receipt_sha256") is None:
             continue
         payload = {key: value for key, value in capture.items() if key != "receipt_sha256"}
         receipts[source.get("source_id")] = canonical_sha256(payload)
@@ -78,7 +84,7 @@ def find_hash_drift(data: dict[str, Any]) -> list[dict[str, str]]:
         if not isinstance(capture, dict):
             continue
         expected = corrected_receipts.get(source.get("source_id"))
-        if capture.get("receipt_sha256") != expected:
+        if expected is not None and capture.get("receipt_sha256") != expected:
             drift.append({
                 "path": f"sources[{i}].capture.receipt_sha256",
                 "kind": "capture_receipt",
@@ -109,6 +115,13 @@ def find_hash_drift(data: dict[str, Any]) -> list[dict[str, str]]:
                 "stored": str(claim.get("capture_receipt_sha256")),
                 "expected": expected_receipt,
             })
+        elif expected_receipt is None and claim.get("capture_receipt_sha256") is not None:
+            drift.append({
+                "path": f"evidence_claims[{i}].capture_receipt_sha256",
+                "kind": "claim_capture_receipt",
+                "stored": str(claim.get("capture_receipt_sha256")),
+                "expected": "None",
+            })
         expected_snapshot = capture.get("snapshot_sha256")
         if claim.get("content_sha256") != expected_snapshot:
             drift.append({
@@ -130,7 +143,7 @@ def apply_hash_fixes(data: dict[str, Any]) -> list[str]:
         if not isinstance(capture, dict):
             continue
         expected = corrected_receipts.get(source.get("source_id"))
-        if capture.get("receipt_sha256") != expected:
+        if expected is not None and capture.get("receipt_sha256") != expected:
             capture["receipt_sha256"] = expected
             changes.append(f"sources[{i}].capture.receipt_sha256")
 
@@ -148,6 +161,9 @@ def apply_hash_fixes(data: dict[str, Any]) -> list[str]:
         expected_receipt = corrected_receipts.get(claim.get("source_id"))
         if expected_receipt is not None and claim.get("capture_receipt_sha256") != expected_receipt:
             claim["capture_receipt_sha256"] = expected_receipt
+            changes.append(f"evidence_claims[{i}].capture_receipt_sha256")
+        elif expected_receipt is None and claim.get("capture_receipt_sha256") is not None:
+            claim.pop("capture_receipt_sha256", None)
             changes.append(f"evidence_claims[{i}].capture_receipt_sha256")
         expected_snapshot = capture.get("snapshot_sha256")
         if claim.get("content_sha256") != expected_snapshot:

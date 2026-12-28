@@ -5,7 +5,7 @@ The emitted ``schema_version`` is taken from
 
 The 688785 exercise showed ~65% of input-build failures are field-name / shape
 mistakes the author could never infer from docs alone. This generator emits a
-structurally consistent skeleton (correct keys, a strict 9-key capture, wired
+structurally consistent skeleton (correct keys, a complete capture object, wired
 parameter/claim/source references, the nine research dimensions and six
 management categories) so the author fills in *values*, not field names.
 

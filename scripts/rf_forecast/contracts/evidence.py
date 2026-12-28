@@ -179,18 +179,33 @@ def validate_claim_ids(
     target_id: str,
     field: str,
     support_type: str | None = None,
+    *,
+    accepted_target_ids: tuple[str, ...] | None = None,
 ) -> list[dict[str, Any]]:
     require(isinstance(claim_ids, list) and claim_ids, f"{field} requires claim_ids")
     require(
         len(claim_ids) == len(set(claim_ids)), f"{field} contains duplicate claim_ids"
     )
+    allowed_targets = (
+        tuple(dict.fromkeys((target_id, *accepted_target_ids)))
+        if accepted_target_ids
+        else (target_id,)
+    )
     claims: list[dict[str, Any]] = []
     for claim_id in claim_ids:
         require(claim_id in claim_index, f"unknown claim_id {claim_id} in {field}")
         claim = claim_index[claim_id]
+        if len(allowed_targets) == 1:
+            mismatch_msg = f"claim {claim_id} does not support {target_type}:{target_id}"
+        else:
+            alternatives = " or ".join(f"'{tid}'" for tid in allowed_targets[1:])
+            mismatch_msg = (
+                f"claim {claim_id} does not support {target_type}:{target_id} "
+                f"(expected target_type='{target_type}' with target_id='{target_id}' (or {alternatives}))"
+            )
         require(
-            claim["target_type"] == target_type and claim["target_id"] == target_id,
-            f"claim {claim_id} does not support {target_type}:{target_id}",
+            claim["target_type"] == target_type and claim["target_id"] in allowed_targets,
+            mismatch_msg,
         )
         if support_type is not None:
             require(

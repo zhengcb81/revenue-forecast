@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import rf_forecast.cli.generate_input_template as gen  # noqa: E402
 from rf_forecast.cli import lint_input  # noqa: E402
-from rf_forecast.cli.lint_input import CAPTURE_REQUIRED, TOP_LEVEL_REQUIRED  # noqa: E402
+from rf_forecast.cli.lint_input import CAPTURE_KNOWN, CAPTURE_REQUIRED, TOP_LEVEL_REQUIRED  # noqa: E402
 
 HEX64 = re.compile(r"[0-9a-f]{64}")
 STRUCTURAL = {"top_level_shape", "capture_shape", "claim_shape", "parameter_shape", "reference"}
@@ -58,9 +58,10 @@ class TemplateTests(unittest.TestCase):
         for key in TOP_LEVEL_REQUIRED:
             self.assertIn(key, skeleton, key)
 
-    def test_capture_has_exactly_nine_keys(self) -> None:
+    def test_capture_keys_satisfy_contract(self) -> None:
         capture = self._skeleton()["sources"][0]["capture"]
-        self.assertEqual(set(capture), set(CAPTURE_REQUIRED))
+        self.assertTrue(set(CAPTURE_REQUIRED) <= set(capture) <= set(CAPTURE_KNOWN))
+        self.assertEqual(set(CAPTURE_REQUIRED), {"captured_date", "snapshot_sha256"})
 
     def test_sha256_placeholders_are_hex64(self) -> None:
         skeleton = self._skeleton()
@@ -112,7 +113,9 @@ class TemplateCliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         with open(out, encoding="utf-8") as handle:
             skeleton = json.load(handle)
-        self.assertEqual(set(skeleton["sources"][0]["capture"]), set(CAPTURE_REQUIRED))
+        self.assertTrue(
+            set(CAPTURE_REQUIRED) <= set(skeleton["sources"][0]["capture"]) <= set(CAPTURE_KNOWN)
+        )
         self.assertIn("schema_version", skeleton)
 
 

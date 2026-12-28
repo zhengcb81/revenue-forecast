@@ -56,16 +56,68 @@ def test_mixed_rejects_lagged_activity():
         run_forecast(data, mode="draft")
 
 
-def test_mixed_rejects_activity_model():
+def test_mixed_allows_operating_driver_models_end_to_end():
+    # FG-07: mixed timing/presentation allows operating-driver models (e.g.
+    # usage_platform, asset_management) when mode is modeled_as_recognized,
+    # aggregation_boundary is declared, and no recognition transforms exist.
+    from rf_forecast.reporting.revenue_report import render_markdown, validate_forecast_output
+    from test_recognition_bridge import add_parameter
+
     data = mixed_document()
-    for scenario in data["segments"][0]["scenarios"].values():
-        scenario["model"] = "unit_sales"
-    # Validate the accounting boundary before trying incompatible driver IDs.
-    from rf_forecast.engine.forecast.segments import validate_recognition_metadata
-    with pytest.raises(ForecastInputError, match="direct_growth/direct_revenue"):
-        validate_recognition_metadata(data["segments"][0],
-            {s["source_id"]: s for s in data["sources"]},
-            {})
+    seg0 = data["segments"][0]
+    seg1 = data["segments"][1]
+    seg1["recognition"].update({
+        "timing": "mixed", "presentation": "gross",
+        "modeled_presentation": "gross",
+        "aggregation_boundary": "Asset-linked index fees and data subscriptions aggregated.",
+    })
+    for scenario, mult in (("low", 1.0), ("base", 1.1), ("high", 1.2)):
+        activity = [
+            add_parameter(data, f"u_act_{scenario}_{year}", 1000.0 * mult ** (year - 2025), year, scenario, dimension="activity")
+            for year in data["forecast_years"]
+        ]
+        rate = [
+            add_parameter(data, f"u_rate_{scenario}_{year}", 0.1, year, scenario, dimension="revenue_per_activity")
+            for year in data["forecast_years"]
+        ]
+        seg0["scenarios"][scenario] = {
+            "model": "usage_platform",
+            "driver_parameter_ids": {"eligible_activity": activity, "monetization_rate": rate},
+            "rationale": f"{scenario} usage platform under mixed accounting",
+        }
+        aum = [
+            add_parameter(data, f"am_aum_{scenario}_{year}", 10000.0 * mult ** (year - 2025), year, scenario, dimension="monetary_balance")
+            for year in data["forecast_years"]
+        ]
+        fee = [
+            add_parameter(data, f"am_fee_{scenario}_{year}", 0.005, year, scenario, dimension="ratio")
+            for year in data["forecast_years"]
+        ]
+        seg1["scenarios"][scenario] = {
+            "model": "asset_management",
+            "driver_parameter_ids": {"average_aum": aum, "management_fee_rate": fee},
+            "rationale": f"{scenario} asset management under mixed timing",
+        }
+    base_driver_ids = [
+        pid
+        for seg in data["segments"]
+        for ids in seg["scenarios"]["base"]["driver_parameter_ids"].values()
+        for pid in ids
+    ]
+    growth_record = next(item for item in data["research_coverage"] if item["dimension"] == "growth_curve")
+    growth_record["parameter_ids"] = base_driver_ids
+    finalize_contract(data)
+
+    result = run_forecast(data)
+    validate_forecast_output(result, data)
+    markdown = render_markdown(result)
+    assert "usage_platform" in markdown and "asset_management" in markdown
+    for seg_result in result["segments"]:
+        for scenario in ("low", "base", "high"):
+            path = seg_result["scenarios"][scenario]
+            assert path["recognized_revenue"] == path["modeled_activity"]
+            assert path["progress_values"] is None
+            assert path["unrecognized_tail_activity"] == []
 
 
 @pytest.mark.parametrize("field,value", [

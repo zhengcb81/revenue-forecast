@@ -87,6 +87,59 @@ class OutputReportTests(unittest.TestCase):
         self.assertIn("## 参数—证据claim映射", markdown)
         self.assertIn("## 参数来源", markdown)
 
+    def test_growth_rate_and_small_ratio_drivers_preserve_precision_in_markdown(self) -> None:
+        # FG-12: growth_rate renders as % (7.1%, 6.2%, 4.6%) instead of truncating to 0.07/0.06/0.05,
+        # and fractional ratio drivers (e.g. 0.0085) never truncate to 0.01.
+        from test_data_contract import finalize_contract
+        from test_recognition_bridge import add_parameter
+
+        data = forecast_document()
+        seg0 = data["segments"][0]
+        seg1 = data["segments"][1]
+        rates = {"low": [0.046, 0.042], "base": [0.071, 0.062], "high": [0.095, 0.088]}
+        for scenario, values in rates.items():
+            ids = [
+                add_parameter(data, f"g_{scenario}_{year}", val, year, scenario, dimension="ratio")
+                for year, val in zip(data["forecast_years"], values)
+            ]
+            seg0["scenarios"][scenario] = {
+                "model": "direct_growth",
+                "driver_parameter_ids": {"growth_rate": ids},
+                "rationale": f"{scenario} direct_growth precision test",
+            }
+            aum_ids = [
+                add_parameter(data, f"aum_{scenario}_{year}", 10000.0 * (1.0 + 0.05 * idx), year, scenario, dimension="monetary_balance")
+                for idx, year in enumerate(data["forecast_years"])
+            ]
+            fee_ids = [
+                add_parameter(data, f"fee_{scenario}_{year}", 0.0085, year, scenario, dimension="ratio")
+                for year in data["forecast_years"]
+            ]
+            seg1["scenarios"][scenario] = {
+                "model": "asset_management",
+                "driver_parameter_ids": {"average_aum": aum_ids, "management_fee_rate": fee_ids},
+                "rationale": f"{scenario} small fee rate precision test",
+            }
+        base_ids = [
+            pid
+            for seg in data["segments"]
+            for ids in seg["scenarios"]["base"]["driver_parameter_ids"].values()
+            for pid in ids
+        ]
+        growth_record = next(item for item in data["research_coverage"] if item["dimension"] == "growth_curve")
+        growth_record["parameter_ids"] = base_ids
+        finalize_contract(data)
+        result = run_forecast(data)
+        validate_forecast_output(result, data)
+        markdown = render_markdown(result)
+        driver_section = markdown.split("## 三情景经营驱动", 1)[1].split("## 分部驱动与收入确认", 1)[0]
+        self.assertIn("| 7.1% |", driver_section)
+        self.assertIn("| 6.2% |", driver_section)
+        self.assertIn("| 4.6% |", driver_section)
+        self.assertIn("| 0.0085 |", driver_section)
+        self.assertNotIn("| 0.07 |", driver_section)
+        self.assertNotIn("| 0.01 |", driver_section)
+
     def test_empty_global_indicators_point_to_existing_driver_falsifiers(self) -> None:
         data = forecast_document()
         driver_falsifier = data["growth_driver_tree"]["drivers"][0]["falsifiers"][0]

@@ -12,10 +12,11 @@ A read-only, validation-level view of which revenue-bearing parameters are actua
 ## CLI
 
 ```
+python -X utf8 -B scripts/research_support_diagnostics.py <native-input.json> [--output <new-path>]
 python -X utf8 -B scripts/research_support_diagnostics.py --input <native-input.json> [--output <new-path>]
 ```
 
-`--input` is the authored native forecast input (read-only). `--output` writes the diagnostics JSON to a **new** path; an existing file is never overwritten. Without `--output` the JSON prints to stdout. Invalid or non-validating input exits non-zero with the contract error on stderr.
+The input path (positional or `--input`) is the authored native forecast input (read-only). `--output` writes the diagnostics JSON to a **new** path; an existing file is never overwritten. Without `--output` the JSON prints to stdout. Invalid or non-validating input exits non-zero with the contract error on stderr.
 
 Output fields: `schema_version="economic-support-diagnostics/1"`, `input_sha256` (SHA-256 of the input bytes), `requested_years`, `company`, `segments` and `economic_truth_inferred=false`. Each segment carries one entry per scenario x forecast year:
 

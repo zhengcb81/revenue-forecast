@@ -206,6 +206,7 @@ def _validate_growth_driver_evidence(
             evidence_id,
             f"{driver_id}.evidence_nodes[{position}]",
             "rationale_support",
+            accepted_target_ids=(driver_id,),
         )
         node_source_ids = list(dict.fromkeys(claim["source_id"] for claim in claims))
         require(

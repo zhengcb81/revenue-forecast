@@ -87,6 +87,45 @@ class HashLogicTests(unittest.TestCase):
         second = fix_hashes.apply_hash_fixes(data)
         self.assertEqual(second, [])
 
+    def test_minimal_two_key_capture_has_no_drift_and_stays_minimal(self) -> None:
+        # FG-04: minimal captures without receipt_sha256/host_receipt must not crash or gain fabricated receipts.
+        data = copy.deepcopy(self.base)
+        source = data["sources"][0]
+        sha = source["capture"]["snapshot_sha256"]
+        source["capture"] = {
+            "captured_date": source["capture"]["captured_date"],
+            "snapshot_sha256": sha,
+        }
+        for claim in data["evidence_claims"]:
+            if claim["source_id"] == source["source_id"]:
+                claim.pop("capture_receipt_sha256", None)
+        self.assertEqual(fix_hashes.find_hash_drift(data), [])
+        self.assertEqual(fix_hashes.apply_hash_fixes(data), [])
+        self.assertEqual(set(source["capture"]), {"captured_date", "snapshot_sha256"})
+        validate_document(data)
+
+    def test_minimal_capture_clears_stale_claim_receipt_and_syncs_excerpt(self) -> None:
+        data = copy.deepcopy(self.base)
+        source = data["sources"][0]
+        sha = source["capture"]["snapshot_sha256"]
+        source["capture"] = {
+            "captured_date": source["capture"]["captured_date"],
+            "snapshot_sha256": sha,
+        }
+        data["evidence_claims"][0]["excerpt_sha256"] = "0" * 64
+        data["evidence_claims"][0]["content_sha256"] = "0" * 64
+        # Claims still carry stale capture_receipt_sha256 from before capture was slimmed.
+        drift = fix_hashes.find_hash_drift(data)
+        self.assertTrue(any(d["kind"] == "claim_capture_receipt" for d in drift), drift)
+        changes = fix_hashes.apply_hash_fixes(data)
+        self.assertTrue(changes)
+        self.assertNotIn("receipt_sha256", source["capture"])
+        for claim in data["evidence_claims"]:
+            if claim["source_id"] == source["source_id"]:
+                self.assertNotIn("capture_receipt_sha256", claim)
+        self.assertEqual(fix_hashes.find_hash_drift(data), [])
+        validate_document(data)
+
 
 class FixHashesCliTests(unittest.TestCase):
     def setUp(self) -> None:

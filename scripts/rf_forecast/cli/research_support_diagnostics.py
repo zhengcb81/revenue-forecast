@@ -112,10 +112,21 @@ def build_support_diagnostics(data: dict, input_sha256: str) -> dict:
 @observed_entry
 def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
     parser = DiagnosticParser(description="Read-only economic support diagnostics over one native forecast input.")
-    parser.add_argument("--input", required=True, help="Path to the native forecast input JSON (read-only).")
+    parser.add_argument("input_path", nargs="?", help="Path to the native forecast input JSON (read-only).")
+    parser.add_argument("--input", dest="input_flag", help="Path to the native forecast input JSON (read-only).")
     parser.add_argument("--output", help="New output path for the diagnostics JSON; omit to print to stdout. Existing files are not overwritten.")
     args = parser.parse_args(argv)
-    source = Path(args.input)
+    if args.input_path and args.input_flag:
+        if Path(args.input_path) != Path(args.input_flag):
+            parser.error("conflicting input paths supplied via positional argument and --input")
+        selected_input = args.input_flag
+    elif args.input_flag:
+        selected_input = args.input_flag
+    elif args.input_path:
+        selected_input = args.input_path
+    else:
+        parser.error("an input JSON path is required (positional argument or --input)")
+    source = Path(selected_input)
     try:
         payload = source.read_bytes()
         data = json.loads(payload.decode("utf-8"))

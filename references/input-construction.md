@@ -31,7 +31,7 @@ name alone.
 |---|---|---|
 | Capture version field | `schema_version` | `capture_schema_version` |
 | Capture date field | `capture_date` | `captured_date` |
-| Prompt-injection status | `none_detected` | `not_detected` |
+| Prompt-injection status (optional) | `none_detected` | `not_reviewed` / `not_detected` / `detected_and_ignored` |
 | Historical target_id | `history_2022` | `historical_revenue:2022` |
 | Recognition target_id | `recognition_policy` | `recognition:segmentName` |
 | Recognition support_type | `rationale_support` | `policy_support` |
@@ -39,11 +39,16 @@ name alone.
 | percentage_point parameter | `down_value` / `up_value` | `shock_value` (positive) |
 | `derived_fact` | `x0` / `x1` / `formula` only | also requires `input_parameter_ids` |
 | `not_available` communication | `rationale` only | also `conclusion` / `checked_date` / `search_description` |
-| `source.capture` object | ad-hoc fields | EXACTLY the 9-key strict set |
+| `source.capture` object | ad-hoc keys | `captured_date` + `snapshot_sha256` required; 8 optional metadata keys |
 
-The 9 capture keys are: `capture_schema_version`, `capture_method`, `tool_name`,
-`tool_call_id`, `captured_date`, `snapshot_sha256`, `content_treatment`,
-`prompt_injection_status`, `receipt_sha256`. Any extra or missing key is rejected.
+A present `source.capture` object requires only the 2 core fields:
+`captured_date` and `snapshot_sha256`. All 8 ceremony/attestation fields
+(`capture_schema_version`, `capture_method`, `tool_name`, `tool_call_id`,
+`content_treatment`, `prompt_injection_status`, `host_receipt`,
+`receipt_sha256`) are optional and validated only when present — both minimal
+2-key captures and 9/10-key CWP captures are accepted. Unknown ad-hoc keys are
+flagged by `lint_input.py`. Secondary external sources (rank > 1) may omit
+`capture` entirely and stay `unverified_external`.
 
 ## Engine enum quick-reference
 
@@ -63,7 +68,7 @@ Binding rules (kept backtick-sparse on the bullet lines above so the guard can p
 - No `fiscal_year` time basis exists, and no `growth_rate` parameter dimension exists — express a growth rate as a `ratio`.
 - Currency/scale: a parameter whose dimension is in `MONETARY_DIMENSIONS` must carry `currency` equal to the top-level `currency` and `scale` equal to the top-level `unit`.
 - A historical-revenue claim `unit` must be exactly `{currency} {unit}` (for example `USD million`, `RMB 100M`), not the bare unit.
-- Growth-driver tree: `horizon` is an object `{start_year, end_year}` (ints); each `segment_attribution` weight lies in `[-1, 1]` excluding zero (negative = quantified headwind) and all weights for a segment reconcile to 1.0; evidence lives in `evidence_nodes`, and every evidence claim has `target_type` `growth_driver` with `support_type` `rationale_support`.
+- Growth-driver tree: `horizon` is an object `{start_year, end_year}` (ints); each `segment_attribution` weight lies in `[-1, 1]` excluding zero (negative = quantified headwind) and all weights for a segment reconcile to 1.0; evidence lives in `evidence_nodes`, and every evidence claim has `target_type` `growth_driver` with `target_id` equal to either the node's `evidence_id` or the parent `driver_id`, and `support_type` `rationale_support`.
 - Recognition: a segment's `modeled_presentation` must equal its `presentation`, and `basis_claim_ids` must reference a `recognition_policy` claim (support_type `policy_support`).
 - Sensitivity: a test may shock a parameter only if that parameter is referenced by the **base** scenario — low/high-only parameters are rejected.
 
@@ -214,11 +219,11 @@ computable layers and syncs the two copies; the snapshot hash is opaque
 
 | Field | How it is derived | `fix_hashes.py` |
 |---|---|---|
-| `source.capture.receipt_sha256` | `canonical_sha256(capture minus receipt_sha256)` | recomputes |
+| `source.capture.receipt_sha256` (optional) | `canonical_sha256(capture minus receipt_sha256)` | recomputes when present; leaves minimal captures minimal |
 | `claim.excerpt_sha256` | `text_sha256(excerpt.strip())` | recomputes |
 | `source.capture.snapshot_sha256` | opaque capture-tool fingerprint | leaves as-is (warns if not 64-hex) |
 | `claim.content_sha256` | copy of its source capture's `snapshot_sha256` | syncs |
-| `claim.capture_receipt_sha256` | copy of its source capture's `receipt_sha256` | syncs |
+| `claim.capture_receipt_sha256` (optional) | copy of its source capture's `receipt_sha256` when present | syncs when present; clears stale values if source capture omits `receipt_sha256` |
 
 `canonical_sha256(value)` = `json.dumps(value, ensure_ascii=False, sort_keys=True,
 separators=(",", ":"))` encoded UTF-8, then SHA-256 hexdigest. `text_sha256(value)`
@@ -284,11 +289,11 @@ def add_claim(cid, source_id, target_type, target_id, support, locator, excerpt,
 - Historical revenue claim: `claim_hist_<year>_<src>`, `target_type` `historical_revenue`, `target_id` `historical_revenue:<year>`.
 - Segment base claim: `claim_<seg>_base`, `target_type` `parameter`, `support_type` `exact_value`.
 - Recognition policy claim: `claim_rec_<seg>`, `target_type` `recognition_policy`, `target_id` `recognition:<SegmentName>`, `support_type` `policy_support`.
-- Growth-driver evidence claim: `claim_gd_<eid>`, `target_type` `growth_driver`, `support_type` `rationale_support`.
+- Growth-driver evidence claim: `claim_gd_<eid>`, `target_type` `growth_driver`, `target_id` `<evidence_id>` (or `<driver_id>`), `support_type` `rationale_support`.
 
 ### Build loops (in order)
 
-1. **Sources** — register once in `sources_meta.json` (each with the 9-key `capture` object), load into `sources`.
+1. **Sources** — register once in `sources_meta.json` (each with `capture`: required `captured_date` + `snapshot_sha256`, plus optional CWP/attestation metadata), load into `sources`.
 2. **Historical revenue** — per year: `add_claim(target_type="historical_revenue", support="exact_value", extracted_value=…)`, append `{"year", "value", "claim_ids", "source_ids"}` to `historical_revenue`. Claim `unit` is `"{currency} {unit}"`.
 3. **Segment base + reported total + rounding adjustment** — per segment: `add_claim` (`exact_value`) + `add_param` (`reported_fact`, `<seg>_base_rev`). Add `reported_total_revenue_parameter_id` and any `base_adjustment_parameter_ids` (`analyst_assumption` + `rationale_support`) so the segment sum reconciles to the reported total.
 4. **Growth rates** — `for seg × year × scenario`: `add_param(<seg>_<scenario>_<year>_g, "ratio", …)`. Base rates come from research; low/high are multipliers or independent paths.
@@ -301,7 +306,7 @@ def add_claim(cid, source_id, target_type, target_id, support, locator, excerpt,
 Run after every edit to `input.json`, not only at delivery:
 
 1. `python scripts/lint_input.py input.json` — collect-all field/reference/hash/weight findings in one pass.
-2. `python scripts/lint_input.py input.json --check-conclusion-facts --check-sensitivity-propagation` — the heuristic flags (conclusion digits without a backing claim; absolute-level sensitivity parameters shocked before the terminal year).
+2. `python scripts/lint_input.py input.json --check-conclusion-facts --check-sensitivity-propagation` — opt-in advisory heuristics (prints `[advisory/...]` and exits 0 unless blocking structural/reference/hash findings also exist).
 3. `python scripts/fix_hashes.py input.json` — recompute the two recomputable hash layers and sync the two copies.
 4. `python scripts/revenue_forecast.py input.json --validate-only --verbose` — full engine validation, every violation grouped.
 5. Repeat until clean, then drop `--validate-only` to emit `forecast.json` / `forecast.md`.

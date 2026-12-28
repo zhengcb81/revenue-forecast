@@ -248,7 +248,7 @@ def apply_revenue_recognition(
         for scenario in SCENARIOS:
             modeled = list(result["scenarios"][scenario]["annual_revenue"].values())
             progress_values: list[float] = []
-            if recognition["timing"] == "over_time":
+            if recognition["timing"] == "over_time" and recognition.get("progress_parameter_ids") is not None:
                 progress_ids = recognition["progress_parameter_ids"][scenario]
                 require(
                     isinstance(progress_ids, list) and len(progress_ids) == len(years),

@@ -249,7 +249,43 @@ def test_forecast_markdown_shows_signed_distance_from_quarter_band():
     assert "below / -160.00 USD million" in markdown
     assert "within / 0.00 USD million" in markdown
     assert "above / +160.00 USD million" in markdown
+    assert "low:below, base:within, high:above" in markdown
     assert "市场一致预期未知" in markdown
+
+
+def test_yoy_range_target_renders_percentages_and_band_attainment():
+    # FG-12: YoY range targets must render exact % (e.g. 7.4%–8.4%, 8.1%) instead of
+    # truncating to 0.07–0.08, and summary table must show below/within/above instead of —.
+    data = yoy_document()
+    target = data["management_targets"][0]
+    target.update(
+        raw_target_value=None,
+        raw_value_kind="numeric_range",
+        raw_target_value_low=7.4,
+        raw_target_value_high=8.4,
+        raw_unit="percent",
+        comparison_value=None,
+        statement="Revenue is expected to grow 7.4% to 8.4% year over year.",
+    )
+    for claim in data["evidence_claims"]:
+        if claim["claim_id"] in target["claim_ids"]:
+            claim.pop("extracted_value", None)
+    # Set Segment A FY2027 growth: low=6.0% (below), base=8.1% (within), high=9.5% (above).
+    seg_a = data["segments"][0]
+    for scenario, growth in (("low", 0.06), ("base", 0.081), ("high", 0.095)):
+        p26 = next(p for p in data["parameters"] if p["parameter_id"] == seg_a["scenarios"][scenario]["driver_parameter_ids"]["revenue"][0])
+        p27 = next(p for p in data["parameters"] if p["parameter_id"] == seg_a["scenarios"][scenario]["driver_parameter_ids"]["revenue"][1])
+        p27["value"] = round(float(p26["value"]) * (1.0 + growth), 6)
+    result = run_forecast(data)
+    validate_published_forecast(result, data)
+    markdown = render_markdown(result)
+    assert "7.4%–8.4%" in markdown
+    assert "| base | year_over_year_growth / FY2027 | 8.1% |" in markdown
+    assert "| low | year_over_year_growth / FY2027 | 6.0% |" in markdown
+    assert "| high | year_over_year_growth / FY2027 | 9.5% |" in markdown
+    assert "low:below, base:within, high:above" in markdown
+    assert "low:—, base:—, high:—" not in markdown
+    assert "0.07–0.08" not in markdown
 
 
 def test_range_endpoints_render_as_within_and_keep_published_attainment():

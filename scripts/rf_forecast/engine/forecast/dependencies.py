@@ -106,6 +106,8 @@ def segment_parameter_uses(data: dict[str, Any], segment: dict[str, Any], scenar
     if not isinstance(recognition, dict):
         return
     if recognition.get("timing") == "over_time":
+        if not isinstance(recognition.get("progress_parameter_ids"), dict):
+            return
         fields: list[tuple[str, str, int | None]] = [
             ("progress_parameter_ids", "progress", None),
         ]
