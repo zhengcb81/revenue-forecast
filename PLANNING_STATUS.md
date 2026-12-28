@@ -206,8 +206,8 @@ RF 原作业查询、版本回告和按原动作读回使用已发布 70165f99�
 ## 未来主线计划（按依赖排序）
 
 1. **收尾卡交付**：handoff 三件套 + 独立 review + 推送（本卡唯一大节点）。
-2. **main 已知基线失败修复**（不属任何在途卡）：`tests/test_single_owner_guard.py` subprocess allowlist 缺 4 个既有脚本；`tests/b34_publication/test_native_cli.py` 真实身份夹具 identity_not_resolved。先红后修，绑定收据。
-3. **RF 分支收口**：facade 能力已由主线后续提交重落地，旧实现不再覆盖；input-prep 保留为部分完成证据，下一步由 owner 先解决 Alibaba 的 CWP/FF 来源问题和 managed catalog 接口，再决定是否重跑。原支线留作审计档案，不作为当前工作树。
+2. **main 已知基线失败修复（✅ 已于 2026-12-28 复验转绿）**：`tests/test_single_owner_guard.py`、`tests/b34_publication/test_native_cli.py` 与 `tests/test_d4_narrative_consumption_port.py` 实跑 **`22 passed, 182 subtests passed, 0 failed`**，旧基线失败已清除。
+3. **RF 历史分支与审计归档（✅ 已于 2026-12-28 盘点核对）**：当前共 20 条非 main 祖先历史本地分支（`backup/pre-sync-20261205-main`、`codex/rf-job-facade-01`、`codex/rf-input-prep-01`、`codex/dashboard-rf-*` 等），均按策略保留作只读审计档案，不强行整支并入主线，不阻塞 P0–P3 85 家逐家 RF 主线执行。
 4. **owner-root 接缝生产登记核对**：ROOT 登记受管 catalog 后做一次端到端公开接口核对。
 5. **模型/报告/来源职责续项**：以当前 main 的公开接口和 D4/D5 验收为基线；D4-02 narrative 端口已随 D4-06 组合验收关闭，不再要求以旧 b37 分支作为新包基线。
 6. **未跟踪证据资料**：`.mimosa/`、`.planning/m8-native-adoption-20261031/`、`.planning/source-quote-adoption-20261030/`、`delivery/dashboard-b34-wuxi-20261101/`、`delivery/dashboard-b37-wuxi-20261102/`、`output/` 保持原样，不并入主线，不删除。
