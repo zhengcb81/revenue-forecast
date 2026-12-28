@@ -1,7 +1,7 @@
 # Revenue Forecast（公司分部收入预测引擎）— Schema（维护规范）
 
 > 本文件定义维护 `revenue-forecast` 的行为规范与职责边界，与 `STATUS.md`、`docs/ACTIVE_PLAN.md` 共同构成最小三文件 PWF。
-> 当前 **2026-12-28 IQS v4.2.0 85 家最优与次优标的逐家精研主线队列** 保留在根目录 [PLANNING_STATUS.md](PLANNING_STATUS.md)（由 `StockWiki/task_plan.md` 与 `invest-quick-scan/STATUS.md` 跨仓引用）。
+> 当前 **2026-12-28 IQS v4.2.0 85 家最优与次优标的逐家精研主线队列** 保留在根目录 [PLANNING_STATUS.md](PLANNING_STATUS.md)（由 `StockWiki/STATUS.md` 与 `invest-quick-scan/STATUS.md` 跨仓引用）。
 
 ## 职责边界（最高优先级）
 

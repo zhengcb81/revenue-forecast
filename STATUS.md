@@ -7,7 +7,8 @@
 ## 1. 架构瘦身与去过度门禁结果（Wave 0–1）
 
 - **审查基线（`30546570`）**：全仓追踪 **`51,034` 文件 / `867.50 MB`**；`tools/` `75` 文件（`0.83 MB`，含 `anti_trick_gate_spec/`）；生产代码 `scripts/` `192` 文件 `43,606` LOC；Tarjan 静态/运行时环依赖 **`1`**（`migrations.w09_import` ↔ `rf_forecast.catalog.report_catalog`）。
-- **瘦身后结果（2026-12-28）**：全仓追踪 **`621` 文件（`-98.8%`）/ `7.24 MB`（`-99.2%`，净减 `-860.26 MB`）**；`tools/` `41` 文件（`0.46 MB`）；生产代码 `scripts/` `192` 文件 `43,620` LOC（全为现役领域与入口代码，含新增 `W09ImportCatalog` Protocol 与 2 项 PIT `availability_evidence` 防护）；Tarjan 全部导入环依赖 **`0`**。
+- **瘦身后结果（2026-12-28）**：全仓追踪 **`619` 文件（`-98.8%`）/ `7.24 MB`（`-99.2%`，净减 `-860.26 MB`）**；`tools/` `41` 文件（`0.46 MB`）；生产代码 `scripts/` `192` 文件 `43,620` LOC（全为现役领域与入口代码，含新增 `W09ImportCatalog` Protocol 与 2 项 PIT `availability_evidence` 防护）；Tarjan 全部导入环依赖 **`0`**。
+- **CI 与卫生收口（2026-12-28）**：`f6b5d05a` 移除 `quality.yml` 中的 `sparse-checkout` 以适配全量运行；本次进一步钉扎 `quality.yml` 全部测试依赖版本、清理 `mypy.ini` 退役路径与 `.codegraph/` 追踪残留，并裁剪 `PLANNING_STATUS.md` 过时历史区（保留于归档 Tag `archive/pre-simplification-2026-12-28`）。
 
 | Wave | 内容 | 状态 |
 |---|---|---|
@@ -39,4 +40,4 @@
 
 ## 4. 当前业务主线：2026-12-28 85 家公司逐家精研队列
 
-- 完整 85 家标的（最优 48 + 次优 37：P0 31 / P1 33 / P2 12 / P3 9，当前 `0 / 85`）及逐家状态与 SOP 见根目录 [PLANNING_STATUS.md](PLANNING_STATUS.md)。
+- 完整 85 家标的（最优 48 + 次优 37：P0 31 [首批 11 家已于 `StockWiki` 建档且官方年报入 CWP，可直跑 RF] / P1 33 / P2 12 / P3 9 [原最优 6 家已完成一手财报裁决]，当前建模进度 `0 / 85`）及逐家状态与 SOP 见根目录 [PLANNING_STATUS.md](PLANNING_STATUS.md)。
