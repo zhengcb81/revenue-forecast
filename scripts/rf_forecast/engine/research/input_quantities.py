@@ -62,7 +62,40 @@ _SHARE_ALIASES = {
 # currency alias and a scale alias, so there is no parallel hand-written
 # alias/family/scale list to drift. ``cny`` normalizes to the existing ``rmb``
 # units; historical records are never rewritten.
-_MONEY_CURRENCY_ALIASES = {"usd": "usd", "rmb": "rmb", "cny": "rmb", "hkd": "hkd"}
+_MONEY_CURRENCY_ALIASES = {
+    "usd": "usd",
+    "rmb": "rmb",
+    "cny": "rmb",
+    "hkd": "hkd",
+    "eur": "eur",
+    "gbp": "gbp",
+    "jpy": "jpy",
+    "chf": "chf",
+    "cad": "cad",
+    "aud": "aud",
+    "nzd": "nzd",
+    "sgd": "sgd",
+    "twd": "twd",
+    "krw": "krw",
+    "dkk": "dkk",
+    "sek": "sek",
+    "nok": "nok",
+    "inr": "inr",
+    "brl": "brl",
+    "mxn": "mxn",
+    "zar": "zar",
+    "pln": "pln",
+    "czk": "czk",
+    "ils": "ils",
+    "myr": "myr",
+    "thb": "thb",
+    "idr": "idr",
+    "vnd": "vnd",
+    "php": "php",
+    "try": "try",
+    "aed": "aed",
+    "sar": "sar",
+}
 _MONEY_SCALE_ALIASES = {
     "unit": "unit",
     "units": "unit",
@@ -203,8 +236,9 @@ def _units_are_convertible(source: str, target: str) -> bool:
 def money_currency(currency: Any) -> str | None:
     """Canonical money currency for a spelling, or None when it is unknown.
 
-    ``CNY`` and ``RMB`` are one currency. A spelling with no registered
-    currency (``EUR``, a bare ``万元``) is unknown and never guessed.
+    ``CNY`` and ``RMB`` are one currency. Major ISO-4217 currencies are
+    registered; a spelling with no registered currency (``ZZZ``, a bare
+    ``万元``) is unknown and never guessed.
     """
     return _parameter_money_currency(currency)
 

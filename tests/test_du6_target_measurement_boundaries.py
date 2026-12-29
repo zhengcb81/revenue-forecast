@@ -284,13 +284,18 @@ class SharedMoneyDescriptionTests(unittest.TestCase):
         self.assertEqual(money_currency("RMB"), "rmb")
         self.assertEqual(money_currency("USD"), "usd")
         self.assertEqual(money_currency("HKD"), "hkd")
-        self.assertIsNone(money_currency("EUR"))
+        self.assertEqual(money_currency("EUR"), "eur")
+        self.assertEqual(money_currency("JPY"), "jpy")
+        self.assertEqual(money_currency("CHF"), "chf")
+        self.assertIsNone(money_currency("ZZZ"))
         self.assertIsNone(money_currency(None))
         self.assertTrue(same_money_currency("CNY", "RMB"))
         self.assertTrue(same_money_currency("rmb", "cny"))
+        self.assertTrue(same_money_currency("EUR", "eur"))
         self.assertFalse(same_money_currency("HKD", "USD"))
         self.assertFalse(same_money_currency("CNY", "HKD"))
-        self.assertFalse(same_money_currency("EUR", "EUR"))
+        self.assertFalse(same_money_currency("EUR", "USD"))
+        self.assertFalse(same_money_currency("ZZZ", "ZZZ"))
 
     def test_du5_unknown_spelling_rule_is_unchanged(self) -> None:
         """Adding target scale aliases must not make a bare 万元 guessable."""
@@ -423,6 +428,17 @@ class NormalizeTargetBoundsTests(unittest.TestCase):
                 level_target(raw_value=100, raw_currency="EUR", raw_scale="million"),
                 {"currency": "USD", "unit": "million"},
             )
+        with self.assertRaisesRegex(ForecastInputError, "currency"):
+            normalize_target_bounds(
+                level_target(raw_value=100, raw_currency="ZZZ", raw_scale="million"),
+                {"currency": "ZZZ", "unit": "million"},
+            )
+        low, high = normalize_target_bounds(
+            level_target(raw_value=320.0, raw_currency="EUR", raw_scale="million"),
+            {"currency": "EUR", "unit": "million"},
+        )
+        self.assertEqual(low, 320.0)
+        self.assertEqual(high, 320.0)
         for bad_scale in ("ratio", "percent", "million_units", "mega"):
             with self.subTest(scale=bad_scale):
                 with self.assertRaisesRegex(ForecastInputError, "scale"):

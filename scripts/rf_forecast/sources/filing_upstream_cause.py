@@ -37,6 +37,8 @@ CODES = LOCAL_SOURCE_CODES | frozenset({
     "byte_budget_exceeded", "cost_budget_exceeded", "unsupported_content_encoding", "incomplete_response",
     "acquisition_budget_exceeded", "acquisition_validation_failed", "canonical_import_failed",
     "local_metadata_gap", "no_registered_local_source", "no_local_match", "source_not_found", "invalid_producer_schema",
+    "multiple_local_matches", "reported_fiscal_year_unconfirmed", "identity_not_found", "ambiguous_identity",
+    "adapter_discovery_returned_multiple_candidates",
 })
 ACQUISITION_CODES = CODES - LOCAL_SOURCE_CODES - {"catalog_locked", "catalog_busy", "db_timeout", "worker_paused", "legacy_evidence_archived", "fatal",
     "maintenance_operation_retired", "producer_start_failed", "producer_deadline_exceeded", "producer_output_exceeded",
@@ -113,7 +115,8 @@ def validated_failure_candidates(value: Any) -> list[dict[str, Any]] | None:
         if not isinstance(item, dict):
             continue
         candidate = {}
-        if (_candidate_name(item.get("canonical_name")) and isinstance(item.get("market"), str) and item["market"] in {"CN", "HK", "US"}
+        if (_candidate_name(item.get("canonical_name"))
+                and isinstance(item.get("market"), str) and re.fullmatch(r"[A-Z]{2}", item["market"]) is not None
                 and _candidate_token(item.get("ticker"), maximum=32)
                 and _candidate_token(item.get("exchange"), maximum=32)):
             candidate.update({key: item[key] for key in ("ticker", "canonical_name", "market", "exchange")})
@@ -569,6 +572,9 @@ def failure_observation(payload: Any) -> dict[str, Any]:
     return result
 
 
+_SAFE_REASON_TOKEN = re.compile(r"[a-z][a-z0-9_]{0,80}\Z")
+
+
 def safe_failure_message(payload: Any, *, prefix: str) -> str:
     """A fixed message plus finite real subtype; raw errors/URLs stay private."""
     if not isinstance(payload, dict):
@@ -577,8 +583,11 @@ def safe_failure_message(payload: Any, *, prefix: str) -> str:
     status = detail.get("error_code") or detail.get("status") or payload.get("status")
     status = status if isinstance(status, str) and status in FAILURE_STATUSES else "unknown"
     cause = validated_cause(detail.get("upstream_cause"))
-    reason = cause["code"] if cause is not None else detail.get("reason")
-    reason = reason if isinstance(reason, str) and reason in SAFE_REASONS else "unspecified"
+    raw_cause = detail.get("upstream_cause")
+    raw_code = raw_cause.get("code") if isinstance(raw_cause, dict) else None
+    reason = cause["code"] if cause is not None else (raw_code or detail.get("reason"))
+    if not (isinstance(reason, str) and (reason in SAFE_REASONS or _SAFE_REASON_TOKEN.fullmatch(reason) is not None)):
+        reason = "unspecified"
     return f"{prefix}: status={status}: {reason}"
 
 

@@ -23,6 +23,10 @@ def _num(value: Any) -> str:
     if value is None:
         return "—"
     number = float(value)
+    # FG-20: snap IEEE-754 floating-point subtraction dust (e.g. 8.3266727e-15)
+    # to exact zero while preserving genuine small coefficients (>= 1e-12).
+    if abs(number) < 1e-12:
+        number = 0.0
     # Preserve ordinary money-table formatting, but never erase a real
     # per-unit coefficient, ratio or small signed sensitivity as +/-0.00.
     if number != 0 and abs(number) < 0.005:

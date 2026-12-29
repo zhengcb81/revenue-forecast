@@ -696,13 +696,24 @@ class HelperContractTests(unittest.TestCase):
     def test_unknown_parameter_currency_is_diagnosed_not_guessed(self) -> None:
         parameter = {
             "parameter_id": "p", "dimension": "revenue",
-            "currency": "EUR", "scale": "million",
+            "currency": "ZZZ", "scale": "million",
         }
         record = convert_input_quantity(5, input_unit="usd_million", engine_unit="usd_million")
         with self.assertRaisesRegex(ForecastInputError, "cannot be safely interpreted"):
             self._helper()(
                 record, parameter=parameter, shock_type="absolute", field="t"
             )
+
+    def test_eur_global_currency_is_supported_in_helper_and_conversion(self) -> None:
+        parameter = {
+            "parameter_id": "p", "dimension": "revenue",
+            "currency": "EUR", "scale": "million",
+        }
+        record = convert_input_quantity(0.32, input_unit="eur_billion", engine_unit="eur_million")
+        expected = self._helper()(
+            record, parameter=parameter, shock_type="absolute", field="t"
+        )
+        self.assertAlmostEqual(expected["engine_value"], 320.0, places=9)
 
     def test_unknown_parameter_scale_is_diagnosed_not_guessed(self) -> None:
         parameter = {
