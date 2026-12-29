@@ -12,7 +12,7 @@ from rf_forecast.engine.analysis.confidence import (
 )
 from rf_forecast.contracts.constants import SCENARIOS
 from rf_forecast.contracts.document import validate_source_coverage
-from rf_forecast.contracts.evidence import ForecastInputError, parse_iso_date, require
+from rf_forecast.contracts.evidence import parse_iso_date, require
 from rf_forecast.reporting.forecast_output_paths import ValidatedPaths, effective_revenue_path
 from rf_forecast.engine.research.drivers import calculate_growth_driver_analysis, validate_growth_driver_tree
 from rf_forecast.contracts.schema_compatibility import BOUND_INPUT_SCHEMA_VERSIONS
@@ -217,39 +217,6 @@ def validate_output_confidence(
             status in {"modeled", "data_gap"},
             f"invalid growth_driver_analysis status: {status}",
         )
-        # Formal-mode driver-tree gate: a modeled segment with positive terminal
-        # revenue cannot have a data-gap driver tree unless an explicit exception
-        # is registered.  (Phase 8 — host-approval of exceptions is a trust
-        # boundary; here we enforce structural completeness.)
-        pub_receipt = result.get("publication_receipt")
-        if (
-            pub_receipt is not None
-            and pub_receipt.get("formal_output_mode") == "formal"
-        ):
-            if status == "data_gap":
-                has_positive_revenue = any(
-                    float(
-                        list(
-                            segment["scenarios"]["base"]
-                            .get(
-                                "effective_revenue",
-                                segment["scenarios"]["base"]["recognized_revenue"],
-                            )
-                            .values()
-                        )[-1]
-                    )
-                    > 0
-                    for segment in result["segments"]
-                    if segment["scenarios"]["base"]["model"]
-                    not in {"direct_growth", "direct_revenue"}
-                )
-                if has_positive_revenue and not (data or {}).get(
-                    "driver_tree_exclusion"
-                ):
-                    raise ForecastInputError(
-                        "formal publication requires a modeled growth-driver tree "
-                        "or a driver_tree_exclusion for every modeled segment with positive revenue"
-                    )
         normalized_drivers = []
         for driver in analysis.get("drivers", []):
             require(

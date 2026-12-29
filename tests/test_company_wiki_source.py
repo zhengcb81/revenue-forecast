@@ -123,6 +123,32 @@ class RevenueSourceRecordTests(unittest.TestCase):
                     source_type="regulatory_filing", publisher="SEC",
                     page_or_section="Revenue note", prompt_injection_status="not_reviewed")
 
+    def test_build_record_rejects_invalid_dates_and_malformed_fields(self) -> None:
+        with TemporaryDirectory() as temporary:
+            handle = self._handle(Path(temporary))
+            base = dict(
+                as_of_date="2026-08-08",
+                source_type="regulatory_filing",
+                publisher="SEC",
+                page_or_section="p.1",
+                prompt_injection_status="not_detected",
+            )
+            for override_handle, override_kwargs in (
+                ({}, {"as_of_date": "2026/08/08"}),
+                ({}, {"source_type": "nonsense"}),
+                ({}, {"publisher": ""}),
+                ({}, {"prompt_injection_status": "x"}),
+                ({"capture_ready": False}, {}),
+                ({"https_url": "http://x"}, {}),
+                ({"request_id": ""}, {}),
+                ({"snapshot_sha256": "zz"}, {}),
+                ({"canonical_path": str(Path(temporary) / "nope.pdf")}, {}),
+            ):
+                with self.assertRaises(CompanyWikiSourceError):
+                    build_revenue_source_record(
+                        {**handle, **override_handle}, **{**base, **override_kwargs}
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -30,6 +30,9 @@ DEFAULT_FORBIDDEN_PATH_KEYS: frozenset[str] = frozenset({
     "root_path",
     "filesystem_path",
     "doc_root",
+    "local_path",
+    "raw_path",
+    "absolute_path",
 })
 
 PHYSICAL_LOCATOR_RE = re.compile(r"(?:[A-Za-z]:[\\/]|\\\\|/(?:Users|home|tmp|var)/)")

@@ -346,7 +346,8 @@ def build_management_target(
     if source_capture is not None:
         require(isinstance(source_capture, dict), "source_capture must be an object")
         claim["content_sha256"] = source_capture["snapshot_sha256"]
-        claim["capture_receipt_sha256"] = source_capture["receipt_sha256"]
+        if source_capture.get("receipt_sha256") is not None:
+            claim["capture_receipt_sha256"] = source_capture["receipt_sha256"]
     if raw_value_kind == "numeric":
         claim["extracted_value"] = raw_value
     if raw_value_kind == "numeric" or (typed_spec is not None and raw_value_kind == "numeric_range"):

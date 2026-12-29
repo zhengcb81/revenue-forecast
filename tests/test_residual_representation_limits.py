@@ -89,6 +89,35 @@ def test_complete_driver_tree_and_evidence_not_cut_to_ten(count, evidence_count)
         run_forecast(bad)
 
 
+def test_driver_causal_chain_indicators_and_falsifiers_have_no_upper_item_cap():
+    data = forecast_document()
+    driver = data['growth_driver_tree']['drivers'][0]
+    driver['causal_chain'] = [f'causal step {i}' for i in range(10)]
+    driver['leading_indicators'] = [f'leading indicator {i}' for i in range(10)]
+    driver['falsifiers'] = [f'falsifier {i}' for i in range(10)]
+    output = run_forecast(data)
+    emitted = output['growth_driver_analysis']['drivers'][0]
+    assert len(emitted['causal_chain']) == 10
+    assert len(emitted['leading_indicators']) == 10
+    assert len(emitted['falsifiers']) == 10
+
+    # Lower bounds and duplicate checks remain enforced.
+    too_short = deepcopy(data)
+    too_short['growth_driver_tree']['drivers'][0]['causal_chain'] = ['only one step']
+    with pytest.raises(ForecastInputError, match='at least 2'):
+        run_forecast(too_short)
+
+    empty_falsifiers = deepcopy(data)
+    empty_falsifiers['growth_driver_tree']['drivers'][0]['falsifiers'] = []
+    with pytest.raises(ForecastInputError, match='at least 1'):
+        run_forecast(empty_falsifiers)
+
+    duplicated = deepcopy(data)
+    duplicated['growth_driver_tree']['drivers'][0]['leading_indicators'] = ['dup', 'dup']
+    with pytest.raises(ForecastInputError, match='duplicates'):
+        run_forecast(duplicated)
+
+
 def test_local_failure_large_deep_diagnostics_are_complete_and_isolated():
     payload = wire(diagnostics=1500)
     branch = {'counter': 3}

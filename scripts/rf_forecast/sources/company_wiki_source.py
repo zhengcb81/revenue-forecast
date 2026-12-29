@@ -294,42 +294,6 @@ def verify_artifact_reads(
     return {"verified_read_events": verified, "failed_read_events": failed}
 
 
-def select_reusable_artifacts(
-    handle: dict[str, Any],
-    roles: tuple[str, ...],
-    *,
-    expected_provenance: dict[str, Any] | None = None,
-) -> dict[str, dict[str, Any]]:
-    """WU-5.4: pick verified artifacts from the envelope bundle.
-
-    For each requested role, returns the VALID artifact
-    (path/content_sha256/generator) so the revenue consumer can skip
-    re-parsing / re-summarizing when a verified normalized/summary/sections
-    artifact exists. Fail-closed: a missing or invalid artifact is simply
-    not returned (consumer falls back to the original); a malformed bundle
-    raises instead of being silently trusted.
-
-    ``expected_provenance`` (WU-6.2 E2E-D06): when given, a consumer_analysis
-    artifact is reusable ONLY if its engine/model/prompt/input_bundle_hash
-    all match the expected values — ANY change → not reused.
-    """
-    bundle = _bundle_from_handle(handle)
-    if bundle is None:
-        return {}
-    if not isinstance(bundle, dict):
-        raise CompanyWikiSourceError("bundle must be an object")
-    selected: dict[str, dict[str, Any]] = {}
-    for role in roles:
-        if not _artifact_reusable(bundle, role):
-            continue
-        if role == "consumer_analysis" and expected_provenance is not None:
-            if not _analysis_provenance_matches(
-                    bundle["valid_handles"][role], expected_provenance):
-                continue
-        selected[role] = bundle["valid_handles"][role]
-    return selected
-
-
 _ANALYSIS_PROVENANCE_KEYS = (
     "engine",
     "model",
@@ -467,6 +431,5 @@ __all__ = [
     "CompanyWikiSourceError",
     "build_revenue_source_record",
     "select_artifact_roles",
-    "select_reusable_artifacts",
     "verify_artifact_reads",
 ]

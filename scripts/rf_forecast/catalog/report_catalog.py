@@ -705,7 +705,7 @@ class ReportCatalog:
         for row in result.get("parameter_trace", []):
             refs = [source_map[source_id] for source_id in row.get("source_ids", [])
                     if isinstance(source_map.get(source_id), dict) and
-                    set(source_map[source_id]) == SOURCE_REF_FIELDS]
+                    SOURCE_REF_FIELDS <= set(source_map[source_id])]
             parameters.append({"parameter_id": row.get("parameter_id"), "kind": row.get("kind"),
                                "definition": row.get("definition"), "value": row.get("value"),
                                "unit": row.get("unit"), "period": row.get("period"),

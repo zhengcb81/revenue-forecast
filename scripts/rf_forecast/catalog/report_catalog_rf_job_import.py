@@ -30,7 +30,7 @@ from rf_forecast.catalog.report_catalog import ReportCatalog
 from rf_forecast.catalog.report_catalog_artifacts import artifact_sha256
 from rf_forecast.catalog.forecast_admission import AdmissionBundle, PreparedAdapter, admit_forecast_run
 from rf_forecast.catalog.report_catalog_calculations import source_references
-from rf_forecast.catalog.report_catalog_common import CatalogError
+from rf_forecast.catalog.report_catalog_common import CatalogError, assert_pathless
 from rf_forecast.catalog.report_catalog_evidence_validation import (
     frozen_reporting_scale,
     verify_bound_forecast_snapshot,
@@ -112,7 +112,8 @@ def _normalized_name(value: Any) -> str:
 def _source_ref(value: Any) -> dict[str, Any]:
     _need(isinstance(value, dict), "source_identity_mismatch", "SourceRef is missing")
     expected = {"schema_version", "document_id", "source_id", "content_sha256", "byte_size", "mime_type"}
-    _need(set(value) == expected, "source_identity_mismatch", "SourceRef fields differ from the public contract")
+    _need(expected <= set(value), "source_identity_mismatch", "SourceRef fields differ from the public contract")
+    assert_pathless(value)
     digest = value.get("content_sha256")
     _need(isinstance(digest, str) and _HEX64.fullmatch(digest) is not None,
           "source_identity_mismatch", "SourceRef content hash is invalid")

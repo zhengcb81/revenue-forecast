@@ -385,6 +385,18 @@ class PublicationPipelineTests(unittest.TestCase):
                 code = main()
             self.assertEqual(code, 0)
 
+    def test_cli_version_and_missing_input_error(self) -> None:
+        from unittest.mock import patch
+
+        from rf_forecast.cli.revenue_forecast import main
+
+        with patch("sys.argv", ["revenue_forecast", "--version"]):
+            self.assertEqual(main(), 0)
+        with patch("sys.argv", ["revenue_forecast"]):
+            with self.assertRaises(SystemExit) as ctx:
+                main()
+            self.assertEqual(ctx.exception.code, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

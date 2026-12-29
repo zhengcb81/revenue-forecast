@@ -268,3 +268,126 @@ def test_public_narrative_validators_block_paths_and_tolerate_additive_coords_an
     resigned, raw = _resign(request, bundle, receipt)
     context = validate_narrative_response(request, resigned, raw).to_dict()
     assert context["evidence_spans"][0]["coordinates"]["section_label"] == "MD&A"
+
+
+def test_input_builders_accept_minimal_two_key_capture_and_still_reject_tampered_receipt() -> None:
+    from rf_forecast.engine.research.input_evidence import bind_parameter_evidence
+    from rf_forecast.engine.research.input_targets import build_management_target
+
+    minimal_capture = {
+        "captured_date": "2026-07-01",
+        "snapshot_sha256": "a" * 64,
+    }
+    minimal_source = {
+        "source_id": "filing",
+        "capture": dict(minimal_capture),
+    }
+    parameter = {
+        "parameter_id": "p_minimal",
+        "kind": "analyst_assumption",
+        "value": 0.1,
+        "unit": "ratio",
+        "period": "FY2026",
+        "definition": "minimal capture test parameter",
+        "dimension": "ratio",
+        "scenario": "base",
+        "rationale": "Minimal capture binding check",
+        "source_ids": [],
+        "claim_ids": [],
+    }
+    bound = bind_parameter_evidence(
+        parameter,
+        evidence_bindings=[
+            {
+                "role": "mechanism_direction",
+                "locator": "MD&A p.12",
+                "excerpt": "Management noted expanding enterprise volume.",
+            }
+        ],
+        source=minimal_source,
+        verified_by="tester",
+        verified_date="2026-07-01",
+    )
+    assert bound["claims"][0]["content_sha256"] == "a" * 64
+    assert "capture_receipt_sha256" not in bound["claims"][0]
+
+    # Tampered receipt_sha256 when present is still rejected.
+    tampered_source = {
+        "source_id": "filing",
+        "capture": {**minimal_capture, "receipt_sha256": "f" * 64},
+    }
+    with pytest.raises(ForecastInputError, match="capture receipt hash mismatch"):
+        bind_parameter_evidence(
+            parameter,
+            evidence_bindings=[
+                {
+                    "role": "mechanism_direction",
+                    "locator": "MD&A p.12",
+                    "excerpt": "Management noted expanding enterprise volume.",
+                }
+            ],
+            source=tampered_source,
+            verified_by="tester",
+            verified_date="2026-07-01",
+        )
+
+    # build_management_target accepts minimal 2-key capture without KeyError.
+    built = build_management_target(
+        "Management expects Q2 revenue of USD 40 million.",
+        target_id="t_minimal_capture",
+        metric_name="revenue",
+        metric_definition="recognized revenue",
+        source_id="filing",
+        locator="Release p.2",
+        excerpt="Management expects Q2 revenue of USD 40 million.",
+        verified_by="tester",
+        verified_date="2026-07-01",
+        raw_unit="USD million",
+        raw_currency="USD",
+        raw_scale="million",
+        period_label="Q2 FY2026",
+        measurement_basis="quarterly_period",
+        target_quarter="Q2",
+        rationale="Quarterly disclosure preserved verbatim.",
+        measurement_rationale="Single-quarter statement.",
+        perimeter_notes="Consolidated recognized revenue.",
+        raw_value=40.0,
+        source_capture=minimal_capture,
+    )
+    assert built["claims"][0]["content_sha256"] == "a" * 64
+    assert "capture_receipt_sha256" not in built["claims"][0]
+
+
+def test_catalog_source_ref_and_helper_readers_allow_additive_keys_and_no_micro_caps(tmp_path: Path) -> None:
+    from rf_forecast.catalog.report_catalog_calculations import source_references
+    from rf_forecast.catalog.report_catalog_rf_job_import import _source_ref
+
+    digest = "b" * 64
+    additive_ref = {
+        "schema_version": "2.0",
+        "document_id": f"urn:company-wiki:document:sha256:{digest}",
+        "source_id": f"urn:company-wiki:source:sha256:{digest}",
+        "content_sha256": digest,
+        "byte_size": 1024,
+        "mime_type": "application/pdf",
+        "cwp_additive_tag": "issuer-primary",
+    }
+    checked = _source_ref(additive_ref)
+    assert checked["cwp_additive_tag"] == "issuer-primary"
+
+    projected = source_references(
+        {"sources": [{"company_wiki_trace": {"source_ref": additive_ref}}]}
+    )
+    assert len(projected) == 1
+    assert projected[0]["content_sha256"] == digest
+
+    # Physical path keys and physical locator strings in SourceRef are still rejected.
+    leaked_ref = {**additive_ref, "local_path": "forbidden-location"}
+    with pytest.raises(CatalogError) as exc:
+        _source_ref(leaked_ref)
+    assert exc.value.code == "path_leak"
+
+    leaked_value_ref = {**additive_ref, "cwp_additive_tag": str(tmp_path / "secret.pdf")}
+    with pytest.raises(CatalogError) as exc_val:
+        _source_ref(leaked_value_ref)
+    assert exc_val.value.code == "path_leak"

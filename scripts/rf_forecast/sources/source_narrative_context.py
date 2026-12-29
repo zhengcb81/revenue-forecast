@@ -123,7 +123,7 @@ def _claim(
         raise ValueError(
             "narrative qualitative claim requires an explicit evidence role"
         )
-    return {
+    claim = {
         "claim_id": binding["claim_id"],
         "source_id": source["source_id"],
         "target_type": "parameter",
@@ -133,11 +133,13 @@ def _claim(
         "excerpt": excerpt,
         "excerpt_sha256": text_sha256(excerpt),
         "content_sha256": source["capture"]["snapshot_sha256"],
-        "capture_receipt_sha256": source["capture"]["receipt_sha256"],
         "verification_status": "opened_and_checked",
         "verified_by": verified_by,
         "verified_date": verified_date,
     }
+    if source["capture"].get("receipt_sha256") is not None:
+        claim["capture_receipt_sha256"] = source["capture"]["receipt_sha256"]
+    return claim
 
 
 def _binding_selection(binding: dict) -> tuple[str | None, int | None]:

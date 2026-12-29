@@ -103,7 +103,7 @@ class FilesystemCatalogRepository:
         assert isinstance(recovery, dict)
         if recovery.get("schema_version") == "rf-research-source-evidence/1":
             rows = recovery.get("sources")
-            need(isinstance(rows, list) and 2 <= len(rows) <= 16,
+            need(isinstance(rows, list) and len(rows) >= 2,
                  "registered multi-source evidence is invalid")
             assert isinstance(rows, list)
             selected_rows = [r for r in rows if isinstance(r, dict)
@@ -120,7 +120,7 @@ class FilesystemCatalogRepository:
             run = self.__root / "delivery" / run_id
             owned_unlinked_path(self.__root, run)
             observations = seal.get("input_observations")
-            need(isinstance(observations, list) and len(observations) <= 4096,
+            need(isinstance(observations, list),
                  "registered source observation manifest is invalid")
             assert isinstance(observations, list)
             relative = row.get("response_artifact")
@@ -143,4 +143,3 @@ class FilesystemCatalogRepository:
         # RF-G07: one generic source_evidence manifest binding only; no
         # hardcoded historical capture filenames are recovered here.
         return None
-        return body

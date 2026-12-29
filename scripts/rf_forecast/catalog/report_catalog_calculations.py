@@ -25,7 +25,7 @@ def source_references(result: dict) -> list[dict]:
     seen: set[tuple] = set()
     for source in result.get("sources", []):
         ref = source.get("company_wiki_trace", {}).get("source_ref")
-        if not isinstance(ref, dict) or set(ref) != SOURCE_REF_FIELDS:
+        if not isinstance(ref, dict) or not (SOURCE_REF_FIELDS <= set(ref)):
             continue
         if ref.get("schema_version") != "2.0" or not HEX64.fullmatch(str(ref.get("content_sha256"))):
             continue

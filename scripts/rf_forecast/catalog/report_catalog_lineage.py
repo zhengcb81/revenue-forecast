@@ -176,7 +176,7 @@ class Sources:
         ref = wiki.get("source_ref") if isinstance(wiki, dict) else None
         if isinstance(ref, dict):
             need(
-                set(ref) == SOURCE_REF_FIELDS
+                SOURCE_REF_FIELDS <= set(ref)
                 and ref.get("schema_version") == "2.0"
                 and SHA.fullmatch(str(ref.get("content_sha256")))
                 and type(ref.get("byte_size")) is int

@@ -384,6 +384,42 @@ class GrowthDriverTreeTests(unittest.TestCase):
         with self.assertRaisesRegex(ForecastInputError, "must use rationale_support"):
             run_forecast(data)
 
+    def test_formal_non_direct_segment_with_data_gap_driver_tree_validates_and_renders(self) -> None:
+        # Honest data_gap driver tree with rationale stays valid across run_forecast,
+        # validate_forecast_output, and render_markdown without an undocumented
+        # driver_tree_exclusion ceremony field.
+        from rf_forecast.reporting.revenue_report import render_markdown
+        from test_data_contract import finalize_contract
+        from test_recognition_bridge import add_parameter
+
+        data = forecast_document()
+        seg = data["segments"][0]
+        for scenario, mult in (("low", 0.9), ("base", 1.0), ("high", 1.1)):
+            vol_ids = [
+                add_parameter(data, f"vol_{scenario}_{y}", 10.0 * mult, y, scenario, dimension="quantity")
+                for y in data["forecast_years"]
+            ]
+            price_ids = [
+                add_parameter(data, f"prc_{scenario}_{y}", 11.0, y, scenario, dimension="revenue_per_unit")
+                for y in data["forecast_years"]
+            ]
+            seg["scenarios"][scenario] = {
+                "model": "unit_sales",
+                "driver_parameter_ids": {"units": vol_ids, "unit_revenue": price_ids},
+                "rationale": f"{scenario} unit sales path",
+            }
+        finalize_contract(data)
+        data["growth_driver_tree"] = {
+            "status": "data_gap",
+            "drivers": [],
+            "rationale": "Causal driver evidence is not yet sufficient.",
+        }
+        result = run_forecast(data)
+        validate_forecast_output(result, data)
+        markdown = render_markdown(result)
+        self.assertIn("尚未形成可审计驱动树", markdown)
+        self.assertTrue(any(gap.startswith("growth_driver_tree:") for gap in result["data_gaps"]))
+
 
 if __name__ == "__main__":
     unittest.main()

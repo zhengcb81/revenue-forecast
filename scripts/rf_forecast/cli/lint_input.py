@@ -31,7 +31,7 @@ from typing import Any
 from rf_forecast.cli import fix_hashes
 from rf_forecast.contracts.constants import SOURCE_RANKS
 from rf_forecast.contracts.schema_fields import (  # ZR-702: single source of truth (REV-01/03)
-    CAPTURE_KNOWN,
+    CAPTURE_KNOWN as CAPTURE_KNOWN,
     CAPTURE_REQUIRED,
     CLAIM_REQUIRED,
     PARAMETER_REQUIRED,
@@ -40,7 +40,9 @@ from rf_forecast.contracts.schema_fields import (  # ZR-702: single source of tr
 from rf_forecast.contracts.evidence import ForecastInputError
 from rf_forecast.engine.research.revenue_basis import parse_revenue_basis
 
-ADVISORY_CATEGORIES = frozenset({"conclusion-facts", "sensitivity-propagation"})
+ADVISORY_CATEGORIES = frozenset(
+    {"conclusion-facts", "sensitivity-propagation", "research-coverage-gaps"}
+)
 
 
 def _finding(category: str, path: str, message: str) -> dict[str, str]:
@@ -90,14 +92,13 @@ def _check_capture_shape(data: dict[str, Any]) -> list[dict[str, str]]:
             )
             continue
         missing = sorted(set(CAPTURE_REQUIRED) - set(capture))
-        unexpected = sorted(set(capture) - set(CAPTURE_KNOWN))
-        if missing or unexpected:
+        if missing:
             findings.append(
                 _finding(
                     "capture_shape",
                     f"sources.{sid}.capture",
-                    f"source {sid} capture shape mismatch; "
-                    f"missing={missing} unexpected={unexpected}",
+                    f"source {sid} capture missing required fields; "
+                    f"missing={missing}",
                 )
             )
     return findings
@@ -127,7 +128,13 @@ def _check_parameter_shape(parameters: list[Any]) -> list[dict[str, str]]:
         if not isinstance(parameter, dict):
             continue
         pid = parameter.get("parameter_id", "<unknown>")
+        kind = parameter.get("kind")
         for key in PARAMETER_REQUIRED:
+            # Align with contracts.document.validate_parameters: source_ids
+            # defaults to [] on assumptions/derived_facts and is only required
+            # on reported_fact / management_guidance.
+            if key == "source_ids" and kind not in {"reported_fact", "management_guidance"}:
+                continue
             if key not in parameter:
                 findings.append(
                     _finding(
@@ -618,9 +625,10 @@ def _check_aggregates(data: dict[str, Any]) -> list[dict[str, str]]:
         if len(dims) < 9:
             findings.append(
                 _finding(
-                    "aggregate",
+                    "research-coverage-gaps",
                     "research_coverage",
-                    f"research_coverage has {len(dims)} dimensions, expected at least 9",
+                    f"research_coverage has {len(dims)} dimensions; missing core dimensions "
+                    "will be recorded as not_checked data gaps",
                 )
             )
         if len(dims) != len(set(dims)):

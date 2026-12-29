@@ -171,11 +171,12 @@ def bind_parameter_evidence(
             "excerpt": excerpt,
             "excerpt_sha256": text_sha256(excerpt),
             "content_sha256": content_sha,
-            "capture_receipt_sha256": receipt_sha,
             "verification_status": "opened_and_checked",
             "verified_by": verified_by,
             "verified_date": verified_date,
         }
+        if receipt_sha is not None:
+            claim["capture_receipt_sha256"] = receipt_sha
         if has_value:
             claim["extracted_value"] = extracted_value
             for field in ("unit", "period"):
@@ -250,12 +251,14 @@ def _validated_capture(source: dict[str, Any]) -> dict[str, Any]:
         isinstance(snapshot, str) and re.fullmatch(r"[0-9a-f]{64}", snapshot) is not None,
         "capture snapshot_sha256 must be lowercase SHA-256",
     )
-    payload = {k: v for k, v in capture.items() if k != "receipt_sha256"}
-    require(
-        capture.get("receipt_sha256") == canonical_sha256(payload),
-        "capture receipt hash mismatch: cannot bind evidence to an unverified capture",
-    )
-    return {"snapshot_sha256": snapshot, "receipt_sha256": capture["receipt_sha256"]}
+    receipt_sha = capture.get("receipt_sha256")
+    if receipt_sha is not None:
+        payload = {k: v for k, v in capture.items() if k != "receipt_sha256"}
+        require(
+            receipt_sha == canonical_sha256(payload),
+            "capture receipt hash mismatch: cannot bind evidence to an unverified capture",
+        )
+    return {"snapshot_sha256": snapshot, "receipt_sha256": receipt_sha}
 
 
 def _canonical_bytes(value: Any) -> bytes:

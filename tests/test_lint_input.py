@@ -81,11 +81,80 @@ class LintTests(unittest.TestCase):
             findings,
         )
 
-    def test_detects_capture_field_shape(self) -> None:
+    def test_additive_capture_metadata_key_passes_lint(self) -> None:
+        # Open-key capture contract (Wave D3): additive keys on capture are
+        # tolerated cleanly; only missing required fields or non-object captures fail.
         data = copy.deepcopy(self.base)
-        data["sources"][0]["capture"]["bogus_key"] = "x"
+        data["sources"][0]["capture"]["additive_metadata"] = "x"
+        from rf_forecast.cli import fix_hashes
+
+        fix_hashes.apply_hash_fixes(data)
+        self.assertEqual(lint_input.lint(data), [])
+
+    def test_detects_non_object_capture(self) -> None:
+        data = copy.deepcopy(self.base)
+        data["sources"][0]["capture"] = "not-an-object"
         findings = lint_input.lint(data)
         self.assertTrue(any(f["category"] == "capture_shape" for f in findings), findings)
+
+    def test_fewer_than_nine_research_dimensions_is_advisory_not_blocking(self) -> None:
+        # RF-G13 alignment: < 9 dimensions is an advisory gap, never a blocking error;
+        # duplicate dimension names remain blocking.
+        data = copy.deepcopy(self.base)
+        data["research_coverage"] = data["research_coverage"][:4]
+        findings = lint_input.lint(data)
+        self.assertTrue(
+            any(f["category"] == "research-coverage-gaps" and f["severity"] == "advisory" for f in findings),
+            findings,
+        )
+        blocking = [f for f in findings if f["category"] not in lint_input.ADVISORY_CATEGORIES]
+        self.assertEqual(blocking, [])
+
+        dup = copy.deepcopy(self.base)
+        dup["research_coverage"].append(copy.deepcopy(dup["research_coverage"][0]))
+        dup_findings = lint_input.lint(dup)
+        self.assertTrue(
+            any(f["category"] == "aggregate" and "duplicate" in f["message"] for f in dup_findings),
+            dup_findings,
+        )
+
+    def test_assumption_and_derived_parameters_allow_omitted_source_ids(self) -> None:
+        # Align with contracts.document.validate_parameters: source_ids defaults
+        # to [] on assumptions/derived_facts, while reported_fact/management_guidance
+        # still require source_ids.
+        data = copy.deepcopy(self.base)
+        data["parameters"].append(
+            {
+                "parameter_id": "unsourced_assumption",
+                "kind": "analyst_assumption",
+                "value": 0.1,
+                "unit": "ratio",
+                "period": "FY2026",
+                "definition": "assumption without explicit source_ids key",
+                "rationale": "sensitivity context",
+            }
+        )
+        data["parameters"].append(
+            {
+                "parameter_id": "derived_no_sources",
+                "kind": "derived_fact",
+                "value": 100.0,
+                "unit": "USD million",
+                "period": "FY2025",
+                "definition": "derived fact without source_ids key",
+                "formula": "x0",
+                "input_parameter_ids": ["segment_a_base"],
+            }
+        )
+        self.assertEqual(lint_input.lint(data), [])
+
+        missing_fact = copy.deepcopy(self.base)
+        del missing_fact["parameters"][0]["source_ids"]
+        findings = lint_input.lint(missing_fact)
+        self.assertTrue(
+            any(f["category"] == "parameter_shape" and "source_ids" in f["message"] for f in findings),
+            findings,
+        )
 
     def test_detects_missing_capture_key(self) -> None:
         data = copy.deepcopy(self.base)
@@ -169,6 +238,13 @@ class LintCliTests(unittest.TestCase):
         result = self._run(self._write(data))
         self.assertEqual(result.returncode, 2)
         self.assertIn("ghost_source", result.stdout + result.stderr)
+
+    def test_fewer_than_nine_research_dimensions_cli_exits_0(self) -> None:
+        data = copy.deepcopy(self.base)
+        data["research_coverage"] = data["research_coverage"][:4]
+        result = self._run(self._write(data))
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("[advisory/research-coverage-gaps]", result.stdout + result.stderr)
 
     def test_conclusion_digit_without_claim_warns(self) -> None:
         # FG-06: advisory heuristic warns with [advisory/conclusion-facts] and exits 0 (never blocks).

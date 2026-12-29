@@ -158,7 +158,7 @@ def validate_source_evidence(
           and result.get("external_attestation") is False,
           "actual source validation output differs from native sources or code root")
     rows = _sequence(manifest.get("sources"), "source evidence count is outside its bound")
-    _need(isinstance(rows, list) and 2 <= len(rows) <= 16,
+    _need(isinstance(rows, list) and len(rows) >= 2,
           "source evidence count is outside its bound")
     indexed = {}
     for value in rows:

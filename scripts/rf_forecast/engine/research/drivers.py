@@ -357,12 +357,12 @@ def _validate_growth_driver_record(
             f"{driver_id}.{field} is required",
         )
     causal_chain = validated_string_list(
-        driver.get("causal_chain"), f"{driver_id}.causal_chain", 2, 8
+        driver.get("causal_chain"), f"{driver_id}.causal_chain", 2
     )
     leading_indicators = validated_string_list(
-        driver.get("leading_indicators"), f"{driver_id}.leading_indicators", 1, 8
+        driver.get("leading_indicators"), f"{driver_id}.leading_indicators", 1
     )
-    falsifiers = validated_string_list(driver.get("falsifiers"), f"{driver_id}.falsifiers", 1, 8)
+    falsifiers = validated_string_list(driver.get("falsifiers"), f"{driver_id}.falsifiers", 1)
     attributed_segments, normalized_attribution = _validate_growth_driver_attribution(
         driver_id,
         driver.get("segment_attribution"),

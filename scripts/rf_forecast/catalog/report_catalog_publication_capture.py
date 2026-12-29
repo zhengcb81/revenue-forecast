@@ -132,7 +132,7 @@ def frozen_capture_input(
 def capture_entrypoint_index(command: Any, script: Path) -> int:
     require_publication(
         isinstance(command, list)
-        and 2 <= len(command) <= 32
+        and len(command) >= 2
         and all(isinstance(x, str) and "\x00" not in x for x in command)
         and Path(command[0]).name.lower()
         in {"python", "python.exe", "python3", "python3.exe"},
