@@ -544,10 +544,15 @@ def validate_management_target_coverage(
             "management_target",
             target_id,
             target_id,
-            "exact_value",
+            None if raw_value_kind == "qualitative_range" else "exact_value",
         )
         source_ids = []
         for linked in linked_claims:
+            if raw_value_kind == "qualitative_range":
+                require(
+                    linked.get("support_type") in {"exact_value", "rationale_support"},
+                    f"claim {linked['claim_id']} must use exact_value or rationale_support",
+                )
             if raw_value is None:
                 # Qualitative labels and numeric ranges bind the verbatim
                 # statement; no single numeric value exists to compare.
@@ -556,6 +561,7 @@ def validate_management_target_coverage(
                     f"non-numeric management target claim cannot carry extracted_value: {target_id}",
                 )
                 if raw_value_kind != "numeric_range":
+                    source_ids.append(linked["source_id"])
                     continue
             else:
                 extracted = finite_number(

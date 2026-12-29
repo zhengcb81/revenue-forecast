@@ -78,3 +78,70 @@ def test_fg25_global_iso4217_currencies_supported(code: str):
     assert same_money_currency(code, "USD") is False
     rec = convert_input_quantity(1.5, input_unit=f"{code.lower()}_billion", engine_unit=f"{code.lower()}_million")
     assert rec["engine_value"] == pytest.approx(1500.0)
+
+
+def test_fg26_qualitative_range_target_accepts_rationale_support_and_preserves_source_ids():
+    from rf_forecast.engine.revenue_core import text_sha256
+    from rf_forecast.reporting.forecast_application import run_forecast
+    from rf_forecast.reporting.revenue_report import validate_published_forecast
+    from test_recognition_bridge import forecast_document
+
+    data = forecast_document()
+    excerpt = "Management targets mid- to high-single-digit system sales CAGR over 2026-2028."
+    data["evidence_claims"].append(
+        {
+            "claim_id": "claim_qual_tgt",
+            "source_id": "filing",
+            "target_type": "management_target",
+            "target_id": "qual_sys_sales_cagr",
+            "support_type": "rationale_support",
+            "locator": "Investor Day press release",
+            "excerpt": excerpt,
+            "excerpt_sha256": text_sha256(excerpt),
+            "content_sha256": "a" * 64,
+            "verification_status": "opened_and_checked",
+            "verified_by": "fg26-test",
+            "verified_date": data["as_of_date"],
+            "capture_receipt_sha256": data["sources"][0]["capture"]["receipt_sha256"],
+        }
+    )
+    data["management_targets"] = [
+        {
+            "target_id": "qual_sys_sales_cagr",
+            "statement": excerpt,
+            "metric_name": "system sales CAGR",
+            "metric_definition": "constant-currency system sales CAGR (Company + Franchisees)",
+            "target_period": "FY2026-FY2028",
+            "raw_value_kind": "qualitative_range",
+            "raw_label": "mid- to high-single-digit",
+            "raw_target_value": None,
+            "raw_unit": "qualitative growth range",
+            "raw_currency": "dimensionless",
+            "raw_scale": "ratio",
+            "measurement_basis": "ambiguous",
+            "measurement_periods": [],
+            "measurement_rationale": "Qualitative and perimeter-mismatched.",
+            "materiality": "material",
+            "commitment_strength": "goal",
+            "scope": {"type": "custom", "name": "System sales"},
+            "perimeter_status": "mismatch",
+            "perimeter_notes": "System sales include franchisee retail sales.",
+            "comparison": "approximately",
+            "comparison_value": None,
+            "comparison_currency": None,
+            "comparison_scale": None,
+            "normalization_rationale": "Unmodeled perimeter mismatch.",
+            "treatment": "unmodeled_data_gap",
+            "unmodeled_reason": "qualitative_and_perimeter_mismatch",
+            "mapped_parameter_ids": [],
+            "mapped_scenarios": [],
+            "claim_ids": ["claim_qual_tgt"],
+            "rationale": "Recorded honestly as an unmodeled qualitative gap.",
+        }
+    ]
+    data["management_communication_coverage"][0]["material_revenue_target_ids"] = ["qual_sys_sales_cagr"]
+    result = run_forecast(data)
+    validate_published_forecast(result, data)
+    tgt = result["management_target_coverage"]["targets"][0]
+    assert tgt["source_ids"] == ["filing"]
+    assert tgt["treatment"] == "unmodeled_data_gap"
