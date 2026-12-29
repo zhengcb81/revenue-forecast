@@ -162,8 +162,10 @@ For regulatory filings, use the standalone **`filing-fetch`** skill through
 `scripts/source_preparation.py`. The default filing route is SourceRef v2
 (filing-fetch subprocess in pathless SourceRef form →
 company-wiki verified raw open → RevenueSourceRecord + reuse receipt).  The
-verified open needs the explicit company-wiki catalog config; a missing or
-unavailable config is a named failure before any outbound call.  The old
+verified open uses company-wiki's `source_catalog.yaml` — pass it explicitly via
+`--company-wiki-catalog-config`, set `RF_CWP_CATALOG_CONFIG`, or omit the flag to
+auto-resolve from `filing-fetch/config/company_wiki.json`; a missing or
+unavailable config is still a named failure before any outbound call.  The old
 derived-body reader survives only as an isolated historical offline-fixture
 helper and is never reachable from this entry.
 
@@ -175,13 +177,13 @@ including prior unknown usage; missing capability, credentials, entitlement or
 budget remains an honest gap. Normal platform security review still applies.
 
 ```powershell
-# Schema 2.0 reuse-only; local metadata reconciliation may run, never downloads:
+# Schema 2.0 reuse-only; catalog config auto-resolves from filing-fetch/config/company_wiki.json (or override via --company-wiki-catalog-config):
 echo '{"schema_version":"2.0","company_query":"AMD","document_kind":"annual_report","fiscal_year":2025,"as_of_date":"2026-07-18","filing_intent":"reuse_only"}' `
-  | python scripts/source_preparation.py --company-wiki-catalog-config <wiki>/config/source_catalog.yaml
+  | python scripts/source_preparation.py
 
 # The same task's bounded missing-source acquisition (example limits, not a new budget):
 echo '{"schema_version":"2.0","company_query":"AMD","document_kind":"annual_report","fiscal_year":2025,"as_of_date":"2026-07-18","filing_intent":"fetch_if_missing","acquisition_limits":{"max_bytes":5000000,"timeout_seconds":60,"max_cost_usd":"0.00"}}' `
-  | python scripts/source_preparation.py --company-wiki-catalog-config <wiki>/config/source_catalog.yaml
+  | python scripts/source_preparation.py
 ```
 
 Schema 2.0's `filing_intent` is the single acquisition decision. Legacy 1.1/1.2

@@ -23,6 +23,7 @@ from rf_forecast.contracts.evidence import (
 from rf_forecast.engine.forecast.calc import (
     resolve_optional_series,
     calculate_cagr,
+    decimal_number,
     opening_base_bridge,
     parameter_values,
     resolve_driver_series,
@@ -491,8 +492,20 @@ def calculate_company_forecast(
         ]
         # Increment denominators use the reported opening total. The residual
         # reconciles that denominator only; it adds no annual forecast revenue.
-        adjustment_increment = (adjustment_totals[-1] - base_adjustment_total
-                                + opening["reconciliation_difference"])
+        raw_adjustment_increment = (
+            adjustment_totals[-1]
+            - base_adjustment_total
+            + opening["reconciliation_difference"]
+        )
+        dec_adjustment_increment = (
+            decimal_number(adjustment_totals[-1])
+            - decimal_number(base_adjustment_total)
+            + decimal_number(opening["reconciliation_difference"])
+        )
+        adjustment_increment = (
+            0.0 if raw_adjustment_increment == 0.0 or dec_adjustment_increment == 0
+            else raw_adjustment_increment
+        )
         contribution_sum = (
             sum(item["terminal_incremental_revenue"] for item in segment_contributions)
             + adjustment_increment

@@ -26,6 +26,7 @@ from rf_forecast.contracts.evidence import (
 from rf_forecast.engine.forecast.calc import (
     base_forecast_parameter_ids,
     base_segment_parameter_ids,
+    decimal_number,
 )
 
 
@@ -643,6 +644,12 @@ def calculate_growth_driver_analysis(
     )
     adjustments = float(base_contribution["adjustments"])
     company_total = float(base_contribution["total"])
+    raw_difference = attributed + adjustments - company_total
+    dec_difference = (
+        decimal_number(attributed)
+        + decimal_number(adjustments)
+        - decimal_number(company_total)
+    )
     return {
         "status": "modeled",
         "top_drivers": top_drivers,
@@ -654,6 +661,8 @@ def calculate_growth_driver_analysis(
             "segment_increment_total": segment_total,
             "unattributed_company_adjustments": adjustments,
             "company_increment_total": company_total,
-            "difference": attributed + adjustments - company_total,
+            "difference": (
+                0.0 if raw_difference == 0.0 or dec_difference == 0 else raw_difference
+            ),
         },
     }

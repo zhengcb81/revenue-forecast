@@ -108,3 +108,34 @@ def test_outside_input_tolerance_and_forged_increment_residual_are_rejected():
     forged.pop("result_sha256", None)
     with pytest.raises(ForecastInputError, match="opening base bridge incremental"):
         validate_published_forecast(forged, data)
+
+
+def test_exact_decimal_opening_base_has_zero_reconciliation_dust():
+    """FG-14: binary float ULP noise (e.g. 6018.9+1599.4+874.3+1572.1 - 10064.7)
+    must not create a phantom opening_base_bridge or -1.8e-12 adjustment."""
+    data = forecast_document()
+    by_id = {p["parameter_id"]: p for p in data["parameters"]}
+    seg_a_base = data["segments"][0]["base_revenue_parameter_id"]
+    seg_b_base = data["segments"][1]["base_revenue_parameter_id"]
+    seg_c_base = add_parameter(data, "base_c", 874.3, 2025, "all")
+    seg_d_base = add_parameter(data, "base_d", 1572.1, 2025, "all")
+    by_id[seg_a_base]["value"] = 6018.9
+    by_id[seg_b_base]["value"] = 1599.4
+    by_id[data["reported_total_revenue_parameter_id"]]["value"] = 10064.7
+    data["historical_revenue"][-1]["value"] = 10064.7
+    for label, base_pid in (("Segment C", seg_c_base), ("Segment D", seg_d_base)):
+        rev_ids = _series(
+            data, f"rev_{base_pid}", {"low": [1000, 1100], "base": [1200, 1300], "high": [1400, 1500]}, "revenue"
+        )
+        seg = copy.deepcopy(data["segments"][0])
+        seg["name"] = label
+        seg["base_revenue_parameter_id"] = base_pid
+        for sc in ("low", "base", "high"):
+            seg["scenarios"][sc]["driver_parameter_ids"] = {"revenue": rev_ids[sc]}
+        data["segments"].append(seg)
+    data = finalize_contract(data)
+    result = run_forecast(data)
+    assert "opening_base_bridge" not in result
+    for sc in ("low", "base", "high"):
+        assert result["consolidated_forecast"][sc]["incremental_contribution"]["adjustments"] == 0.0
+    validate_published_forecast(result, data)

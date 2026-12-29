@@ -34,13 +34,16 @@ from rf_forecast.common.runtime_layout import legacy_script, runtime_directory, 
 from rf_forecast.common.settings import (
     DEFAULT_FILING_TIMEOUT_SECONDS,
     DEFAULT_NARRATIVE_TIMEOUT_SECONDS,
+    ENV_CWP_CATALOG_CONFIG,
     ENV_FILING_TIMEOUT_SECONDS,
     RFSettings,
     SettingsError,
+    parse_optional_path,
     parse_strict_float,
 )
 import math
 import os
+import re
 import subprocess
 import sys
 import time
@@ -53,7 +56,7 @@ from rf_forecast.sources import company_wiki_source  # noqa: E402
 from rf_forecast.sources.filing_upstream_cause import failure_observation, parse_error_document, safe_failure_message, validated_source_failure_reason  # noqa: E402
 from rf_forecast.observability.rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observed_entry  # noqa: E402
 from rf_forecast.observability.rf_local_diagnostics import redact_text  # noqa: E402
-from rf_forecast.sources.filing_fetch_client import select_filing  # noqa: E402
+from rf_forecast.sources.filing_fetch_client import load_filing_fetch_root, select_filing  # noqa: E402
 from rf_forecast.sources.source_period_semantics import valid_fiscal_year  # noqa: E402
 
 def _resolve_timeout_seconds(timeout_seconds: float | None) -> float:
@@ -129,21 +132,156 @@ def _revenue_source_type(handle: dict) -> str:
     return _SOURCE_TYPE_BY_KIND[kind]
 
 
-def _catalog_config_for_reader(catalog_config: Path | None, *, external: bool = False) -> Path:
-    """Resolve the required catalog config; named failure before outbound."""
-    if not isinstance(catalog_config, Path):
-        raise RuntimeError("SourceRef v2 requires company_wiki_catalog_config")
-    if external:
-        if not catalog_config.is_absolute():
-            raise RuntimeError("reader config handle must be absolute")
-        return catalog_config
+def _expand_bridge_tokens(configured: str, *, skill_root: Path) -> str | None:
+    """Expand ${USER_PROFILE} and ${SKILL_ROOT} tokens used in bridge configs."""
+    profile = os.environ.get("USERPROFILE")
+    if not profile:
+        try:
+            profile = str(Path.home())
+        except RuntimeError:
+            return None
+
+    def _replace(match: re.Match[str]) -> str:
+        return str(skill_root) if match.group(1) == "SKILL_ROOT" else profile
+
+    expanded = re.sub(r"\$\{(SKILL_ROOT|USER_PROFILE)\}", _replace, configured)
+    return None if "${" in expanded else expanded
+
+
+def _validate_company_wiki_config_role(company_wiki_config: Path | None) -> None:
+    if company_wiki_config is None:
+        return
+    if company_wiki_config.suffix.lower() in {".yaml", ".yml"}:
+        raise RuntimeError(
+            "--company-wiki-config expects filing-fetch's JSON bridge config "
+            "(company_wiki.json), not a YAML catalog file; pass source_catalog.yaml "
+            "via --company-wiki-catalog-config"
+        )
+
+
+def _validate_catalog_config_role(resolved: Path) -> None:
+    if resolved.suffix.lower() != ".json":
+        return
     try:
-        resolved = catalog_config.expanduser().resolve(strict=True)
+        payload = json.loads(resolved.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    if isinstance(payload, dict) and "company_wiki_root" in payload:
+        raise RuntimeError(
+            "--company-wiki-catalog-config expects company-wiki's source_catalog.yaml, "
+            "not filing-fetch's company_wiki.json (pass company_wiki.json via "
+            "--company-wiki-config or omit both to auto-resolve)"
+        )
+
+
+def _catalog_config_from_bridge_json(bridge_path: Path, *, skill_root: Path) -> Path | None:
+    """Derive <company_wiki_root>/config/source_catalog.yaml from company_wiki.json."""
+    try:
+        resolved_bridge = bridge_path.expanduser().resolve(strict=True)
+    except OSError:
+        return None
+    if not resolved_bridge.is_file():
+        return None
+    try:
+        payload = json.loads(resolved_bridge.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    candidate: Path | None = None
+    explicit_catalog = payload.get("catalog_config")
+    wiki_root = payload.get("company_wiki_root")
+    if isinstance(explicit_catalog, str) and explicit_catalog.strip():
+        expanded = _expand_bridge_tokens(explicit_catalog.strip(), skill_root=skill_root)
+        if expanded is not None:
+            candidate = Path(expanded).expanduser()
+    elif isinstance(wiki_root, str) and wiki_root.strip():
+        expanded = _expand_bridge_tokens(wiki_root.strip(), skill_root=skill_root)
+        if expanded is not None:
+            candidate = Path(expanded).expanduser() / "config" / "source_catalog.yaml"
+    if candidate is None:
+        return None
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError:
+        return None
+    return resolved if resolved.is_file() else None
+
+
+def resolve_catalog_config(
+    catalog_config: Path | None = None,
+    *,
+    company_wiki_config: Path | None = None,
+    filing_fetch_root: Path | None = None,
+    external: bool = False,
+) -> Path:
+    """Resolve company-wiki's source_catalog.yaml from explicit config chain.
+
+    Resolution order (zero implicit sibling-directory guessing):
+    1. Explicit ``catalog_config`` argument.
+    2. ``RF_CWP_CATALOG_CONFIG`` environment variable (when non-empty).
+    3. Explicit ``company_wiki_config`` JSON bridge (``company_wiki_root`` / ``catalog_config``).
+    4. Configured ``filing_fetch_root`` -> ``config/company_wiki.json`` bridge.
+    """
+    _validate_company_wiki_config_role(company_wiki_config)
+    selected = catalog_config
+    if selected is None and not external:
+        raw_env = os.environ.get(ENV_CWP_CATALOG_CONFIG)
+        if raw_env is not None and raw_env != "":
+            try:
+                selected = parse_optional_path(raw_env, name=ENV_CWP_CATALOG_CONFIG)
+            except SettingsError as exc:
+                raise RuntimeError(f"invalid {ENV_CWP_CATALOG_CONFIG}: {exc}") from exc
+        elif company_wiki_config is not None:
+            selected = _catalog_config_from_bridge_json(
+                company_wiki_config, skill_root=company_wiki_config.parent.parent,
+            )
+        else:
+            ff_root: Path | None = filing_fetch_root
+            if ff_root is None:
+                try:
+                    ff_root = load_filing_fetch_root()
+                except (RuntimeError, OSError):
+                    ff_root = None
+            if ff_root is not None:
+                selected = _catalog_config_from_bridge_json(
+                    ff_root / "config" / "company_wiki.json", skill_root=ff_root,
+                )
+    if not isinstance(selected, Path):
+        raise RuntimeError(
+            "SourceRef v2 requires company_wiki_catalog_config "
+            "(pass --company-wiki-catalog-config <source_catalog.yaml>, "
+            "set RF_CWP_CATALOG_CONFIG, or configure company_wiki_root in "
+            "filing-fetch/config/company_wiki.json)"
+        )
+    if external:
+        if not selected.is_absolute():
+            raise RuntimeError("reader config handle must be absolute")
+        return selected
+    try:
+        resolved = selected.expanduser().resolve(strict=True)
     except OSError as exc:
         raise RuntimeError("company-wiki catalog config is unavailable") from exc
     if not resolved.is_file():
         raise RuntimeError("company-wiki catalog config must be a file")
+    _validate_catalog_config_role(resolved)
     return resolved
+
+
+def _catalog_config_for_reader(
+    catalog_config: Path | None,
+    *,
+    company_wiki_config: Path | None = None,
+    filing_fetch_root: Path | None = None,
+    external: bool = False,
+) -> Path:
+    """Resolve the required catalog config; named failure before outbound."""
+    return resolve_catalog_config(
+        catalog_config,
+        company_wiki_config=company_wiki_config,
+        filing_fetch_root=filing_fetch_root,
+        external=external,
+    )
 
 
 def _filing_fetch_command(
@@ -417,7 +555,7 @@ def _registered_manifest_constraints(candidate: dict, manifest: dict) -> None:
 
 
 def prepare_registered_source_result(
-    candidate: dict, *, as_of_date: str, company_wiki_catalog_config: Path,
+    candidate: dict, *, as_of_date: str, company_wiki_catalog_config: Path | None = None,
     timeout_seconds: float = DEFAULT_NARRATIVE_TIMEOUT_SECONDS, source_reader_receipt_version: str = "2.1",
     source_reader_command: tuple[str, ...] | None = None,
     reverify_bytes: bool = False,
@@ -472,7 +610,12 @@ def prepare_source_result(
     )
     if source_reader_command is not None:
         reader_options["reader_command"] = source_reader_command
-    catalog_config = _catalog_config_for_reader(company_wiki_catalog_config, external=source_reader_command is not None)
+    catalog_config = _catalog_config_for_reader(
+        company_wiki_catalog_config,
+        company_wiki_config=company_wiki_config,
+        filing_fetch_root=filing_fetch_root,
+        external=source_reader_command is not None,
+    )
     command = _filing_fetch_command(
         python,
         filing_fetch_root=filing_fetch_root,
@@ -555,7 +698,12 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
         help="compatibility no-op: SourceRef v2 is the only default; "
         "the legacy normalized-body reader is no longer reachable",
     )
-    parser.add_argument("--company-wiki-catalog-config", type=Path, default=None)
+    parser.add_argument(
+        "--company-wiki-catalog-config",
+        type=Path,
+        default=None,
+        help="path to company-wiki source_catalog.yaml (auto-resolved from RF_CWP_CATALOG_CONFIG or filing-fetch/config/company_wiki.json when omitted)",
+    )
     parser.add_argument("--source-reader-receipt-version", choices=("2.1", "2.2"), default="2.1",
                         help="declared producer receipt capability; 2.2 explicitly requests availability evidence")
     parser.add_argument(
@@ -576,7 +724,7 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
         "--company-wiki-config",
         type=Path,
         default=None,
-        help="override company-wiki config for the chain (E2E)",
+        help="override filing-fetch's company_wiki.json bridge config (JSON, not source_catalog.yaml)",
     )
     parser.add_argument(
         "--filing-fetch-root",

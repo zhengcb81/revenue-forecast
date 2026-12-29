@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from decimal import Decimal
 import math
 from collections import defaultdict
 from typing import Any, Iterable
@@ -270,6 +271,11 @@ def refresh_derived_descendants(
     return sorted(affected)
 
 
+def decimal_number(value: float) -> Decimal:
+    """Convert a finite JSON/float value to exact base-10 Decimal without binary ULP noise."""
+    return Decimal(str(float(value)))
+
+
 def opening_base_bridge(
     data: dict[str, Any], parameter_index: dict[str, dict[str, Any]]
 ) -> dict[str, Any]:
@@ -277,11 +283,34 @@ def opening_base_bridge(
     total_id = data["reported_total_revenue_parameter_id"]
     adjustment_ids = data.get("base_adjustment_parameter_ids", [])
     reported = float(parameter_index[total_id]["value"])
-    segment_total = sum(float(parameter_index[s["base_revenue_parameter_id"]]["value"])
-                        for s in data["segments"])
-    adjustment_total = sum(parameter_values(parameter_index, adjustment_ids))
+    segment_values = [
+        float(parameter_index[s["base_revenue_parameter_id"]]["value"])
+        for s in data["segments"]
+    ]
+    adjustment_values = list(parameter_values(parameter_index, adjustment_ids))
+    raw_segment_total = sum(segment_values)
+    raw_adjustment_total = sum(adjustment_values)
+    raw_difference = raw_segment_total + raw_adjustment_total - reported
+
+    reported_dec = decimal_number(reported)
+    segment_dec = sum((decimal_number(value) for value in segment_values), Decimal("0"))
+    adjustment_dec = sum((decimal_number(value) for value in adjustment_values), Decimal("0"))
+    dec_difference = segment_dec + adjustment_dec - reported_dec
+
+    if raw_difference == 0.0:
+        segment_total = raw_segment_total
+        adjustment_total = raw_adjustment_total
+        difference = 0.0
+    elif dec_difference == 0:
+        segment_total = 0.0 if segment_dec == 0 else float(segment_dec)
+        adjustment_total = 0.0 if adjustment_dec == 0 else float(adjustment_dec)
+        difference = 0.0
+    else:
+        segment_total = raw_segment_total
+        adjustment_total = raw_adjustment_total
+        difference = raw_difference
+
     tolerance = finite_number(data.get("reconciliation_tolerance", 1e-6), "reconciliation_tolerance")
-    difference = segment_total + adjustment_total - reported
     require(tolerance >= 0 and abs(difference) <= max(1.0, abs(reported)) * tolerance,
             "opening base bridge does not reconcile within input tolerance")
     return {"reported_total_revenue_parameter_id": total_id,

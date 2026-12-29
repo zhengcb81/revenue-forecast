@@ -175,17 +175,87 @@ def test_legacy_reader_tripwire_and_forwarding(monkeypatch, tmp_path):
     assert again == first
 
 
-def test_missing_catalog_config_fails_named_before_outbound(monkeypatch):
-    """A missing company_wiki_catalog_config is a named failure raised BEFORE
-    any outbound subprocess/network/download may happen."""
+def test_missing_catalog_config_fails_named_before_outbound(monkeypatch, tmp_path):
+    """A missing company_wiki_catalog_config (with no explicit env/bridge config)
+    is a named failure raised BEFORE any outbound subprocess/network/download."""
+    monkeypatch.delenv("RF_CWP_CATALOG_CONFIG", raising=False)
 
     def fake_run(*args, **kwargs):  # noqa: ARG001
         raise AssertionError("subprocess spawned despite missing config")
 
     monkeypatch.setattr(sp.subprocess, "run", fake_run)
     with pytest.raises(RuntimeError, match="company_wiki_catalog_config"):
-        sp.prepare_source(REQUEST)
-    assert True
+        sp.prepare_source(REQUEST, filing_fetch_root=tmp_path / "unconfigured-ff")
+
+
+def test_auto_resolves_catalog_config_from_env_and_bridge_configs(monkeypatch, tmp_path):
+    """FG-13: catalog config auto-resolves from RF_CWP_CATALOG_CONFIG, explicit
+    company_wiki_config JSON, or filing_fetch_root/config/company_wiki.json."""
+    _tripwire_legacy(monkeypatch)
+    captured = _patch_v2_read(monkeypatch)
+
+    def fake_run(command, **kwargs):  # noqa: ARG001
+        return subprocess.CompletedProcess(
+            command, 0, stdout=json.dumps(_v2_handle()), stderr="",
+        )
+
+    monkeypatch.setattr(sp.subprocess, "run", fake_run)
+    wiki_root = tmp_path / "company-wiki"
+    catalog = wiki_root / "config" / "source_catalog.yaml"
+    catalog.parent.mkdir(parents=True)
+    catalog.write_text("schema_version: '1.0'\n", encoding="utf-8")
+
+    # 1) RF_CWP_CATALOG_CONFIG env var
+    monkeypatch.setenv("RF_CWP_CATALOG_CONFIG", str(catalog))
+    sp.prepare_source(REQUEST, filing_fetch_root=tmp_path / "empty-ff")
+    assert captured["catalog_config"] == catalog.resolve()
+
+    # 2) Explicit company_wiki_config JSON bridge
+    monkeypatch.delenv("RF_CWP_CATALOG_CONFIG", raising=False)
+    captured.clear()
+    bridge = tmp_path / "company_wiki.json"
+    bridge.write_text(
+        json.dumps({"schema_version": "1.0", "company_wiki_root": str(wiki_root)}),
+        encoding="utf-8",
+    )
+    sp.prepare_source(REQUEST, company_wiki_config=bridge)
+    assert captured["catalog_config"] == catalog.resolve()
+
+    # 3) filing_fetch_root/config/company_wiki.json bridge
+    captured.clear()
+    ff_root = tmp_path / "filing-fetch"
+    ff_bridge = ff_root / "config" / "company_wiki.json"
+    ff_bridge.parent.mkdir(parents=True)
+    ff_bridge.write_text(
+        json.dumps({"schema_version": "1.0", "company_wiki_root": str(wiki_root)}),
+        encoding="utf-8",
+    )
+    sp.prepare_source(REQUEST, filing_fetch_root=ff_root)
+    assert captured["catalog_config"] == catalog.resolve()
+
+
+def test_swapped_bridge_and_catalog_config_flags_fail_clearly_before_outbound(
+    monkeypatch, tmp_path,
+):
+    """FG-13: passing YAML to --company-wiki-config or company_wiki.json to
+    --company-wiki-catalog-config fails with an actionable role hint."""
+    monkeypatch.delenv("RF_CWP_CATALOG_CONFIG", raising=False)
+
+    def fake_run(*args, **kwargs):  # noqa: ARG001
+        raise AssertionError("subprocess spawned despite swapped config role")
+
+    monkeypatch.setattr(sp.subprocess, "run", fake_run)
+    yaml_cfg = _config(tmp_path)
+    with pytest.raises(RuntimeError, match="--company-wiki-catalog-config"):
+        sp.prepare_source(REQUEST, company_wiki_config=yaml_cfg)
+
+    bridge_json = tmp_path / "company_wiki.json"
+    bridge_json.write_text(
+        json.dumps({"schema_version": "1.0", "company_wiki_root": str(tmp_path)}),
+        encoding="utf-8",
+    )
+    with pytest.raises(RuntimeError, match="source_catalog\\.yaml"):
+        sp.prepare_source(REQUEST, company_wiki_catalog_config=bridge_json)
 
 
 def test_unavailable_catalog_config_fails_named(monkeypatch, tmp_path):

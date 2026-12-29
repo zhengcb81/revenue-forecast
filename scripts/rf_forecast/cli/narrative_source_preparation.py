@@ -19,6 +19,7 @@ from rf_forecast.sources.company_wiki_narrative_contracts import (
     NarrativeTransportError, canonical_bytes, decode_object,
 )
 from rf_forecast.sources.company_wiki_narrative_reader import find_narrative_reference, read_narrative_context
+from rf_forecast.sources.source_preparation import resolve_catalog_config
 
 
 class _Parser(argparse.ArgumentParser):
@@ -29,7 +30,12 @@ class _Parser(argparse.ArgumentParser):
 @observed_entry(machine_stderr=True)
 def main(argv: Sequence[str] | None = None, *, runtime: Invocation) -> int:
     parser = _Parser(description=__doc__)
-    parser.add_argument("--company-wiki-catalog-config", type=Path, required=True)
+    parser.add_argument(
+        "--company-wiki-catalog-config",
+        type=Path,
+        default=None,
+        help="path to company-wiki source_catalog.yaml (auto-resolved from RF_CWP_CATALOG_CONFIG or filing-fetch/config/company_wiki.json when omitted)",
+    )
     parser.add_argument("--operation", choices=("reference", "read"), default="read")
     parser.add_argument("--timeout-seconds", type=float, default=30)
     parser.add_argument("--max-response-bytes", type=int, help="explicit transport resource budget, not a source quality threshold")
@@ -42,8 +48,14 @@ def main(argv: Sequence[str] | None = None, *, runtime: Invocation) -> int:
         runtime.note_input(raw)
         request = decode_object(raw)
         command = [args.reader_executable] if args.reader_executable else None
+        catalog_config = args.company_wiki_catalog_config
+        if catalog_config is None:
+            try:
+                catalog_config = resolve_catalog_config(None, external=bool(command))
+            except RuntimeError as error:
+                raise NarrativeTransportError("blocked", "invalid_cli_arguments") from error
         kwargs = {
-            "catalog_config": args.company_wiki_catalog_config,
+            "catalog_config": catalog_config,
             "timeout_seconds": args.timeout_seconds, "reader_command": command,
         }
         if args.operation == "read":
