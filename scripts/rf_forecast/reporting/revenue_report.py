@@ -23,9 +23,10 @@ def _num(value: Any) -> str:
     if value is None:
         return "—"
     number = float(value)
-    # FG-20: snap IEEE-754 floating-point subtraction dust (e.g. 8.3266727e-15)
-    # to exact zero while preserving genuine small coefficients (>= 1e-12).
-    if abs(number) < 1e-12:
+    # FG-20 / FG-37: snap IEEE-754 floating-point subtraction dust (e.g.
+    # 8.3266727e-15 or 3.6379788e-12 on $10B+ non-dyadic weights) to exact zero
+    # while preserving genuine small coefficients (>= 1e-10).
+    if abs(number) < 1e-10:
         number = 0.0
     # Preserve ordinary money-table formatting, but never erase a real
     # per-unit coefficient, ratio or small signed sensitivity as +/-0.00.
@@ -45,7 +46,7 @@ def _param_num(value: Any, dimension: str | None = None) -> str:
     if value is None:
         return "—"
     number = float(value)
-    if abs(number) < 1e-12:
+    if abs(number) < 1e-10:
         number = 0.0
     if (
         dimension in {"ratio", "revenue_per_activity", "revenue_per_unit"}

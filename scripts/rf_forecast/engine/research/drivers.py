@@ -662,7 +662,11 @@ def calculate_growth_driver_analysis(
             "unattributed_company_adjustments": adjustments,
             "company_increment_total": company_total,
             "difference": (
-                0.0 if raw_difference == 0.0 or dec_difference == 0 else raw_difference
+                0.0
+                if raw_difference == 0.0
+                or dec_difference == 0
+                or abs(raw_difference) <= 1e-9
+                else raw_difference
             ),
         },
     }

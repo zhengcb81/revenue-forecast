@@ -197,6 +197,14 @@ def _check_references(
                             f"claim {cid} does not support parameter {pid}",
                         )
                     )
+                elif claim.get("evidence_role") == "counterevidence":
+                    findings.append(
+                        _finding(
+                            "claim_role",
+                            f"parameters.{pid}.claim_ids",
+                            f"parameter claim {cid} cannot use evidence_role='counterevidence'",
+                        )
+                    )
     for record in data.get("historical_revenue", []):
         if not isinstance(record, dict):
             continue
@@ -249,6 +257,19 @@ def _check_references(
         seg_name = seg.get("name", "<unknown>")
         recognition = seg.get("recognition")
         if isinstance(recognition, dict):
+            if (
+                recognition.get("timing") == "mixed"
+                or recognition.get("presentation") == "mixed"
+            ):
+                boundary = recognition.get("aggregation_boundary")
+                if not isinstance(boundary, str) or not boundary.strip():
+                    findings.append(
+                        _finding(
+                            "recognition",
+                            f"segments.{seg_name}.recognition.aggregation_boundary",
+                            f"segment {seg_name} uses mixed timing/presentation and requires a non-empty aggregation_boundary",
+                        )
+                    )
             expected_target = f"recognition:{seg_name}"
             for cid in recognition.get("accounting_policy_claim_ids", []):
                 if cid not in claim_index:
@@ -274,6 +295,28 @@ def _check_references(
                                 f"target_id='{expected_target}')",
                             )
                         )
+                    elif claim.get("support_type") != "policy_support":
+                        findings.append(
+                            _finding(
+                                "recognition",
+                                f"segments.{seg_name}.recognition.accounting_policy_claim_ids",
+                                f"recognition policy claim {cid} has support_type={claim.get('support_type')!r}; "
+                                "expected 'policy_support'",
+                            )
+                        )
+    for idx, rc_item in enumerate(data.get("research_coverage", [])):
+        if not isinstance(rc_item, dict):
+            continue
+        dim_name = rc_item.get("dimension", f"index_{idx}")
+        conc = rc_item.get("conclusion")
+        if not isinstance(conc, str) or not conc.strip():
+            findings.append(
+                _finding(
+                    "research_shape",
+                    f"research_coverage.{dim_name}.conclusion",
+                    f"research_coverage entry for {dim_name} is missing a non-empty conclusion",
+                )
+            )
     for target in data.get("management_targets", []):
         if not isinstance(target, dict):
             continue

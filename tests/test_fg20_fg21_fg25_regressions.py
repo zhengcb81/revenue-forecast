@@ -182,4 +182,29 @@ def test_fg32_revenue_report_preserves_bps_ratio_precision_in_sensitivities_and_
     assert _param_num(0.04, "ratio") == "0.04"
     assert _param_num(1234.56, "revenue") == "1,234.56"
     assert _param_num(8.3e-15, "ratio") == "0.00"
+    assert _param_num(3.6379788e-12, "revenue") == "0.00"
+
+
+def test_fg36_lint_input_catches_policy_support_counterevidence_conclusion_and_mixed_boundary():
+    from rf_forecast.cli import lint_input
+
+    data = {
+        "sources": [{"source_id": "s1", "source_type": "regulatory_filing", "capture": {"captured_date": "2026-12-29", "snapshot_sha256": "0" * 64}}],
+        "evidence_claims": [
+            {"claim_id": "c_p", "target_type": "parameter", "target_id": "p1", "support_type": "exact_value", "evidence_role": "counterevidence"},
+            {"claim_id": "c_rec", "target_type": "recognition_policy", "target_id": "recognition:SegA", "support_type": "rationale_support"},
+        ],
+        "parameters": [{"parameter_id": "p1", "source_ids": ["s1"], "claim_ids": ["c_p"]}],
+        "segments": [{"name": "SegA", "recognition": {"timing": "mixed", "presentation": "gross", "accounting_policy_claim_ids": ["c_rec"]}}],
+        "research_coverage": [{"dimension": "demand", "status": "mapped"}],
+    }
+    claim_index = {c["claim_id"]: c for c in data["evidence_claims"]}
+    param_index = {p["parameter_id"]: p for p in data["parameters"]}
+    findings = lint_input._check_references(data, {"s1"}, claim_index, param_index)
+    msgs = " | ".join(f["message"] for f in findings)
+    assert "counterevidence" in msgs
+    assert "aggregation_boundary" in msgs
+    assert "policy_support" in msgs
+    assert "conclusion" in msgs
+
 
