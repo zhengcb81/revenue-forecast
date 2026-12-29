@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from rf_forecast.cli import fix_hashes
-from rf_forecast.contracts.constants import SOURCE_RANKS
+from rf_forecast.contracts.constants import GROWTH_DRIVER_PERSISTENCE, SOURCE_RANKS
 from rf_forecast.contracts.schema_fields import (  # ZR-702: single source of truth (REV-01/03)
     CAPTURE_KNOWN as CAPTURE_KNOWN,
     CAPTURE_REQUIRED,
@@ -70,6 +70,15 @@ def _check_capture_shape(data: dict[str, Any]) -> list[dict[str, str]]:
             continue
         sid = source.get("source_id", "<unknown>")
         source_type = source.get("source_type")
+        if not isinstance(source_type, str) or source_type not in SOURCE_RANKS:
+            findings.append(
+                _finding(
+                    "source_type",
+                    f"sources.{sid}.source_type",
+                    f"unsupported source_type for {sid}: {source_type!r} "
+                    f"(allowed: {sorted(SOURCE_RANKS)})",
+                )
+            )
         rank = SOURCE_RANKS.get(source_type, 1) if isinstance(source_type, str) else 1
         capture = source.get("capture")
         if capture is None:
@@ -234,12 +243,85 @@ def _check_references(
                     f"unknown base adjustment parameter {pid}",
                 )
             )
+    for seg in data.get("segments", []):
+        if not isinstance(seg, dict):
+            continue
+        seg_name = seg.get("name", "<unknown>")
+        recognition = seg.get("recognition")
+        if isinstance(recognition, dict):
+            expected_target = f"recognition:{seg_name}"
+            for cid in recognition.get("accounting_policy_claim_ids", []):
+                if cid not in claim_index:
+                    findings.append(
+                        _finding(
+                            "reference",
+                            f"segments.{seg_name}.recognition.accounting_policy_claim_ids",
+                            f"segment {seg_name} recognition references unknown claim {cid}",
+                        )
+                    )
+                else:
+                    claim = claim_index[cid]
+                    if (
+                        claim.get("target_type") != "recognition_policy"
+                        or claim.get("target_id") != expected_target
+                    ):
+                        findings.append(
+                            _finding(
+                                "reference",
+                                f"segments.{seg_name}.recognition.accounting_policy_claim_ids",
+                                f"claim {cid} does not support {expected_target} "
+                                f"(expected target_type='recognition_policy', "
+                                f"target_id='{expected_target}')",
+                            )
+                        )
+    for target in data.get("management_targets", []):
+        if not isinstance(target, dict):
+            continue
+        tid = target.get("target_id", "<unknown>")
+        raw_kind = target.get("raw_value_kind")
+        allowed_support = (
+            {"exact_value", "rationale_support"}
+            if raw_kind == "qualitative_range"
+            else {"exact_value"}
+        )
+        for cid in target.get("claim_ids", []):
+            if cid not in claim_index:
+                findings.append(
+                    _finding(
+                        "reference",
+                        f"management_targets.{tid}.claim_ids",
+                        f"management target {tid} references unknown claim {cid}",
+                    )
+                )
+            else:
+                claim = claim_index[cid]
+                if raw_kind in {"numeric", "numeric_range", "qualitative_range"}:
+                    if claim.get("support_type") not in allowed_support:
+                        findings.append(
+                            _finding(
+                                "target_claim",
+                                f"management_targets.{tid}.claim_ids",
+                                f"claim {cid} for target {tid} ({raw_kind}) has "
+                                f"support_type={claim.get('support_type')!r}; "
+                                f"expected one of {sorted(allowed_support)}",
+                            )
+                        )
     tree = data.get("growth_driver_tree")
     if isinstance(tree, dict):
         for driver in tree.get("drivers", []):
             if not isinstance(driver, dict):
                 continue
             did = driver.get("driver_id", "<unknown>")
+            persistence = driver.get("persistence")
+            if persistence is not None and persistence not in GROWTH_DRIVER_PERSISTENCE:
+                findings.append(
+                    _finding(
+                        "driver_enum",
+                        f"growth_driver_tree.{did}.persistence",
+                        f"unsupported growth driver persistence for {did}: {persistence!r} "
+                        f"(allowed: {sorted(GROWTH_DRIVER_PERSISTENCE)})",
+                    )
+                )
             for node in driver.get("evidence_nodes", []):
                 if not isinstance(node, dict):
                     continue

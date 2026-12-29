@@ -145,3 +145,41 @@ def test_fg26_qualitative_range_target_accepts_rationale_support_and_preserves_s
     tgt = result["management_target_coverage"]["targets"][0]
     assert tgt["source_ids"] == ["filing"]
     assert tgt["treatment"] == "unmodeled_data_gap"
+
+
+def test_fg30_lint_input_catches_source_type_persistence_recognition_and_target_support():
+    from rf_forecast.cli import lint_input
+
+    data = {
+        "sources": [{"source_id": "s1", "source_type": "earnings_call", "capture": {"captured_date": "2026-12-29", "snapshot_sha256": "0" * 64}}],
+        "evidence_claims": [
+            {"claim_id": "c_rec", "target_type": "recognition_policy", "target_id": "SegA", "support_type": "rationale_support"},
+            {"claim_id": "c_tgt", "target_type": "management_target", "target_id": "t1", "support_type": "rationale_support"},
+        ],
+        "parameters": [],
+        "segments": [{"name": "SegA", "recognition": {"accounting_policy_claim_ids": ["c_rec"]}}],
+        "management_targets": [{"target_id": "t1", "raw_value_kind": "numeric_range", "claim_ids": ["c_tgt"]}],
+        "growth_driver_tree": {"drivers": [{"driver_id": "d1", "persistence": "cyclical_plus_structural", "evidence_nodes": []}]},
+    }
+    claim_index = {c["claim_id"]: c for c in data["evidence_claims"]}
+    cap_findings = lint_input._check_capture_shape(data)
+    assert any(f["category"] == "source_type" for f in cap_findings)
+
+    ref_findings = lint_input._check_references(data, {"s1"}, claim_index, {})
+    cats = {f["category"] for f in ref_findings}
+    assert "reference" in cats
+    assert "target_claim" in cats
+    assert "driver_enum" in cats
+
+
+def test_fg32_revenue_report_preserves_bps_ratio_precision_in_sensitivities_and_trace():
+    from rf_forecast.reporting.revenue_report import _param_num
+
+    assert _param_num(0.0397, "ratio") == "0.0397"
+    assert _param_num(0.0427, "ratio") == "0.0427"
+    assert _param_num(0.0251, "ratio") == "0.0251"
+    assert _param_num(0.0281, "ratio") == "0.0281"
+    assert _param_num(0.04, "ratio") == "0.04"
+    assert _param_num(1234.56, "revenue") == "1,234.56"
+    assert _param_num(8.3e-15, "ratio") == "0.00"
+

@@ -40,13 +40,13 @@ def _pct(value: Any) -> str:
     return f"{float(value) * 100:.1f}%"
 
 
-def _driver_num(driver: str, value: Any, dimension: str | None = None) -> str:
-    """Format a driver value without truncating real growth rates or fractional ratios."""
+def _param_num(value: Any, dimension: str | None = None) -> str:
+    """Format a parameter value without truncating sub-1 ratios/rates (e.g. bps shocks)."""
     if value is None:
         return "—"
-    if driver == "growth_rate":
-        return _pct(value)
     number = float(value)
+    if abs(number) < 1e-12:
+        number = 0.0
     if (
         dimension in {"ratio", "revenue_per_activity", "revenue_per_unit"}
         and number != 0
@@ -55,6 +55,15 @@ def _driver_num(driver: str, value: Any, dimension: str | None = None) -> str:
     ):
         return f"{number:.6g}"
     return _num(value)
+
+
+def _driver_num(driver: str, value: Any, dimension: str | None = None) -> str:
+    """Format a driver value without truncating real growth rates or fractional ratios."""
+    if value is None:
+        return "—"
+    if driver == "growth_rate":
+        return _pct(value)
+    return _param_num(value, dimension)
 
 
 def _target_attainment_label(values: dict[str, Any]) -> str:
@@ -589,6 +598,11 @@ def render_markdown(result: dict[str, Any]) -> str:
                 ]
             )
 
+    param_dimensions = {
+        parameter["parameter_id"]: parameter.get("dimension")
+        for parameter in result.get("parameter_trace", [])
+        if isinstance(parameter, dict) and "parameter_id" in parameter
+    }
     lines.extend(["", "## 敏感性", ""])
     if result["sensitivities"]:
         lines.extend(
@@ -598,9 +612,10 @@ def render_markdown(result: dict[str, Any]) -> str:
             ]
         )
         for item in result["sensitivities"]:
+            dim = param_dimensions.get(item["parameter_id"])
             lines.append(
-                f"| {_escape(item['parameter_id'])} | {_escape(item['shock_type'])} | {_num(item['requested_values']['down'])}/{_num(item['requested_values']['up'])} | "
-                f"{_num(item['effective_values']['down'])}/{_num(item['effective_values']['up'])} | {_escape(item['clamped'])} | {_num(item['down_terminal_revenue'])} | "
+                f"| {_escape(item['parameter_id'])} | {_escape(item['shock_type'])} | {_param_num(item['requested_values']['down'], dim)}/{_param_num(item['requested_values']['up'], dim)} | "
+                f"{_param_num(item['effective_values']['down'], dim)}/{_param_num(item['effective_values']['up'], dim)} | {_escape(item['clamped'])} | {_num(item['down_terminal_revenue'])} | "
                 f"{_num(item['baseline_terminal_revenue'])} | {_num(item['up_terminal_revenue'])} | {_pct(item['max_relative_terminal_impact'])} |"
             )
     else:
@@ -701,15 +716,16 @@ def render_markdown(result: dict[str, Any]) -> str:
                 f"{displayed_period} / period_flow "
                 f"{parameter['period_start']}..{parameter['period_end']}"
             )
+        pval = _param_num(parameter["value"], parameter.get("dimension"))
         if not claim_ids:
             lines.append(
-                f"| {_escape(parameter['parameter_id'])} | {_escape(parameter['kind'])} | {_num(parameter['value'])} | {_escape(parameter['unit'])} | {_escape(displayed_period)} | {_escape(parameter['dimension'])} | — | — | — | — | — |"
+                f"| {_escape(parameter['parameter_id'])} | {_escape(parameter['kind'])} | {pval} | {_escape(parameter['unit'])} | {_escape(displayed_period)} | {_escape(parameter['dimension'])} | — | — | — | — | — |"
             )
         for claim_id in claim_ids:
             claim = claims[claim_id]
             displayed_claim = claim_id + "（草稿未验原件）" if claim_id in unverified else claim_id
             lines.append(
-                f"| {_escape(parameter['parameter_id'])} | {_escape(parameter['kind'])} | {_num(parameter['value'])} | {_escape(parameter['unit'])} | {_escape(displayed_period)} | {_escape(parameter['dimension'])} | {_escape(displayed_claim)} | {_escape(claim['source_id'])} | {_escape(claim['support_type'])} | {_escape(claim['locator'])} | {_escape(claim['excerpt'])} |"
+                f"| {_escape(parameter['parameter_id'])} | {_escape(parameter['kind'])} | {pval} | {_escape(parameter['unit'])} | {_escape(displayed_period)} | {_escape(parameter['dimension'])} | {_escape(displayed_claim)} | {_escape(claim['source_id'])} | {_escape(claim['support_type'])} | {_escape(claim['locator'])} | {_escape(claim['excerpt'])} |"
             )
 
     adopted = [c for c in result["evidence_claims"] if "narrative_summary_use" in c]
