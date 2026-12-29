@@ -12,6 +12,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 
 from rf_forecast.contracts.constants import FORECAST_SCHEMA_VERSION
+from rf_forecast.contracts.schema_compatibility import BOUND_INPUT_SCHEMA_VERSIONS
 from rf_forecast.contracts.evidence import (
     parse_iso_date,
     require,
@@ -392,9 +393,9 @@ def calculate_confidence(
         "scenario_consistency": True,
         "research_coverage": not missing_research,
     }
-    if data.get("schema_version") in {"3.1", "3.2", FORECAST_SCHEMA_VERSION}:
+    if data.get("schema_version") in ({"3.1", "3.2", "3.3", FORECAST_SCHEMA_VERSION} | BOUND_INPUT_SCHEMA_VERSIONS):
         quality_gates["management_target_coverage"] = True
-    if data.get("schema_version") == FORECAST_SCHEMA_VERSION:
+    if data.get("schema_version") in ({"3.3", FORECAST_SCHEMA_VERSION} | BOUND_INPUT_SCHEMA_VERSIONS):
         quality_gates["growth_driver_tree"] = True
     limitations = [
         item

@@ -623,8 +623,11 @@ def validate_management_target_coverage(
             if target["treatment"] in {"unmodeled_data_gap", "out_of_horizon"}:
                 gap_messages.append(f"management_target:{target_id}: {target['treatment']} ({target['rationale']})")
             continue
-        require(comparison in {"at_least", "at_most", "approximately"},
-                "strict relative comparison requires a typed measurement basis")
+        if treatment not in {"unmodeled_data_gap", "out_of_horizon"}:
+            require(
+                comparison in {"at_least", "at_most", "approximately"},
+                "strict relative comparison requires a typed measurement basis",
+            )
 
         within_horizon = bool(measurement_years) and set(measurement_years) <= set(
             data["forecast_years"]

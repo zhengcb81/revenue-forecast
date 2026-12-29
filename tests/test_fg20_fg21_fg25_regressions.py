@@ -208,3 +208,88 @@ def test_fg36_lint_input_catches_policy_support_counterevidence_conclusion_and_m
     assert "conclusion" in msgs
 
 
+def test_fg40_confidence_quality_gates_include_targets_and_drivers_on_schema_3_10():
+    import copy
+    from rf_forecast.cli.revenue_forecast import run_forecast
+    from test_recognition_bridge import forecast_document
+
+    data = copy.deepcopy(forecast_document())
+    data["schema_version"] = "3.10"
+    result = run_forecast(data)
+    gates = result["confidence"]["quality_gates"]
+    assert gates["management_target_coverage"] is True
+    assert gates["growth_driver_tree"] is True
+
+
+def test_fg41_unmodeled_data_gap_target_allows_strict_relative_comparison():
+    import copy
+    from rf_forecast.cli.revenue_forecast import run_forecast
+    from rf_forecast.contracts.evidence import text_sha256
+    from rf_forecast.reporting.forecast_output_validation import validate_published_forecast
+    from test_recognition_bridge import forecast_document
+
+    data = copy.deepcopy(forecast_document())
+    excerpt = "Management aspires to more than 50% platform volume share over the long term."
+    base_claim = copy.deepcopy(data["evidence_claims"][0])
+    base_claim.update(
+        {
+            "claim_id": "claim_gt_aspiration",
+            "source_id": "filing",
+            "target_type": "management_target",
+            "target_id": "unmodeled_gt_aspiration",
+            "locator": "Annual report p. 12",
+            "excerpt": excerpt,
+            "excerpt_sha256": text_sha256(excerpt),
+            "support_type": "rationale_support",
+            "extracted_value": None,
+            "extracted_unit": None,
+            "extracted_period": None,
+        }
+    )
+    data["evidence_claims"].append(base_claim)
+    data["management_targets"] = [
+        {
+            "target_id": "unmodeled_gt_aspiration",
+            "statement": excerpt,
+            "metric_name": "platform volume share",
+            "metric_definition": "share of total cross-border volume",
+            "target_period": "long-term undated",
+            "raw_value_kind": "qualitative_range",
+            "raw_label": "more than 50%",
+            "raw_target_value": None,
+            "raw_unit": "share",
+            "raw_currency": "dimensionless",
+            "raw_scale": "ratio",
+            "measurement_basis": "ambiguous",
+            "measurement_periods": [],
+            "measurement_rationale": "Undated volume-share aspiration.",
+            "materiality": "material",
+            "commitment_strength": "aspiration",
+            "scope": {"type": "custom", "name": "Platform volume share"},
+            "perimeter_status": "mismatch",
+            "perimeter_notes": "Volume share is not recognized revenue.",
+            "comparison": "greater_than",
+            "comparison_value": None,
+            "comparison_currency": None,
+            "comparison_scale": None,
+            "normalization_rationale": "Unmodeled non-revenue aspiration.",
+            "treatment": "unmodeled_data_gap",
+            "unmodeled_reason": "undated_volume_share_aspiration",
+            "mapped_parameter_ids": [],
+            "mapped_scenarios": [],
+            "claim_ids": ["claim_gt_aspiration"],
+            "rationale": "Preserves verbatim greater_than wording on unmodeled gap.",
+        }
+    ]
+    data["management_communication_coverage"][0]["material_revenue_target_ids"] = [
+        "unmodeled_gt_aspiration"
+    ]
+    result = run_forecast(data)
+    validate_published_forecast(result, data)
+    tgt = result["management_target_coverage"]["targets"][0]
+    assert tgt["target_id"] == "unmodeled_gt_aspiration"
+    assert tgt["comparison"] == "greater_than"
+    assert tgt["treatment"] == "unmodeled_data_gap"
+
+
+
