@@ -92,7 +92,11 @@ def _remaining_timeout(deadline: float) -> float:
 
 
 def _read_request(runtime: Invocation, request_file: str | None) -> dict:
-    data = Path(request_file).read_text(encoding="utf-8") if request_file else sys.stdin.read()
+    data = (
+        Path(request_file).read_text(encoding="utf-8-sig")
+        if request_file
+        else sys.stdin.read().lstrip("\ufeff")
+    )
     runtime.note_input(data)
     return json.loads(data)
 
@@ -291,6 +295,7 @@ def _filing_fetch_command(
     company_wiki_config: Path | None,
     allow_download: bool,
     timeout_seconds: float,
+    debug: bool = False,
 ) -> tuple[str, ...]:
     stage = stage_arguments(FILING_FETCH_CLIENT, "rf_forecast.entrypoints.filing_fetch_client")
     command = (*python, *stage, "--source-ref-v2", "--result-envelope")
@@ -300,6 +305,8 @@ def _filing_fetch_command(
         command = (*command, "--company-wiki-config", str(company_wiki_config))
     if allow_download:
         command = (*command, "--allow-download")
+    if debug:
+        command = (*command, "--debug")
     if timeout_seconds:
         command = (*command, "--timeout-seconds", str(timeout_seconds))
     return command
@@ -592,6 +599,7 @@ def prepare_source_result(
     source_reader_command: tuple[str, ...] | None = None,
     narrative_reader_command: tuple[str, ...] | None = None,
     reverify_bytes: bool = False,
+    debug: bool = False,
 ) -> dict:
     """Orchestrate the real chain and return the RevenueSourceRecord.
 
@@ -622,6 +630,7 @@ def prepare_source_result(
         company_wiki_config=company_wiki_config,
         allow_download=allow_download,
         timeout_seconds=effective_timeout,
+        debug=debug,
     )
     filing_fetch = _run_filing_fetch(request, command, _remaining_timeout(deadline))
     stage = "source_reader"
@@ -668,6 +677,7 @@ def prepare_source(
     source_reader_command: tuple[str, ...] | None = None,
     narrative_reader_command: tuple[str, ...] | None = None,
     reverify_bytes: bool = False,
+    debug: bool = False,
 ) -> dict:
     """Compatibility source-only entry; the full result is an explicit sidecar."""
     return prepare_source_result(
@@ -678,6 +688,7 @@ def prepare_source(
         source_reader_command=source_reader_command,
         narrative_reader_command=narrative_reader_command,
         reverify_bytes=reverify_bytes,
+        debug=debug,
     )["source"]
 
 
@@ -710,6 +721,11 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
         "--reverify-bytes",
         action="store_true",
         help="explicitly re-hash each trusted CWP original instead of trusting its verified read receipt",
+    )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="forward --debug to filing-fetch to include per-candidate exclusion traces",
     )
     parser.add_argument(
         "--timeout-seconds",
@@ -758,6 +774,7 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
             narrative_request=narrative_request,
             source_reader_receipt_version=args.source_reader_receipt_version,
             reverify_bytes=args.reverify_bytes,
+            debug=args.debug,
             source_reader_command=(tuple(json.loads(args.source_reader_command_json))
                                    if args.source_reader_command_json else None),
             narrative_reader_command=(tuple(json.loads(args.narrative_reader_command_json))

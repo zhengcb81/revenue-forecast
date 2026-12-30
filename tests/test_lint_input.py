@@ -322,6 +322,7 @@ class LintCliTests(unittest.TestCase):
         data["sensitivity_tests"] = [
             {"name": "pre-terminal", "parameter_id": pid, "shock_type": "percent", "shock_value": 0.1},
         ]
+        data["growth_driver_tree"]["drivers"][0]["parameter_ids"] = [pid]
         result = self._run("--check-sensitivity-propagation", self._write(data))
         self.assertEqual(result.returncode, 0)
         output = result.stdout + result.stderr
@@ -365,6 +366,7 @@ class LintCliTests(unittest.TestCase):
         data["sensitivity_tests"] = [
             {"name": "terminal", "parameter_id": pid, "shock_type": "percent", "shock_value": 0.1},
         ]
+        data["growth_driver_tree"]["drivers"][0]["parameter_ids"] = [pid]
         result = self._run("--check-sensitivity-propagation", self._write(data))
         self.assertEqual(result.returncode, 0)
 
@@ -382,6 +384,7 @@ class LintCliTests(unittest.TestCase):
         data["sensitivity_tests"] = [
             {"name": "growth-rate", "parameter_id": pid, "shock_type": "percent", "shock_value": 0.1},
         ]
+        data["growth_driver_tree"]["drivers"][0]["parameter_ids"] = [pid]
         result = self._run("--check-sensitivity-propagation", self._write(data))
         self.assertEqual(result.returncode, 0)
 

@@ -38,6 +38,10 @@ from rf_forecast.contracts.schema_fields import (  # ZR-702: single source of tr
     TOP_LEVEL_REQUIRED,
 )
 from rf_forecast.contracts.evidence import ForecastInputError
+from rf_forecast.engine.forecast.calc import (
+    referenced_parameter_ids,
+    scenario_forecast_parameter_ids,
+)
 from rf_forecast.engine.research.revenue_basis import parse_revenue_basis
 
 ADVISORY_CATEGORIES = frozenset(
@@ -166,7 +170,18 @@ def _check_references(
         if not isinstance(parameter, dict):
             continue
         pid = parameter.get("parameter_id", "<unknown>")
+        seen_sources: set[str] = set()
         for sid in parameter.get("source_ids", []):
+            if isinstance(sid, str) and sid in seen_sources:
+                findings.append(
+                    _finding(
+                        "reference",
+                        f"parameters.{pid}.source_ids",
+                        f"duplicate source reference in {pid}: {sid}",
+                    )
+                )
+            elif isinstance(sid, str):
+                seen_sources.add(sid)
             if sid not in source_ids:
                 findings.append(
                     _finding(
@@ -255,6 +270,30 @@ def _check_references(
         if not isinstance(seg, dict):
             continue
         seg_name = seg.get("name", "<unknown>")
+        scenarios = seg.get("scenarios")
+        if isinstance(scenarios, dict):
+            for sc_name, sc_body in scenarios.items():
+                if not isinstance(sc_body, dict):
+                    continue
+                if "drivers" in sc_body and "driver_parameter_ids" not in sc_body:
+                    findings.append(
+                        _finding(
+                            "segment_shape",
+                            f"segments.{seg_name}.scenarios.{sc_name}",
+                            f"segment {seg_name} scenario {sc_name} uses 'drivers'; "
+                            "expected 'driver_parameter_ids'",
+                        )
+                    )
+                elif "driver_parameter_ids" in sc_body and not isinstance(
+                    sc_body.get("driver_parameter_ids"), dict
+                ):
+                    findings.append(
+                        _finding(
+                            "segment_shape",
+                            f"segments.{seg_name}.scenarios.{sc_name}.driver_parameter_ids",
+                            f"segment {seg_name} scenario {sc_name} driver_parameter_ids must be an object",
+                        )
+                    )
         recognition = seg.get("recognition")
         if isinstance(recognition, dict):
             if (
@@ -317,11 +356,25 @@ def _check_references(
                     f"research_coverage entry for {dim_name} is missing a non-empty conclusion",
                 )
             )
+    range_target_ids: set[str] = set()
     for target in data.get("management_targets", []):
         if not isinstance(target, dict):
             continue
         tid = target.get("target_id", "<unknown>")
         raw_kind = target.get("raw_value_kind")
+        if isinstance(tid, str) and raw_kind in {"numeric_range", "qualitative_range"}:
+            range_target_ids.add(tid)
+        if (
+            target.get("measurement_basis") == "ambiguous"
+            and target.get("treatment") != "unmodeled_data_gap"
+        ):
+            findings.append(
+                _finding(
+                    "target_basis",
+                    f"management_targets.{tid}.treatment",
+                    f"measurement-ambiguous target must remain an unmodeled data gap: {tid}",
+                )
+            )
         allowed_support = (
             {"exact_value", "rationale_support"}
             if raw_kind == "qualitative_range"
@@ -349,6 +402,94 @@ def _check_references(
                                 f"expected one of {sorted(allowed_support)}",
                             )
                         )
+                if (
+                    raw_kind in {"numeric_range", "qualitative_range"}
+                    and claim.get("extracted_value") is not None
+                ):
+                    findings.append(
+                        _finding(
+                            "target_claim",
+                            f"management_targets.{tid}.claim_ids",
+                            f"non-numeric management target claim cannot carry extracted_value: {tid} ({cid})",
+                        )
+                    )
+    for cid, claim in claim_index.items():
+        if claim.get("evidence_role") == "value_range":
+            is_range_target = (
+                claim.get("target_type") == "management_target"
+                and claim.get("target_id") in range_target_ids
+            )
+            if not is_range_target and not (
+                claim.get("support_type") == "exact_value"
+                and claim.get("extracted_value") is not None
+            ):
+                findings.append(
+                    _finding(
+                        "claim_role",
+                        f"evidence_claims.{cid}.evidence_role",
+                        f"value_range evidence_role requires an exact value claim: {cid}",
+                    )
+                )
+    base_direct: set[str] | None = None
+    base_all: set[str] | None = None
+    if isinstance(data.get("segments"), list) and data.get("segments"):
+        try:
+            base_direct = referenced_parameter_ids(data, "base")
+            base_all = scenario_forecast_parameter_ids(data, "base", parameter_index)
+            # Also include any driver_parameter_ids declared directly on base scenarios
+            # (handles partial/toy fixtures whose scenario overrides segment.model).
+            extra_direct: set[str] = set()
+            for seg in data["segments"]:
+                if not isinstance(seg, dict):
+                    continue
+                base_sc = (seg.get("scenarios") or {}).get("base")
+                if not isinstance(base_sc, dict):
+                    continue
+                drv_map = base_sc.get("driver_parameter_ids")
+                if isinstance(drv_map, dict):
+                    for pids in drv_map.values():
+                        if isinstance(pids, list):
+                            extra_direct.update(p for p in pids if isinstance(p, str))
+            if extra_direct:
+                base_direct = base_direct | extra_direct
+                # Expand derived inputs for any extra direct parameters
+                stack = list(extra_direct & parameter_index.keys())
+                expanded = set(base_all)
+                while stack:
+                    cur = stack.pop()
+                    if cur in expanded:
+                        continue
+                    expanded.add(cur)
+                    param = parameter_index.get(cur)
+                    if isinstance(param, dict) and param.get("kind") == "derived_fact":
+                        for inp_id in param.get("input_parameter_ids", []):
+                            if isinstance(inp_id, str) and inp_id not in expanded:
+                                stack.append(inp_id)
+                base_all = expanded
+        except Exception:  # noqa: BLE001 - lint contract: never raises
+            base_direct = None
+            base_all = None
+    if base_direct is not None and base_all is not None:
+        for idx, test in enumerate(data.get("sensitivity_tests", [])):
+            if not isinstance(test, dict):
+                continue
+            pid = test.get("parameter_id")
+            if not isinstance(pid, str) or pid not in parameter_index:
+                continue
+            param = parameter_index[pid]
+            if (
+                pid in base_all
+                and pid not in base_direct
+                and param.get("dimension") == "ratio"
+                and "sensitivity_domain" not in param
+            ):
+                findings.append(
+                    _finding(
+                        "sensitivity",
+                        f"sensitivity_tests[{idx}].parameter_id",
+                        f"ancestor ratio sensitivity requires explicit sensitivity_domain: {pid}",
+                    )
+                )
     tree = data.get("growth_driver_tree")
     if isinstance(tree, dict):
         for driver in tree.get("drivers", []):
@@ -365,6 +506,23 @@ def _check_references(
                         f"(allowed: {sorted(GROWTH_DRIVER_PERSISTENCE)})",
                     )
                 )
+            for pid in driver.get("parameter_ids", []):
+                if not isinstance(pid, str) or pid not in parameter_index:
+                    findings.append(
+                        _finding(
+                            "reference",
+                            f"growth_driver_tree.{did}.parameter_ids",
+                            f"unknown growth driver parameter_id: {pid}",
+                        )
+                    )
+                elif base_all is not None and pid not in base_all:
+                    findings.append(
+                        _finding(
+                            "reference",
+                            f"growth_driver_tree.{did}.parameter_ids",
+                            f"growth driver parameter_id is not used by the base forecast: {pid}",
+                        )
+                    )
             for node in driver.get("evidence_nodes", []):
                 if not isinstance(node, dict):
                     continue
@@ -726,12 +884,21 @@ def _check_aggregates(data: dict[str, Any]) -> list[dict[str, str]]:
         for driver in tree.get("drivers", []):
             if not isinstance(driver, dict):
                 continue
+            did = driver.get("driver_id", "<unknown>")
             for attr in driver.get("segment_attribution", []):
                 if not isinstance(attr, dict):
                     continue
                 name = attr.get("segment_name")
                 weight = attr.get("weight")
                 if isinstance(weight, (int, float)) and not isinstance(weight, bool):
+                    if weight == 0 or weight < -1 or weight > 1:
+                        findings.append(
+                            _finding(
+                                "aggregate",
+                                f"growth_driver_tree.{did}.{name}",
+                                f"growth driver attribution weight must be in [-1, 1] excluding zero: {did}/{name} (got {weight})",
+                            )
+                        )
                     weights[name] = weights.get(name, 0.0) + weight
         for name, total in weights.items():
             if abs(total - 1.0) > 1e-9:

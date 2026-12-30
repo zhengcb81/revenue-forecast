@@ -444,6 +444,7 @@ def resolve_filing_result(
     filing_fetch_root: Path | None = None,
     company_wiki_config: Path | None = None,
     source_ref_v2: bool = False,
+    debug: bool = False,
 ) -> dict[str, Any]:
     """Resolve (or, when authorized, ensure) a filing via filing-fetch.
 
@@ -467,6 +468,8 @@ def resolve_filing_result(
         cmd.append("--allow-download")
     if source_ref_v2:
         cmd.append("--source-ref-v2")
+    if debug:
+        cmd.append("--debug")
     if company_wiki_config is not None:
         cmd.extend(["--config", str(company_wiki_config)])
     cmd.extend(["--timeout-seconds", str(effective_timeout)])
@@ -583,12 +586,13 @@ def resolve_filing(
     request: dict[str, Any], *, allow_download: bool = False,
     timeout_seconds: float | None = None, filing_fetch_root: Path | None = None,
     company_wiki_config: Path | None = None, source_ref_v2: bool = False,
+    debug: bool = False,
 ) -> dict[str, Any]:
     """Compatibility API: return only the selected capture-ready filing."""
     return select_filing(resolve_filing_result(
         request, allow_download=allow_download, timeout_seconds=timeout_seconds,
         filing_fetch_root=filing_fetch_root, company_wiki_config=company_wiki_config,
-        source_ref_v2=source_ref_v2,
+        source_ref_v2=source_ref_v2, debug=debug,
     ))
 
 
@@ -633,13 +637,13 @@ def _emit_error(
 def _read_cli_request(request_file: str | None, runtime: Invocation) -> dict | None:
     if request_file:
         try:
-            request_text = Path(request_file).read_text(encoding="utf-8")
+            request_text = Path(request_file).read_text(encoding="utf-8-sig")
         except OSError as exc:
             runtime.note_native("config_error", kind="refusal", effect="not_started", error=exc)
             _emit_error("config_error", redact_text(f"cannot read request file: {exc}"), retryable=False)
             return None
     else:
-        request_text = sys.stdin.read()
+        request_text = sys.stdin.read().lstrip("\ufeff")
     runtime.stage = "request-decode"
     runtime.note_input(request_text)
     try:
@@ -707,6 +711,11 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
         help="request a pathless SourceRef for a later verified company-wiki read",
     )
     parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="forward --debug to filing-fetch to include per-candidate exclusion traces",
+    )
+    parser.add_argument(
         "--timeout-seconds",
         type=float,
         default=None,
@@ -743,6 +752,7 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
             filing_fetch_root=root,
             company_wiki_config=args.company_wiki_config,
             source_ref_v2=args.source_ref_v2,
+            debug=args.debug,
         )
     except _ClientError as exc:
         _report_client_failure(exc, runtime)

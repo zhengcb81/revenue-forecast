@@ -730,6 +730,13 @@ def validate_evidence_claims(
         "growth_driver",
     }
     allowed_support_types = {"exact_value", "rationale_support", "policy_support"}
+    range_target_ids = {
+        target.get("target_id")
+        for target in data.get("management_targets", [])
+        if isinstance(target, dict)
+        and isinstance(target.get("target_id"), str)
+        and target.get("raw_value_kind") in {"numeric_range", "qualitative_range"}
+    }
     assert isinstance(claims, list)  # narrow; require() above enforced
     for position, claim in enumerate(claims):
         prefix = f"evidence_claims[{position}]"
@@ -782,11 +789,16 @@ def validate_evidence_claims(
                     f"directional evidence_role {evidence_role} cannot carry extracted_value: {claim_id}",
                 )
             if evidence_role == "value_range":
-                require(
-                    support_type == "exact_value"
-                    and claim.get("extracted_value") is not None,
-                    f"value_range evidence_role requires an exact value claim: {claim_id}",
+                is_range_target = (
+                    target_type == "management_target"
+                    and target_id in range_target_ids
                 )
+                if not is_range_target:
+                    require(
+                        support_type == "exact_value"
+                        and claim.get("extracted_value") is not None,
+                        f"value_range evidence_role requires an exact value claim: {claim_id}",
+                    )
             if evidence_role == "recognition_policy":
                 require(
                     support_type == "policy_support",
