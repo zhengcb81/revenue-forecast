@@ -176,6 +176,13 @@ class TestFG47FG48FG49(unittest.TestCase):
         f8 = lint_input.lint(d8)
         self.assertTrue(any(f["category"] == "sensitivity" and "sensitivity_domain" in f["message"] for f in f8), f8)
 
+        # 9 (FG-50). Missing scenario rationale + CAS/EO non-financial exclusion
+        d9 = copy.deepcopy(self.base)
+        d9["segments"][0]["scenarios"]["low"].pop("rationale", None)
+        f9 = lint_input.lint(d9)
+        self.assertTrue(any(f["category"] == "segment_shape" and "rationale" in f["message"] for f in f9), f9)
+        self.assertEqual(lint_input._conclusion_digit_tokens("遵循 CAS 14/21 与美国 EO 14421 披露口径"), [])
+
     def test_fg49_source_preparation_forwards_debug_and_reads_utf8_bom(self) -> None:
         cmd = source_preparation._filing_fetch_command(
             (sys.executable,),

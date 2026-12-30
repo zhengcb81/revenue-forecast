@@ -294,6 +294,16 @@ def _check_references(
                             f"segment {seg_name} scenario {sc_name} driver_parameter_ids must be an object",
                         )
                     )
+                if sc_name in {"low", "base", "high"}:
+                    rat = sc_body.get("rationale")
+                    if not isinstance(rat, str) or not rat.strip():
+                        findings.append(
+                            _finding(
+                                "segment_shape",
+                                f"segments.{seg_name}.scenarios.{sc_name}.rationale",
+                                f"{seg_name}/{sc_name} requires a non-empty rationale",
+                            )
+                        )
         recognition = seg.get("recognition")
         if isinstance(recognition, dict):
             if (
@@ -572,8 +582,8 @@ _MONTH_NAME = (
     r"Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?"
 )
 _NON_FINANCIAL_PATTERNS: tuple[re.Pattern[str], ...] = (
-    # Accounting / regulatory standards, rules, and SEC/exchange forms
-    re.compile(r"\b(?:ASC|ASU|FASB|IAS|IFRS|SAB|SFAS|FIN|EITF|Topic)\s+\d[\d.-]*", re.IGNORECASE),
+    # Accounting / regulatory standards, rules, executive orders, and SEC/exchange forms
+    re.compile(r"\b(?:ASC|ASU|FASB|IAS|IFRS|CAS|SAB|SFAS|FIN|EITF|Topic|EO)\s+\d[\d./-]*", re.IGNORECASE),
     re.compile(r"\bRule\s+\d+[A-Za-z]?\d*(?:-\d+)*\b", re.IGNORECASE),
     re.compile(r"\b(?:Article|Art\.?|Section|Sec\.?)\s+\d[\d.]*(?:\([A-Za-z0-9]+\))*", re.IGNORECASE),
     re.compile(
