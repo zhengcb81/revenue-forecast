@@ -49,6 +49,7 @@ READ_ONLY_COMMANDS = frozenset({
     "list-runs", "list-reports", "get-run", "get-report", "get-model",
     "get-attempt", "get-calculation", "get-calculation-trace", "get-calculation-trace-page",
     "get-source-snapshot", "get-forecast-snapshot", "verify",
+    "list-library", "get-library-report",
 })
 WRITE_COMMANDS = frozenset({"import-w09"})
 

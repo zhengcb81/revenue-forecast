@@ -37,6 +37,8 @@ EXPECTED_PUBLIC_METHODS = frozenset({
     "get_calculation",
     "get_calculation_trace",
     "compare_reports",
+    "list_library",
+    "get_library_report",
 })
 
 FORBIDDEN_NON_READ_MEMBERS = frozenset({

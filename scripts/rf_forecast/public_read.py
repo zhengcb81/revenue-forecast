@@ -19,6 +19,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from rf_forecast.catalog.forecast_library import ForecastLibrary
 from rf_forecast.catalog.report_catalog import ReportCatalog
 from rf_forecast.catalog.report_catalog_compare import (
     SCHEMA_VERSION as COMPARISON_SCHEMA_VERSION,
@@ -39,7 +40,7 @@ _OWNER_ROOT_REQUIRED_MESSAGE = (
 class ReportCatalogClient:
     """Read-only facade over one owner workspace's report catalog."""
 
-    __slots__ = ("_catalog", "_lock")
+    __slots__ = ("_catalog", "_library", "_lock")
 
     def __init__(self, owner_root: str | Path) -> None:
         if isinstance(owner_root, Path):
@@ -52,6 +53,7 @@ class ReportCatalogClient:
         if resolved is None:
             raise DeploymentError("owner_root_missing", _OWNER_ROOT_REQUIRED_MESSAGE)
         self._catalog = ReportCatalog(root=resolved)
+        self._library = ForecastLibrary(resolved, catalog=self._catalog)
         self._lock = threading.RLock()
 
     # -- catalog reads ------------------------------------------------------
@@ -123,3 +125,15 @@ class ReportCatalogClient:
         with self._lock:
             result = _compare_reports(request, catalog=self._catalog)
         return {"schema_version": COMPARISON_SCHEMA_VERSION, **result}
+
+    # -- auto-discovered forecast library reads -----------------------------
+
+    def list_library(self) -> dict[str, Any]:
+        """Return the pathless ``rf-forecast-library/1`` catalog over output/ and ReportCatalog."""
+        with self._lock:
+            return self._library.list_library()
+
+    def get_library_report(self, report_id: str) -> dict[str, Any]:
+        """Return the full ``rf-forecast-library-detail/1`` payload for one library report."""
+        with self._lock:
+            return self._library.get_library_report(report_id)

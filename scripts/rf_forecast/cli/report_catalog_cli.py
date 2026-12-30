@@ -32,6 +32,7 @@ from rf_forecast.observability.rf_cli_feedback import DiagnosticParser, Invocati
 from rf_forecast.observability.rf_local_diagnostics import redact_text
 
 with observe_startup(__file__, native_entry=__name__ == "__main__"):
+    from rf_forecast.catalog.forecast_library import ForecastLibrary
     from rf_forecast.catalog.report_catalog import CatalogError, ReportCatalog, import_w09
     from rf_forecast.catalog.report_catalog_deployment import (DeploymentError, assert_read_only_command,
                                            build_catalog, resolve_owner_root, split_owner_root)
@@ -135,6 +136,9 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
     snapshot.add_argument("--snapshot-id", required=True)
     verify = commands.add_parser("verify")
     verify.add_argument("--report-id")
+    commands.add_parser("list-library")
+    lib_report = commands.add_parser("get-library-report")
+    lib_report.add_argument("--report-id", required=True)
     migration = commands.add_parser("import-w09")
     migration.add_argument("--entity-id", required=True)
     migration.add_argument("--analysis-subject-id")
@@ -180,6 +184,10 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
             output = catalog.get_source_snapshot(args.report_id, args.snapshot_id)
         elif args.command == "verify":
             output = catalog.verify(report_id=args.report_id)
+        elif args.command == "list-library":
+            output = ForecastLibrary(catalog.root, catalog=catalog).list_library()
+        elif args.command == "get-library-report":
+            output = ForecastLibrary(catalog.root, catalog=catalog).get_library_report(args.report_id)
         else:
             try:
                 identity_evidence = json.loads(args.identity_evidence_json)

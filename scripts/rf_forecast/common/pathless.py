@@ -35,7 +35,7 @@ DEFAULT_FORBIDDEN_PATH_KEYS: frozenset[str] = frozenset({
     "absolute_path",
 })
 
-PHYSICAL_LOCATOR_RE = re.compile(r"(?:[A-Za-z]:[\\/]|\\\\|/(?:Users|home|tmp|var)/)")
+PHYSICAL_LOCATOR_RE = re.compile(r"(?:(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\\\\|/(?:Users|home|tmp|var)/)")
 
 
 def is_physical_locator(value: Any) -> bool:
