@@ -126,6 +126,20 @@ class HashLogicTests(unittest.TestCase):
         self.assertEqual(fix_hashes.find_hash_drift(data), [])
         validate_document(data)
 
+    def test_host_receipt_hash_synced_in_one_pass_with_outer_capture(self) -> None:
+        data = copy.deepcopy(self.base)
+        source = data["sources"][0]
+        source["capture"]["host_receipt"]["receipt_sha256"] = "0" * 64
+        source["capture"]["receipt_sha256"] = "1" * 64
+        drift = fix_hashes.find_hash_drift(data)
+        self.assertTrue(any(d["kind"] == "host_receipt" for d in drift), drift)
+        self.assertTrue(any(d["kind"] == "capture_receipt" for d in drift), drift)
+        changes = fix_hashes.apply_hash_fixes(data)
+        self.assertIn("sources[0].capture.host_receipt.receipt_sha256", changes)
+        self.assertIn("sources[0].capture.receipt_sha256", changes)
+        self.assertEqual(fix_hashes.find_hash_drift(data), [])
+        validate_document(data)
+
 
 class FixHashesCliTests(unittest.TestCase):
     def setUp(self) -> None:

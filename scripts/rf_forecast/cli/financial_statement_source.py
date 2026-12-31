@@ -39,9 +39,13 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
 
     try:
         raw = args.request_file.read_bytes() if args.request_file else sys.stdin.buffer.read()
+        if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+            raw = raw.decode("utf-16").encode("utf-8")
+        elif raw.startswith(b"\xef\xbb\xbf"):
+            raw = raw[3:]
         runtime.note_input(raw)
         request = decode_object(raw)
-    except (OSError, NarrativeTransportError) as error:
+    except (OSError, UnicodeDecodeError, NarrativeTransportError) as error:
         runtime.note_native("invalid_statement_request", kind="refusal", effect="not_started", error=error)
         envelope = {
             "schema_version": STATEMENTS_RESPONSE, "status": "request_error",

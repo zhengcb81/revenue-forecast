@@ -181,9 +181,16 @@ _NON_FLOW_DIMENSIONS = frozenset({
 })
 
 
-def _flow_parameter(parameter: dict) -> bool:
-    return (parameter.get("time_basis") in {"annual", PERIOD_FLOW_TIME_BASIS}
-            and parameter.get("dimension") not in _NON_FLOW_DIMENSIONS)
+def _flow_parameter(
+    parameter: dict, *, allow_flow_dimensions: frozenset[str] = frozenset(),
+) -> bool:
+    return (
+        parameter.get("time_basis") in {"annual", PERIOD_FLOW_TIME_BASIS}
+        and (
+            parameter.get("dimension") not in _NON_FLOW_DIMENSIONS
+            or parameter.get("dimension") in allow_flow_dimensions
+        )
+    )
 
 
 # Dimensional powers are independent of caller/output labels. Currency/scale
@@ -223,7 +230,13 @@ class _FormulaType:
     literal_zero: bool = False
 
 
-def validate_derived_flow_ancestry(parameter_id: str, parameter: dict, parameter_index: dict[str, dict]) -> None:
+def validate_derived_flow_ancestry(
+    parameter_id: str,
+    parameter: dict,
+    parameter_index: dict[str, dict],
+    *,
+    allow_flow_dimensions: frozenset[str] = frozenset(),
+) -> None:
     """3.10 actual formula dimension/period ancestry, not an annual label.
 
     Units and period meaning follow every actual operator to the original
@@ -269,7 +282,7 @@ def validate_derived_flow_ancestry(parameter_id: str, parameter: dict, parameter
                 # dimensional meaning of like operating-period prices. Different
                 # genuine roles use actual flow-derived prices/native models.
                 period = _PeriodExpression(0.0, {dimension: 1.0})
-            elif temporal and _flow_parameter(item):
+            elif temporal and _flow_parameter(item, allow_flow_dimensions=allow_flow_dimensions):
                 period = flow_period
             result = _FormulaType(dict(expected), period, float(item["value"]))
             memo[identifier] = result
@@ -356,7 +369,13 @@ def _dated_ancestor(parameter: dict, index: dict[str, dict], seen: set[str]) -> 
     return False
 
 
-def _flow_coefficients(parameter_id: str, parameter: dict, index: dict[str, dict]) -> dict[int, float]:
+def _flow_coefficients(
+    parameter_id: str,
+    parameter: dict,
+    index: dict[str, dict],
+    *,
+    allow_flow_dimensions: frozenset[str] = frozenset(),
+) -> dict[int, float]:
     """Linear temporal provenance, using the native arithmetic evaluator.
 
     Scalar/rate/price factors scale amounts, not intervals. Zero-weight and
@@ -384,7 +403,11 @@ def _flow_coefficients(parameter_id: str, parameter: dict, index: dict[str, dict
             return walk(node.body)
         if isinstance(node, ast.Name):
             position = int(node.id[1:])  # validated native x0/x1/... vocabulary
-            return ({position: 1.0}, 0.0) if _flow_parameter(inputs[position]) else ({}, values[position])
+            return (
+                ({position: 1.0}, 0.0)
+                if _flow_parameter(inputs[position], allow_flow_dimensions=allow_flow_dimensions)
+                else ({}, values[position])
+            )
         if isinstance(node, ast.Constant):
             return {}, scalar(node)
         if isinstance(node, ast.UnaryOp):
@@ -415,7 +438,15 @@ def _flow_coefficients(parameter_id: str, parameter: dict, index: dict[str, dict
     return walk(parsed)[0]
 
 
-def _flow_atoms(input_id: str, coefficient: float, index: dict[str, dict], fiscal_year_end: str, stack: frozenset[str]) -> list[tuple[date, date, str, float, str]]:
+def _flow_atoms(
+    input_id: str,
+    coefficient: float,
+    index: dict[str, dict],
+    fiscal_year_end: str,
+    stack: frozenset[str],
+    *,
+    allow_flow_dimensions: frozenset[str] = frozenset(),
+) -> list[tuple[date, date, str, float, str]]:
     """Keep original flow identities through dated derived aliases/bridges.
 
     Output definition changes never change these atoms. Annual-only legacy
@@ -429,9 +460,14 @@ def _flow_atoms(input_id: str, coefficient: float, index: dict[str, dict], fisca
         or _dated_ancestor(source, index, {input_id})
     ):
         result: list[tuple[date, date, str, float, str]] = []
-        for position, weight in _flow_coefficients(input_id, source, index).items():
-            result.extend(_flow_atoms(source["input_parameter_ids"][position], coefficient * weight,
-                                      index, fiscal_year_end, stack | {input_id}))
+        for position, weight in _flow_coefficients(
+            input_id, source, index, allow_flow_dimensions=allow_flow_dimensions,
+        ).items():
+            result.extend(_flow_atoms(
+                source["input_parameter_ids"][position], coefficient * weight,
+                index, fiscal_year_end, stack | {input_id},
+                allow_flow_dimensions=allow_flow_dimensions,
+            ))
         return result
     if source.get("time_basis") == "annual":
         start, end = fiscal_year_window(fiscal_year_end, period_year(source.get("period"), f"{input_id}.period"))
@@ -472,10 +508,31 @@ def validate_windowed_composition(
     economic flow twice. Legacy annual-only formulas keep their prior meaning;
     annual derived nodes with dated ancestors use exactly the dated-flow rule.
     """
-    if not _flow_parameter(parameter):
+    # Stock-flow models (project_backlog.new_bookings, reserve_depletion.additions)
+    # carry flow parameters with dimension="backlog" or "reserve_volume" when
+    # composed from dated period_flow inputs (e.g. 9M26 + Q4E bookings). Revenue
+    # outputs still never admit raw backlog/reserve stocks as flow inputs.
+    dimension = parameter.get("dimension")
+    allow_flow_dimensions: frozenset[str] = (
+        frozenset({dimension})
+        if dimension in {"backlog", "reserve_volume"}
+        and (
+            parameter.get("time_basis") == PERIOD_FLOW_TIME_BASIS
+            or _dated_ancestor(parameter, parameter_index, {parameter_id})
+        )
+        else frozenset()
+    )
+    if not _flow_parameter(parameter, allow_flow_dimensions=allow_flow_dimensions):
         return
-    if parameter.get("dimension") == "revenue" or parameter.get("time_basis") == PERIOD_FLOW_TIME_BASIS:
-        validate_derived_flow_ancestry(parameter_id, parameter, parameter_index)
+    if (
+        dimension == "revenue"
+        or parameter.get("time_basis") == PERIOD_FLOW_TIME_BASIS
+        or bool(allow_flow_dimensions)
+    ):
+        validate_derived_flow_ancestry(
+            parameter_id, parameter, parameter_index,
+            allow_flow_dimensions=allow_flow_dimensions,
+        )
     if parameter.get("time_basis") == "annual" and not _dated_ancestor(parameter, parameter_index, {parameter_id}):
         return
     year = period_year(parameter.get("period"), f"{parameter_id}.period")
@@ -492,7 +549,10 @@ def validate_windowed_composition(
     explained = isinstance(rationale, str) and bool(rationale.strip())
     windows: list[tuple[date, date, str, float, str]] = []
     atoms: list[tuple[date, date, str, float, str]] = []
-    for position, coefficient in _flow_coefficients(parameter_id, parameter, parameter_index).items():
+    for position, coefficient in _flow_coefficients(
+        parameter_id, parameter, parameter_index,
+        allow_flow_dimensions=allow_flow_dimensions,
+    ).items():
         input_id = parameter["input_parameter_ids"][position]
         source = parameter_index[input_id]
         if source.get("time_basis") == "annual":
@@ -505,7 +565,10 @@ def validate_windowed_composition(
                 f"lies outside the composed window {result_start}..{result_end}")
         semantic = " ".join(str(source.get("definition", "")).casefold().split())
         windows.append((start, end, input_id, coefficient, semantic))
-        atoms.extend(_flow_atoms(input_id, coefficient, parameter_index, fiscal_year_end, frozenset({parameter_id})))
+        atoms.extend(_flow_atoms(
+            input_id, coefficient, parameter_index, fiscal_year_end, frozenset({parameter_id}),
+            allow_flow_dimensions=allow_flow_dimensions,
+        ))
     require(bool(windows), f"{parameter_id}: dated composition needs a flow-bearing input; stock/rate alone cannot establish recognized revenue")
     for position, (start, end, input_id, coefficient, semantic) in enumerate(atoms):
         for other_start, other_end, other_id, other_coefficient, other_semantic in atoms[position + 1:]:

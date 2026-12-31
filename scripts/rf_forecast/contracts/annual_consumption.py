@@ -119,7 +119,12 @@ def validate_annual_consumption(
         if basis == "annual":
             if (data.get("schema_version") == DATED_CONTRIBUTION_SCHEMA_VERSION
                     and parameter_id in flow_roles and parameter.get("kind") == "derived_fact"):
-                validate_derived_flow_ancestry(parameter_id, parameter, parameter_index)
+                dim = parameter.get("dimension")
+                allow = frozenset({dim}) if isinstance(dim, str) and dim in {"backlog", "reserve_volume"} else frozenset()
+                validate_derived_flow_ancestry(
+                    parameter_id, parameter, parameter_index,
+                    allow_flow_dimensions=allow,
+                )
             continue
         if basis == "point_in_time" and parameter_id not in flow_roles:
             continue

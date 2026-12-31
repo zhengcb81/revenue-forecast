@@ -29,9 +29,35 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from rf_forecast.contracts.evidence import ForecastInputError, canonical_sha256, text_sha256  # noqa: F401
+from rf_forecast.contracts.evidence import (  # noqa: F401
+    SIGNATURE_FIELDS,
+    ForecastInputError,
+    canonical_sha256,
+    text_sha256,
+)
 
 _HEX64 = re.compile(r"[0-9a-f]{64}")
+
+
+def _expected_host_receipt_sha256(capture: dict[str, Any]) -> str | None:
+    """Recompute unsigned capture.host_receipt.receipt_sha256 when present.
+
+    Signed host receipts (carrying Ed25519 signature/public_key_fingerprint) are
+    never rewritten because mutating them would invalidate the signature.
+    """
+    host_receipt = capture.get("host_receipt")
+    if not isinstance(host_receipt, dict):
+        return None
+    if host_receipt.get("receipt_sha256") is None:
+        return None
+    if SIGNATURE_FIELDS & set(host_receipt):
+        return None
+    payload = {
+        key: value
+        for key, value in host_receipt.items()
+        if key != "receipt_sha256" and key not in SIGNATURE_FIELDS
+    }
+    return canonical_sha256(payload)
 
 
 def _corrected_receipts(data: dict[str, Any]) -> dict[Any, str]:
@@ -39,6 +65,8 @@ def _corrected_receipts(data: dict[str, Any]) -> dict[Any, str]:
 
     Minimal captures (``{captured_date, snapshot_sha256}``) omit ``receipt_sha256``
     and stay omitted rather than having a ceremony receipt hash fabricated.
+    When an unsigned ``host_receipt`` is present, compute the outer receipt hash
+    against the synced ``host_receipt.receipt_sha256`` so one pass converges.
     """
     receipts: dict[Any, str] = {}
     for source in data.get("sources", []):
@@ -50,6 +78,9 @@ def _corrected_receipts(data: dict[str, Any]) -> dict[Any, str]:
         if capture.get("receipt_sha256") is None:
             continue
         payload = {key: value for key, value in capture.items() if key != "receipt_sha256"}
+        expected_host = _expected_host_receipt_sha256(capture)
+        if expected_host is not None and isinstance(payload.get("host_receipt"), dict):
+            payload["host_receipt"] = {**payload["host_receipt"], "receipt_sha256": expected_host}
         receipts[source.get("source_id")] = canonical_sha256(payload)
     return receipts
 
@@ -83,6 +114,19 @@ def find_hash_drift(data: dict[str, Any]) -> list[dict[str, str]]:
         capture = source.get("capture") if isinstance(source, dict) else None
         if not isinstance(capture, dict):
             continue
+        expected_host = _expected_host_receipt_sha256(capture)
+        host_receipt = capture.get("host_receipt")
+        if (
+            expected_host is not None
+            and isinstance(host_receipt, dict)
+            and host_receipt.get("receipt_sha256") != expected_host
+        ):
+            drift.append({
+                "path": f"sources[{i}].capture.host_receipt.receipt_sha256",
+                "kind": "host_receipt",
+                "stored": str(host_receipt.get("receipt_sha256")),
+                "expected": expected_host,
+            })
         expected = corrected_receipts.get(source.get("source_id"))
         if expected is not None and capture.get("receipt_sha256") != expected:
             drift.append({
@@ -142,6 +186,15 @@ def apply_hash_fixes(data: dict[str, Any]) -> list[str]:
         capture = source.get("capture") if isinstance(source, dict) else None
         if not isinstance(capture, dict):
             continue
+        expected_host = _expected_host_receipt_sha256(capture)
+        host_receipt = capture.get("host_receipt")
+        if (
+            expected_host is not None
+            and isinstance(host_receipt, dict)
+            and host_receipt.get("receipt_sha256") != expected_host
+        ):
+            host_receipt["receipt_sha256"] = expected_host
+            changes.append(f"sources[{i}].capture.host_receipt.receipt_sha256")
         expected = corrected_receipts.get(source.get("source_id"))
         if expected is not None and capture.get("receipt_sha256") != expected:
             capture["receipt_sha256"] = expected
@@ -182,8 +235,13 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
     args = parser.parse_args(argv)
 
     try:
-        data = json.loads(args.input.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, ForecastInputError) as exc:
+        raw_bytes = args.input.read_bytes()
+        if raw_bytes.startswith((b"\xff\xfe", b"\xfe\xff")):
+            text = raw_bytes.decode("utf-16")
+        else:
+            text = raw_bytes.decode("utf-8-sig")
+        data = json.loads(text)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ForecastInputError) as exc:
         runtime.note_native(type(exc).__name__, kind="refusal", effect="not_started", error=exc)
         print(redact_text(f"error: {exc}"), file=sys.stderr)
         return 2
