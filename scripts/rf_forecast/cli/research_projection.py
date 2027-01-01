@@ -25,8 +25,8 @@ def main(*, runtime: Invocation):
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    data = json.loads(args.input.read_text(encoding="utf-8"))
-    plan = json.loads(args.plan.read_text(encoding="utf-8"))
+    data = json.loads(args.input.read_text(encoding="utf-8-sig"))
+    plan = json.loads(args.plan.read_text(encoding="utf-8-sig"))
     result = reconcile_authoring_explanations(data, plan)
     rendered = json.dumps(result, ensure_ascii=False, indent=2) + "\n"
     args.output.parent.mkdir(parents=True, exist_ok=True)

@@ -129,7 +129,7 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
     source = Path(selected_input)
     try:
         payload = source.read_bytes()
-        data = json.loads(payload.decode("utf-8"))
+        data = json.loads(payload.decode("utf-8-sig"))
     except (OSError, ValueError) as exc:
         runtime.note_native(type(exc).__name__, kind="refusal", effect="not_started", error=exc)
         print(redact_text(f"cannot read input {source}: {exc}"), file=sys.stderr)

@@ -23,13 +23,19 @@ from rf_forecast.observability.rf_cli_feedback import DiagnosticParser, Invocati
 from rf_forecast.observability.rf_local_diagnostics import redact_text
 
 import json
+import math
 import re
 import sys
 from pathlib import Path
 from typing import Any
 
 from rf_forecast.cli import fix_hashes
-from rf_forecast.contracts.constants import GROWTH_DRIVER_PERSISTENCE, SOURCE_RANKS
+from rf_forecast.contracts.constants import (
+    DIRECTIONAL_EVIDENCE_ROLES,
+    GROWTH_DRIVER_EVIDENCE_ROLES,
+    GROWTH_DRIVER_PERSISTENCE,
+    SOURCE_RANKS,
+)
 from rf_forecast.contracts.schema_fields import (  # ZR-702: single source of truth (REV-01/03)
     CAPTURE_KNOWN as CAPTURE_KNOWN,
     CAPTURE_REQUIRED,
@@ -190,6 +196,7 @@ def _check_references(
                         f"parameter {pid} references unknown source {sid}",
                     )
                 )
+        linked_param_claims: list[dict[str, Any]] = []
         for cid in parameter.get("claim_ids", []):
             if cid not in claim_index:
                 findings.append(
@@ -218,6 +225,41 @@ def _check_references(
                             "claim_role",
                             f"parameters.{pid}.claim_ids",
                             f"parameter claim {cid} cannot use evidence_role='counterevidence'",
+                        )
+                    )
+                else:
+                    linked_param_claims.append(claim)
+        if linked_param_claims:
+            kind = parameter.get("kind")
+            if kind in {"reported_fact", "management_guidance"} and not any(
+                c.get("support_type") == "exact_value" for c in linked_param_claims
+            ):
+                findings.append(
+                    _finding(
+                        "claim_role",
+                        f"parameters.{pid}.claim_ids",
+                        f"{kind} {pid} requires an exact-value claim",
+                    )
+                )
+            if kind in {"analyst_assumption", "scenario_stress"} and parameter.get("source_ids"):
+                if not any(
+                    c.get("support_type") == "rationale_support"
+                    for c in linked_param_claims
+                ):
+                    findings.append(
+                        _finding(
+                            "claim_role",
+                            f"parameters.{pid}.claim_ids",
+                            f"source-linked assumption {pid} requires a rationale-support claim",
+                        )
+                    )
+                roled = [c for c in linked_param_claims if c.get("evidence_role")]
+                if roled and all(c.get("evidence_role") == "history_base" for c in roled):
+                    findings.append(
+                        _finding(
+                            "claim_role",
+                            f"parameters.{pid}.claim_ids",
+                            f"history_base claims alone cannot support assumption {pid}",
                         )
                     )
     for record in data.get("historical_revenue", []):
@@ -424,6 +466,57 @@ def _check_references(
                         )
                     )
     for cid, claim in claim_index.items():
+        sid = claim.get("source_id")
+        if isinstance(sid, str) and source_ids and sid not in source_ids:
+            findings.append(
+                _finding(
+                    "reference",
+                    f"evidence_claims.{cid}.source_id",
+                    f"unknown claim source_id: {sid}",
+                )
+            )
+        evidence_role = claim.get("evidence_role")
+        if evidence_role is not None:
+            if evidence_role not in GROWTH_DRIVER_EVIDENCE_ROLES:
+                findings.append(
+                    _finding(
+                        "claim_role",
+                        f"evidence_claims.{cid}.evidence_role",
+                        f"unsupported evidence_role for {cid}: {evidence_role!r} "
+                        f"(allowed: {sorted(GROWTH_DRIVER_EVIDENCE_ROLES)})",
+                    )
+                )
+            else:
+                target_type = claim.get("target_type")
+                target_id = claim.get("target_id")
+                target_param = (
+                    parameter_index.get(target_id)
+                    if target_type == "parameter" and isinstance(target_id, str)
+                    else None
+                )
+                factual_history = (
+                    evidence_role == "history_base"
+                    and claim.get("support_type") == "exact_value"
+                    and (
+                        target_type == "historical_revenue"
+                        or (
+                            isinstance(target_param, dict)
+                            and target_param.get("kind") == "reported_fact"
+                        )
+                    )
+                )
+                if (
+                    evidence_role in DIRECTIONAL_EVIDENCE_ROLES
+                    and not factual_history
+                    and claim.get("extracted_value") is not None
+                ):
+                    findings.append(
+                        _finding(
+                            "claim_role",
+                            f"evidence_claims.{cid}.extracted_value",
+                            f"directional evidence_role {evidence_role} cannot carry extracted_value: {cid}",
+                        )
+                    )
         if claim.get("evidence_role") == "value_range":
             is_range_target = (
                 claim.get("target_type") == "management_target"
@@ -440,6 +533,72 @@ def _check_references(
                         f"value_range evidence_role requires an exact value claim: {cid}",
                     )
                 )
+        if claim.get("target_type") == "parameter":
+            target_id = claim.get("target_id")
+            if isinstance(target_id, str):
+                if target_id not in parameter_index:
+                    findings.append(
+                        _finding(
+                            "reference",
+                            f"evidence_claims.{cid}.target_id",
+                            f"unknown claim parameter target: {target_id}",
+                        )
+                    )
+                else:
+                    target_param = parameter_index[target_id]
+                    param_sources = target_param.get("source_ids")
+                    if (
+                        isinstance(sid, str)
+                        and isinstance(param_sources, list)
+                        and sid not in param_sources
+                    ):
+                        findings.append(
+                            _finding(
+                                "reference",
+                                f"evidence_claims.{cid}.source_id",
+                                f"claim source {sid} is not registered on parameter {target_id}",
+                            )
+                        )
+                    if claim.get("support_type") == "exact_value":
+                        extracted = claim.get("extracted_value")
+                        pval = target_param.get("value")
+                        if (
+                            isinstance(extracted, (int, float))
+                            and not isinstance(extracted, bool)
+                            and isinstance(pval, (int, float))
+                            and not isinstance(pval, bool)
+                            and math.isfinite(float(extracted))
+                            and math.isfinite(float(pval))
+                            and not math.isclose(
+                                float(extracted), float(pval), rel_tol=0.0, abs_tol=1e-9
+                            )
+                        ):
+                            findings.append(
+                                _finding(
+                                    "reference",
+                                    f"evidence_claims.{cid}.extracted_value",
+                                    f"claim value mismatch for parameter {target_id}: "
+                                    f"claim={extracted}, parameter={pval}",
+                                )
+                            )
+                        if "unit" in target_param and claim.get("unit") != target_param["unit"]:
+                            findings.append(
+                                _finding(
+                                    "reference",
+                                    f"evidence_claims.{cid}.unit",
+                                    f"claim unit mismatch for parameter {target_id}: "
+                                    f"claim={claim.get('unit')!r}, parameter={target_param['unit']!r}",
+                                )
+                            )
+                        if "period" in target_param and claim.get("period") != target_param["period"]:
+                            findings.append(
+                                _finding(
+                                    "reference",
+                                    f"evidence_claims.{cid}.period",
+                                    f"claim period mismatch for parameter {target_id}: "
+                                    f"claim={claim.get('period')!r}, parameter={target_param['period']!r}",
+                                )
+                            )
     base_direct: set[str] | None = None
     base_all: set[str] | None = None
     if isinstance(data.get("segments"), list) and data.get("segments"):
@@ -1007,7 +1166,7 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
     args = parser.parse_args(argv)
 
     try:
-        data = json.loads(args.input.read_text(encoding="utf-8"))
+        data = json.loads(args.input.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError) as exc:
         runtime.note_native(type(exc).__name__, kind="refusal", effect="not_started", error=exc)
         print(redact_text(f"error: {exc}"), file=sys.stderr)

@@ -60,7 +60,7 @@ def main(*, runtime: Invocation) -> int:
         parser.error("the following arguments are required: input")
     runtime.stage = "input-decode"
     try:
-        raw = args.input.read_text(encoding="utf-8")
+        raw = args.input.read_text(encoding="utf-8-sig")
         runtime.note_input(raw)
         data = json.loads(raw)
         runtime.stage = "compute"

@@ -167,7 +167,7 @@ def _validate_catalog_config_role(resolved: Path) -> None:
     if resolved.suffix.lower() != ".json":
         return
     try:
-        payload = json.loads(resolved.read_text(encoding="utf-8"))
+        payload = json.loads(resolved.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError):
         return
     if isinstance(payload, dict) and "company_wiki_root" in payload:
@@ -187,7 +187,7 @@ def _catalog_config_from_bridge_json(bridge_path: Path, *, skill_root: Path) -> 
     if not resolved_bridge.is_file():
         return None
     try:
-        payload = json.loads(resolved_bridge.read_text(encoding="utf-8"))
+        payload = json.loads(resolved_bridge.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError):
         return None
     if not isinstance(payload, dict):
@@ -761,7 +761,7 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
         request = _read_request(runtime, args.request_file)
         runtime.stage = "prepare-source"
         prepare = prepare_source_result if args.result_envelope else prepare_source
-        narrative_request = (json.loads(args.narrative_request_file.read_text(encoding="utf-8"))
+        narrative_request = (json.loads(args.narrative_request_file.read_text(encoding="utf-8-sig"))
                              if args.narrative_request_file else None)
         record = prepare(
             request,

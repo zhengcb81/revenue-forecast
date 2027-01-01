@@ -740,11 +740,11 @@ def main(*, runtime: Invocation) -> int:
     args = parser.parse_args()
     try:
         if args.command == "create":
-            data = json.loads(args.input.read_text(encoding="utf-8"))
+            data = json.loads(args.input.read_text(encoding="utf-8-sig"))
             write_new_json(args.output, create_snapshot(data, args.version))
         else:
-            snapshot = json.loads(args.snapshot.read_text(encoding="utf-8"))
-            actuals = json.loads(args.actuals.read_text(encoding="utf-8"))
+            snapshot = json.loads(args.snapshot.read_text(encoding="utf-8-sig"))
+            actuals = json.loads(args.actuals.read_text(encoding="utf-8-sig"))
             rendered = evaluate_snapshot(snapshot, actuals)
             if args.output:
                 write_new_json(args.output, rendered)
