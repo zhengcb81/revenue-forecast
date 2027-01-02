@@ -11,8 +11,81 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from test_recognition_bridge import forecast_document  # noqa: E402
+from test_data_contract import finalize_contract  # noqa: E402
+from test_recognition_bridge import add_parameter, forecast_document  # noqa: E402
 from rf_forecast.cli import lint_input  # noqa: E402
+
+
+def _usage_platform_doc(base: dict) -> tuple[dict, str, str]:
+    """Return an engine-valid document whose Segment 0 uses usage_platform."""
+    data = copy.deepcopy(base)
+    seg = data["segments"][0]
+    years = data["forecast_years"]
+    for scenario, mult in (("low", 1.0), ("base", 1.1), ("high", 1.2)):
+        act_ids = [
+            add_parameter(
+                data, f"up_act_{scenario}_{year}", 100.0 * mult ** (year - 2025),
+                year, scenario, dimension="activity",
+            )
+            for year in years
+        ]
+        rate_ids = [
+            add_parameter(
+                data, f"up_rate_{scenario}_{year}", 1.0,
+                year, scenario, dimension="revenue_per_activity",
+            )
+            for year in years
+        ]
+        seg["scenarios"][scenario] = {
+            "model": "usage_platform",
+            "driver_parameter_ids": {
+                "eligible_activity": act_ids,
+                "monetization_rate": rate_ids,
+            },
+            "rationale": f"{scenario} usage platform test",
+        }
+    base_driver_ids = [
+        pid
+        for s in data["segments"]
+        for ids in s["scenarios"]["base"]["driver_parameter_ids"].values()
+        for pid in ids
+    ]
+    growth_rec = next(r for r in data["research_coverage"] if r["dimension"] == "growth_curve")
+    growth_rec["parameter_ids"] = base_driver_ids
+    data["growth_driver_tree"]["drivers"][0]["parameter_ids"] = [f"up_act_base_{years[0]}"]
+    finalize_contract(data)
+    return data, f"up_act_base_{years[0]}", f"up_act_base_{max(years)}"
+
+
+def _direct_growth_doc(base: dict) -> tuple[dict, str]:
+    """Return an engine-valid document whose Segment 0 uses direct_growth."""
+    data = copy.deepcopy(base)
+    seg = data["segments"][0]
+    years = data["forecast_years"]
+    for scenario, rate in (("low", 0.0), ("base", 0.1), ("high", 0.2)):
+        rate_ids = [
+            add_parameter(
+                data, f"dg_rate_{scenario}_{year}", rate,
+                year, scenario, dimension="ratio",
+            )
+            for year in years
+        ]
+        seg["scenarios"][scenario] = {
+            "model": "direct_growth",
+            "driver_parameter_ids": {"growth_rate": rate_ids},
+            "rationale": f"{scenario} direct growth test",
+        }
+    base_driver_ids = [
+        pid
+        for s in data["segments"]
+        for ids in s["scenarios"]["base"]["driver_parameter_ids"].values()
+        for pid in ids
+    ]
+    growth_rec = next(r for r in data["research_coverage"] if r["dimension"] == "growth_curve")
+    growth_rec["parameter_ids"] = base_driver_ids
+    data["growth_driver_tree"]["drivers"][0]["parameter_ids"] = [f"dg_rate_base_{years[0]}"]
+    finalize_contract(data)
+    return data, f"dg_rate_base_{years[0]}"
 
 
 class LintTests(unittest.TestCase):
@@ -129,6 +202,8 @@ class LintTests(unittest.TestCase):
                 "kind": "analyst_assumption",
                 "value": 0.1,
                 "unit": "ratio",
+                "dimension": "ratio",
+                "time_basis": "annual",
                 "period": "FY2026",
                 "definition": "assumption without explicit source_ids key",
                 "rationale": "sensitivity context",
@@ -140,6 +215,10 @@ class LintTests(unittest.TestCase):
                 "kind": "derived_fact",
                 "value": 100.0,
                 "unit": "USD million",
+                "currency": "USD",
+                "scale": "million",
+                "dimension": "revenue",
+                "time_basis": "annual",
                 "period": "FY2025",
                 "definition": "derived fact without source_ids key",
                 "formula": "x0",
@@ -299,94 +378,60 @@ class LintCliTests(unittest.TestCase):
         # Phase 17.3 正向护栏: 同记录引用的 claim excerpt 含该数字 → 0 findings
         data = copy.deepcopy(self.base)
         import hashlib
-        claim = next(c for c in data["evidence_claims"] if c["target_type"] == "parameter")
+        record = next(r for r in data["research_coverage"] if r["dimension"] == "growth_curve")
+        driver_pid = record["parameter_ids"][0]
+        claim = next(
+            c for c in data["evidence_claims"]
+            if c["target_type"] == "parameter" and c["target_id"] == driver_pid
+        )
         claim["excerpt"] = "來源摘錄：雲收入同比增長7%"
         claim["excerpt_sha256"] = hashlib.sha256(claim["excerpt"].encode("utf-8")).hexdigest()
-        record = next(r for r in data["research_coverage"] if r["dimension"] == "growth_curve")
         record["conclusion"] = "模型驅動收入路徑年增長7%（有 claim 背書）"
-        record["parameter_ids"] = [claim["target_id"]]
         result = self._run("--check-conclusion-facts", self._write(data))
-        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_sensitivity_absolute_level_param_pre_terminal_warns(self) -> None:
         # FG-09: advisory-only heuristic prints [advisory/sensitivity-propagation] and exits 0.
-        data = copy.deepcopy(self.base)
-        seg = data["segments"][0]
-        first_year = str(data["forecast_years"][0])
-        pid = f"0_base_{first_year}"
-        seg["scenarios"]["base"] = {
-            "model": "usage_platform",
-            "driver_parameter_ids": {"eligible_activity": [pid], "monetization_rate": []},
-            "rationale": "sensitivity propagation test",
-        }
+        data, pid_early, _pid_term = _usage_platform_doc(self.base)
         data["sensitivity_tests"] = [
-            {"name": "pre-terminal", "parameter_id": pid, "shock_type": "percent", "shock_value": 0.1},
+            {"name": "pre-terminal", "parameter_id": pid_early, "shock_type": "percent", "shock_value": 0.1},
         ]
-        data["growth_driver_tree"]["drivers"][0]["parameter_ids"] = [pid]
         result = self._run("--check-sensitivity-propagation", self._write(data))
-        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         output = result.stdout + result.stderr
         self.assertIn("[advisory/sensitivity-propagation]", output)
-        self.assertIn(pid, output)
+        self.assertIn(pid_early, output)
 
     def test_sensitivity_pre_terminal_suppressed_when_terminal_test_exists_on_same_driver(self) -> None:
         # FG-09: suppress noise when a terminal-year sensitivity test already covers the same segment/driver.
-        data = copy.deepcopy(self.base)
-        seg = data["segments"][0]
-        first_year = str(data["forecast_years"][0])
-        terminal_year = str(max(data["forecast_years"]))
-        pid_early = f"0_base_{first_year}"
-        pid_term = f"0_base_{terminal_year}"
-        seg["scenarios"]["base"] = {
-            "model": "usage_platform",
-            "driver_parameter_ids": {"eligible_activity": [pid_early, pid_term], "monetization_rate": []},
-            "rationale": "sensitivity propagation test",
-        }
+        data, pid_early, pid_term = _usage_platform_doc(self.base)
         data["sensitivity_tests"] = [
             {"name": "early", "parameter_id": pid_early, "shock_type": "percent", "shock_value": 0.1},
             {"name": "terminal", "parameter_id": pid_term, "shock_type": "percent", "shock_value": 0.1},
         ]
         self.assertEqual(lint_input.lint(data, check_sensitivity_propagation=True), [])
         result = self._run("--check-sensitivity-propagation", self._write(data))
-        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("sensitivity-propagation", result.stdout + result.stderr)
 
     def test_sensitivity_terminal_param_passes(self) -> None:
         # Phase 17.4 正向护栏: 终期年参数（usage_platform 绝对水平型但年份==终期）→ 0 findings
         # （真正触发 year >= terminal_year 短路分支，而非依赖模型传播型）
-        data = copy.deepcopy(self.base)
-        segment = data["segments"][0]
-        max_year = str(max(data["forecast_years"]))
-        pid = f"0_base_{max_year}"
-        segment["scenarios"]["base"] = {
-            "model": "usage_platform",
-            "driver_parameter_ids": {"eligible_activity": [pid], "monetization_rate": []},
-            "rationale": "sensitivity propagation test",
-        }
+        data, _pid_early, pid_term = _usage_platform_doc(self.base)
         data["sensitivity_tests"] = [
-            {"name": "terminal", "parameter_id": pid, "shock_type": "percent", "shock_value": 0.1},
+            {"name": "terminal", "parameter_id": pid_term, "shock_type": "percent", "shock_value": 0.1},
         ]
-        data["growth_driver_tree"]["drivers"][0]["parameter_ids"] = [pid]
         result = self._run("--check-sensitivity-propagation", self._write(data))
-        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_sensitivity_growth_rate_param_passes(self) -> None:
         # Phase 17.4 正向护栏: direct_growth growth_rate 为传播型 → 0 findings
-        data = copy.deepcopy(self.base)
-        seg = data["segments"][0]
-        first_year = str(data["forecast_years"][0])
-        pid = f"0_base_{first_year}"
-        seg["scenarios"]["base"] = {
-            "model": "direct_growth",
-            "driver_parameter_ids": {"growth_rate": [pid]},
-            "rationale": "sensitivity propagation test",
-        }
+        data, pid = _direct_growth_doc(self.base)
         data["sensitivity_tests"] = [
             {"name": "growth-rate", "parameter_id": pid, "shock_type": "percent", "shock_value": 0.1},
         ]
-        data["growth_driver_tree"]["drivers"][0]["parameter_ids"] = [pid]
         result = self._run("--check-sensitivity-propagation", self._write(data))
-        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 class LintHeuristicInProcessTests(unittest.TestCase):

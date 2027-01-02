@@ -1,18 +1,17 @@
-"""Collect-all static pre-flight linter for schema inputs.
+"""Collect-all pre-flight linter with full engine validation parity.
 
-Unlike the engine's own validators (which fail fast on the first violation),
-this linter accumulates **every** structural / reference / hash / aggregate
-finding it can detect without running the forecast, so an author can fix several
-problems per round-trip. It is a pre-flight only — the engine remains
-authoritative for semantic checks this linter does not replicate.
+Runs collect-all structural / reference / hash / aggregate checks AND delegates
+to the engine's canonical ``validate_document(collector=Collector())`` and
+``validate_formal_candidate`` so ``lint_input.py`` cannot silently drift behind
+``revenue_forecast.py --validate-only``.
 
 Hash checks reuse ``fix_hashes.find_hash_drift`` (which itself reuses the
 engine's ``canonical_sha256`` / ``text_sha256``), guaranteeing byte-for-byte
 agreement with the engine.
 
-CLI mirrors ``revenue_forecast.py``: positional input path, exit 0 when clean
-(or when only advisory heuristic warnings are reported) / exit 2 when any
-blocking structural/reference/hash/aggregate finding is reported.
+CLI mirrors ``revenue_forecast.py``: positional input path (or bundle directory
+containing ``input.json``), exit 0 when clean (or when only advisory heuristic
+warnings are reported) / exit 2 when any blocking finding is reported.
 """
 
 from __future__ import annotations
@@ -22,6 +21,7 @@ from rf_forecast.observability.rf_cli_feedback import observe_startup
 from rf_forecast.observability.rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observed_entry
 from rf_forecast.observability.rf_local_diagnostics import redact_text
 
+import copy
 import json
 import math
 import re
@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from rf_forecast.cli import fix_hashes
+from rf_forecast.cli.input_io import read_json_bytes_text, resolve_input_json_path
 from rf_forecast.contracts.constants import (
     DIRECTIONAL_EVIDENCE_ROLES,
     GROWTH_DRIVER_EVIDENCE_ROLES,
@@ -43,12 +44,14 @@ from rf_forecast.contracts.schema_fields import (  # ZR-702: single source of tr
     PARAMETER_REQUIRED,
     TOP_LEVEL_REQUIRED,
 )
-from rf_forecast.contracts.evidence import ForecastInputError
+from rf_forecast.contracts.evidence import Collector, ForecastInputError, MultiValidationError
+from rf_forecast.contracts.document import validate_document
 from rf_forecast.engine.forecast.calc import (
     referenced_parameter_ids,
     scenario_forecast_parameter_ids,
 )
 from rf_forecast.engine.research.revenue_basis import parse_revenue_basis
+from rf_forecast.reporting.forecast_application import validate_formal_candidate
 
 ADVISORY_CATEGORIES = frozenset(
     {"conclusion-facts", "sensitivity-propagation", "research-coverage-gaps"}
@@ -1103,6 +1106,52 @@ def _check_aggregates(data: dict[str, Any]) -> list[dict[str, str]]:
     return findings
 
 
+def _check_engine_validation(
+    data: dict[str, Any],
+    existing_findings: list[dict[str, str]],
+) -> list[dict[str, str]]:
+    """Run canonical engine validation so lint cannot drift behind --validate-only."""
+    seen_messages = {f["message"] for f in existing_findings}
+    has_hash_findings = any(f["category"] == "hash" for f in existing_findings)
+    engine_findings: list[dict[str, str]] = []
+
+    def _record(gate: str, message: str) -> None:
+        redacted = redact_text(message)
+        if redacted in seen_messages:
+            return
+        # Avoid noisy duplicate messages when static hash check already flagged the exact drift.
+        if has_hash_findings and (
+            "hash mismatch:" in message
+            or "capture receipt mismatch:" in message
+            or "snapshot mismatch:" in message
+            or "receipt_sha256 mismatch" in message
+        ):
+            return
+        seen_messages.add(redacted)
+        engine_findings.append(_finding("engine_validation", gate, message))
+
+    doc_valid = False
+    try:
+        validate_document(copy.deepcopy(data), collector=Collector())
+        doc_valid = True
+    except MultiValidationError as exc:
+        for gate, message in exc.errors:
+            _record(gate, message)
+    except ForecastInputError as exc:
+        _record("document", str(exc))
+    except Exception:  # noqa: BLE001 - lint contract: never raises
+        return engine_findings
+
+    if doc_valid:
+        try:
+            validate_formal_candidate(copy.deepcopy(data))
+        except ForecastInputError as exc:
+            _record("formal_candidate", str(exc))
+        except Exception:  # noqa: BLE001 - lint contract: never raises
+            pass
+    return engine_findings
+
+
 def lint(
     data: dict[str, Any],
     check_conclusion_facts: bool = False,
@@ -1142,6 +1191,7 @@ def lint(
     findings += _check_references(data, source_ids, claim_index, parameter_index)
     findings += _check_hashes(data)
     findings += _check_aggregates(data)
+    findings += _check_engine_validation(data, findings)
     if check_conclusion_facts:
         findings += _check_conclusion_facts(data, parameter_index, claim_index)
     if check_sensitivity_propagation:
@@ -1152,7 +1202,7 @@ def lint(
 @observed_entry
 def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
     parser = DiagnosticParser(description=__doc__.splitlines()[0])
-    parser.add_argument("input", type=Path, help="input JSON path (see contracts.constants.FORECAST_SCHEMA_VERSION)")
+    parser.add_argument("input", type=Path, help="input JSON path or bundle directory containing input.json")
     parser.add_argument(
         "--check-conclusion-facts",
         action="store_true",
@@ -1166,8 +1216,9 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
     args = parser.parse_args(argv)
 
     try:
-        data = json.loads(args.input.read_text(encoding="utf-8-sig"))
-    except (OSError, json.JSONDecodeError) as exc:
+        input_path = resolve_input_json_path(args.input)
+        data = json.loads(read_json_bytes_text(input_path))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ForecastInputError) as exc:
         runtime.note_native(type(exc).__name__, kind="refusal", effect="not_started", error=exc)
         print(redact_text(f"error: {exc}"), file=sys.stderr)
         return 2

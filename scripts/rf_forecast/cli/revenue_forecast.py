@@ -14,6 +14,7 @@ from pathlib import Path
 from rf_forecast.observability.rf_cli_feedback import DiagnosticParser, Invocation, exit_cli, observed_entry
 from rf_forecast.observability.rf_local_diagnostics import redact_text
 
+from rf_forecast.cli.input_io import read_json_bytes_text, resolve_input_json_path
 from rf_forecast.engine.revenue_core import Collector, ENGINE_VERSION, ForecastInputError, validate_document
 from rf_forecast.reporting.forecast_application import run_forecast, validate_formal_candidate
 from rf_forecast.reporting.revenue_report import render_markdown
@@ -60,7 +61,8 @@ def main(*, runtime: Invocation) -> int:
         parser.error("the following arguments are required: input")
     runtime.stage = "input-decode"
     try:
-        raw = args.input.read_text(encoding="utf-8-sig")
+        input_path = resolve_input_json_path(args.input)
+        raw = read_json_bytes_text(input_path)
         runtime.note_input(raw)
         data = json.loads(raw)
         runtime.stage = "compute"
@@ -78,9 +80,9 @@ def main(*, runtime: Invocation) -> int:
             print(rendered, end="")
         if args.markdown:
             replace_file_bytes(args.markdown, render_markdown(result).encode("utf-8"))
-    except (OSError, json.JSONDecodeError, ForecastInputError) as exc:
-        runtime.note_native(type(exc).__name__, kind="refusal" if isinstance(exc, (json.JSONDecodeError, ForecastInputError)) else "failure",
-                    effect="not_started" if isinstance(exc, json.JSONDecodeError) else "unknown")
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ForecastInputError) as exc:
+        runtime.note_native(type(exc).__name__, kind="refusal" if isinstance(exc, (UnicodeDecodeError, json.JSONDecodeError, ForecastInputError)) else "failure",
+                    effect="not_started" if isinstance(exc, (UnicodeDecodeError, json.JSONDecodeError)) else "unknown")
         print(redact_text(f"error: {exc}"), file=sys.stderr)
         return 2
     except Exception as exc:

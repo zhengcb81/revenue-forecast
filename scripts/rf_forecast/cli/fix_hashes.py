@@ -29,6 +29,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from rf_forecast.cli.input_io import read_json_bytes_text, resolve_input_json_path
 from rf_forecast.contracts.evidence import (  # noqa: F401
     SIGNATURE_FIELDS,
     ForecastInputError,
@@ -235,11 +236,8 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
     args = parser.parse_args(argv)
 
     try:
-        raw_bytes = args.input.read_bytes()
-        if raw_bytes.startswith((b"\xff\xfe", b"\xfe\xff")):
-            text = raw_bytes.decode("utf-16")
-        else:
-            text = raw_bytes.decode("utf-8-sig")
+        input_path = resolve_input_json_path(args.input)
+        text = read_json_bytes_text(input_path)
         data = json.loads(text)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, ForecastInputError) as exc:
         runtime.note_native(type(exc).__name__, kind="refusal", effect="not_started", error=exc)
@@ -271,7 +269,7 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
 
     for change in apply_hash_fixes(data):
         print(f"fixed: {change}")
-    target = args.output if args.output else args.input
+    target = args.output if args.output else input_path
     target.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return 0
 

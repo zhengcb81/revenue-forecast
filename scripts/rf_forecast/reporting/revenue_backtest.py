@@ -20,6 +20,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any, cast
 
+from rf_forecast.cli.input_io import read_json_bytes_text, resolve_input_json_path
+from rf_forecast.common.owner_atomic_io import replace_file_bytes
 from rf_forecast.engine.revenue_core import (
     ForecastInputError,
     SUPPORTED_FORECAST_SCHEMA_VERSIONS,
@@ -37,11 +39,20 @@ from rf_forecast.contracts.schema_compatibility import require_validating_engine
 from rf_forecast.reporting.trust_anchor import verify_input_binding
 
 
-def create_snapshot(data: dict[str, Any], forecast_version: str) -> dict[str, Any]:
-    require(
-        isinstance(forecast_version, str) and forecast_version.strip(),
-        "forecast_version is required",
-    )
+def create_snapshot(data: dict[str, Any], forecast_version: str | None = None) -> dict[str, Any]:
+    if forecast_version is None:
+        raw_version = data.get("forecast_version")
+        require(
+            isinstance(raw_version, str) and raw_version.strip(),
+            "forecast_version is required (pass --version or set forecast_version in input.json)",
+        )
+        assert isinstance(raw_version, str)
+        forecast_version = raw_version.strip()
+    else:
+        require(
+            isinstance(forecast_version, str) and forecast_version.strip(),
+            "forecast_version is required",
+        )
     frozen_input = copy.deepcopy(data)
     frozen_input["forecast_version"] = forecast_version
     result = run_forecast(frozen_input)
@@ -86,6 +97,15 @@ def write_new_json(path: Path, data: dict[str, Any]) -> None:
     with path.open("x", encoding="utf-8") as handle:
         json.dump(data, handle, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
         handle.write("\n")
+
+
+def write_snapshot_json(path: Path, data: dict[str, Any], *, overwrite: bool = False) -> None:
+    """Write a snapshot JSON; require explicit opt-in ``overwrite=True`` to replace."""
+    if not overwrite:
+        write_new_json(path, data)
+        return
+    rendered = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n"
+    replace_file_bytes(path, rendered.encode("utf-8"))
 
 
 def snapshot_schema_diagnostic(snapshot: dict[str, Any]) -> dict[str, Any]:
@@ -724,35 +744,65 @@ def evaluate_snapshot(
 
 
 @observed_entry
-def main(*, runtime: Invocation) -> int:
+def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
     parser = DiagnosticParser(
         description="Create immutable revenue forecasts or evaluate them against actual revenue"
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     create = subparsers.add_parser("create")
-    create.add_argument("input", type=Path)
-    create.add_argument("--version", required=True)
+    create.add_argument("input", type=Path, help="input JSON path or bundle directory containing input.json")
+    create.add_argument(
+        "--version",
+        default=None,
+        help="forecast version label (defaults to input.json forecast_version so input_sha256 matches)",
+    )
     create.add_argument("--output", type=Path, required=True)
+    create.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="atomically replace an existing snapshot file",
+    )
     evaluate = subparsers.add_parser("evaluate")
     evaluate.add_argument("snapshot", type=Path)
     evaluate.add_argument("actuals", type=Path)
     evaluate.add_argument("--output", type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         if args.command == "create":
-            data = json.loads(args.input.read_text(encoding="utf-8-sig"))
-            write_new_json(args.output, create_snapshot(data, args.version))
+            input_path = resolve_input_json_path(args.input)
+            data = json.loads(read_json_bytes_text(input_path))
+            input_version = data.get("forecast_version")
+            if (
+                args.version is not None
+                and isinstance(input_version, str)
+                and input_version.strip()
+                and args.version != input_version
+            ):
+                print(
+                    redact_text(
+                        f"warning: --version {args.version!r} overrides input.json "
+                        f"forecast_version {input_version!r}; snapshot input_sha256 will "
+                        "differ from forecast.json unless input.json matches"
+                    ),
+                    file=sys.stderr,
+                )
+            write_snapshot_json(
+                args.output,
+                create_snapshot(data, args.version),
+                overwrite=args.overwrite,
+            )
         else:
-            snapshot = json.loads(args.snapshot.read_text(encoding="utf-8-sig"))
-            actuals = json.loads(args.actuals.read_text(encoding="utf-8-sig"))
+            snapshot = json.loads(read_json_bytes_text(args.snapshot))
+            actuals = json.loads(read_json_bytes_text(args.actuals))
             rendered = evaluate_snapshot(snapshot, actuals)
             if args.output:
                 write_new_json(args.output, rendered)
             else:
                 print(json.dumps(rendered, ensure_ascii=False, indent=2))
-    except (OSError, json.JSONDecodeError, ForecastInputError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ForecastInputError) as exc:
         runtime.note_native(type(exc).__name__, kind="refusal", effect="not_started", error=exc)
-        print(redact_text(f"error: {exc}"), file=sys.stderr)
+        suffix = " (pass --overwrite to replace)" if isinstance(exc, FileExistsError) else ""
+        print(redact_text(f"error: {exc}{suffix}"), file=sys.stderr)
         return 2
     return 0
 

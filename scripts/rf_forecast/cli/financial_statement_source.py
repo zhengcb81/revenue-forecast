@@ -34,6 +34,7 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
     root.add_argument("--filing-fetch-root", type=Path)
     root.add_argument("--filing-fetch-root-config", type=Path)
     parser.add_argument("--company-wiki-config", type=Path, help="connection config passed to filing-fetch")
+    parser.add_argument("--pretty", action="store_true", help="pretty-print JSON output")
     args = parser.parse_args(argv)
     runtime.stage = "request-decode"
 
@@ -63,7 +64,13 @@ def main(argv: list[str] | None = None, *, runtime: Invocation) -> int:
             runtime.note_native(str(envelope.get("reason", "statement_source_failure")))
         if result.diagnostics:
             sys.stderr.buffer.write(result.diagnostics)
-    sys.stdout.buffer.write((json.dumps(envelope, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8"))
+    rendered = json.dumps(
+        envelope,
+        ensure_ascii=False,
+        allow_nan=False,
+        indent=2 if args.pretty else None,
+    )
+    sys.stdout.buffer.write((rendered + "\n").encode("utf-8"))
     return exit_code
 
 
