@@ -1,6 +1,6 @@
 # revenue-forecast 当前状态（PWF）
 
-> 最后更新：2026-12-28
+> 最后更新：2027-01-02
 > 归档基线 Tag：`archive/pre-simplification-2026-12-28`（commit `30546570`）
 > 本文件与 `AGENTS.md`、`docs/ACTIVE_PLAN.md` 共同构成最小三文件 PWF；**2026-12-28 85 家最优与次优标的逐家精研队列**完整保留于根目录 [PLANNING_STATUS.md](PLANNING_STATUS.md)。
 
@@ -40,4 +40,4 @@
 
 ## 4. 当前业务主线：2026-12-28 85 家公司逐家精研队列
 
-- 完整 85 家标的（最优 48 + 次优 37：P0 31 [首批 11 家已于 `StockWiki` 建档且官方年报入 CWP，可直跑 RF] / P1 33 / P2 12 / P3 9 [原最优 6 家已完成一手财报裁决]，当前建模进度 `0 / 85`）及逐家状态与 SOP 见根目录 [PLANNING_STATUS.md](PLANNING_STATUS.md)。
+- 完整 85 家标的（最优 48 + 次优 37：P0 31 / P1 33 / P2 12 / P3 9，当前建模进度 **`85 / 85` 已于 2027-01-02 全量完成并通过独立验收**，Dashboard `/forecasts` 自动发现 90 份可审计报告）及逐家状态与核心结论见根目录 [PLANNING_STATUS.md](PLANNING_STATUS.md)。
